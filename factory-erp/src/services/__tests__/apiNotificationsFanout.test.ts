@@ -114,6 +114,9 @@ const fanoutHandler = (await import('../../../api/notifications/fanout.js')).def
 const { parseFanoutRequest, grantsFanoutCapability, isDeliverableUser } = await import(
   '../../../api/_lib/notifications.js'
 );
+// The fanout endpoint is rate limited per uid; the limiter is module state, so
+// it must be cleared between tests or the later ones see a 429.
+const { __resetRateLimits } = await import('../../../api/_lib/rateLimit.js');
 
 const SERVICE_ACCOUNT = JSON.stringify({ project_id: 'demo', private_key: 'k', client_email: 'a@b.com' });
 
@@ -200,6 +203,7 @@ const validBody = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  __resetRateLimits();
   process.env.FIREBASE_SERVICE_ACCOUNT = SERVICE_ACCOUNT;
   store.docs.clear();
   store.auditWrites.length = 0;

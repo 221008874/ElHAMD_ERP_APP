@@ -42,6 +42,9 @@ vi.mock('firebase-admin/firestore', () => ({
 const downloadHandler = (await import('../../../api/documents/download.js')).default;
 const deleteHandler = (await import('../../../api/documents/delete.js')).default;
 const uploadHandler = (await import('../../../api/documents/upload.js')).default;
+// The upload endpoint is rate limited per uid; the limiter is module state, so
+// it must be cleared between tests or the later ones see a 429.
+const { __resetRateLimits } = await import('../../../api/_lib/rateLimit.js');
 
 const SERVICE_ACCOUNT = JSON.stringify({ project_id: 'demo', private_key: 'k', client_email: 'a@b.com' });
 
@@ -135,6 +138,7 @@ const uploadOf = (overrides: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  __resetRateLimits();
   process.env.FIREBASE_SERVICE_ACCOUNT = SERVICE_ACCOUNT;
   process.env.GITHUB_TOKEN = 'gh-token';
   process.env.GITHUB_OWNER = 'elhamd';
@@ -636,7 +640,10 @@ describe('POST /api/documents/upload', () => {
       method: 'POST',
       body: uploadOf({ content: 'A'.repeat(3 * 1024 * 1024 * 2) }),
     });
-    expect(captured.status).toBe(400);
+    // 413: the body is refused while it is still being read, which is the
+    // correct status for "payload too large" (it used to surface as a generic
+    // 400 from the JSON parse).
+    expect(captured.status).toBe(413);
     expect(captured.body).toMatchObject({ error: expect.stringContaining('File too large') });
   });
 });

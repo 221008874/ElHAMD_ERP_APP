@@ -78,6 +78,7 @@ export const ar = {
     requisitions: 'طلبات الشراء',
     purchaseOrders: 'أوامر الشراء',
     goodsReceipts: 'الاستلام',
+    approvals: 'مركز الاعتمادات',
     productionDashboard: 'ملخص الإنتاج',
     boms: 'قوائم المواد',
     orders: 'أوامر التشغيل',

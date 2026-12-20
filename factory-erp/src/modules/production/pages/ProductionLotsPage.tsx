@@ -1,20 +1,21 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Layers, Plus, RefreshCw, Search, TriangleAlert, X } from 'lucide-react';
 import { useLotList, useOrdersByLot, useCreateLot, useStartLot, useCompleteLot, useCancelLot } from '../hooks/useProduction';
 import { toUserMessage } from '../../../lib/errorMessages';
-import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { LoadingState } from '../../../components/feedback/LoadingState';
 import { TextField, TextAreaField } from '../../../components/forms';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { useAuthStore } from '../../../stores/authStore';
-import { Link } from 'react-router-dom';
-import type { ProductionLot } from '../../../types/firebase/production_lots';
+import { cn } from '../../../lib/utils';
+import type { ProductionLot, LotComponentLine } from '../../../types/firebase/production_lots';
 
-const LOT_STATUS_STYLES: Record<ProductionLot['status'], string> = {
-  planned: 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300',
-  in_progress: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
-  completed: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
-  cancelled: 'bg-muted text-muted-foreground',
+/* ── Warm surface tones (mirrors the production module's other warm pages) ── */
+const LOT_STATUS_TONES: Record<ProductionLot['status'], string> = {
+  planned: 'bg-light-surface-container-high text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant',
+  in_progress: 'bg-light-info-container text-light-on-info-container dark:bg-dark-info-container dark:text-dark-on-info-container',
+  completed: 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container',
+  cancelled: 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container',
 };
 
 const LOT_STATUS_LABELS: Record<ProductionLot['status'], string> = {
@@ -24,17 +25,50 @@ const LOT_STATUS_LABELS: Record<ProductionLot['status'], string> = {
   cancelled: 'ملغاة',
 };
 
-function LotComponentLines({ lines, title }: { lines: Array<{ productId: string; productName: string; unit: string; quantity: number }>; title: string }) {
-  if (!lines || lines.length === 0) return <p className="text-xs text-muted-foreground">{title}: —</p>;
+/* ── Warm control classes ─────────────────────────────────────────────────── */
+const headerPrimary =
+  'inline-flex min-h-[44px] items-center justify-center gap-gutter-xs rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-lg text-light-on-primary transition-colors duration-100 hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:pointer-events-none disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary';
+const headerButton =
+  'inline-flex min-h-[44px] items-center justify-center gap-gutter-xs rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md font-warm-label text-warm-label-md text-light-on-surface transition-colors duration-100 hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:pointer-events-none disabled:opacity-50 dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high dark:focus-visible:ring-dark-primary';
+const toolbarControl =
+  'min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface px-gutter-md font-warm-body text-warm-body-md text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:cursor-not-allowed disabled:opacity-60 dark:border-dark-outline-variant dark:bg-dark-surface dark:text-dark-on-surface dark:focus:border-dark-primary dark:focus-visible:ring-dark-primary';
+const toolbarLabel = 'font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant';
+/** Colour overrides for the shared form controls (their own behaviour stays). */
+const warmField =
+  'border-light-outline-variant bg-light-surface text-light-on-surface placeholder:text-light-on-surface-variant focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus-visible:ring-dark-primary';
+const iconButton =
+  'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-warm text-light-on-surface-variant transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:pointer-events-none disabled:opacity-50 dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container-high dark:focus-visible:ring-dark-primary';
+const modalPanel =
+  'relative z-50 flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest font-warm-body text-light-on-surface shadow-xl dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface';
+const modalHeader =
+  'flex shrink-0 items-start justify-between gap-gutter-md border-b border-light-outline-variant bg-light-surface-container-low px-gutter-lg py-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container';
+const modalFooter =
+  'flex shrink-0 flex-wrap justify-end gap-gutter-sm border-t border-light-outline-variant px-gutter-lg py-gutter-md dark:border-dark-outline-variant';
+const sectionCard =
+  'rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest';
+const subTableHead =
+  'border-b border-light-outline-variant bg-light-surface-container font-warm-label text-warm-label-sm text-light-on-surface-variant dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant';
+
+/** Four-decimal rounding, the same precision the lot service stores. */
+const round4 = (value: number) => Math.round(value * 1e4) / 1e4;
+const round1 = (value: number) => Math.round(value * 10) / 10;
+
+/** A read that never resolves must not spin forever (shared DataTable contract). */
+const LOADING_TIMEOUT_MS = 15_000;
+
+function LotComponentLines({ lines, title }: { lines: LotComponentLine[]; title: string }) {
+  if (!lines || lines.length === 0) {
+    return <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{title}: —</p>;
+  }
   return (
     <div>
-      <p className="text-xs font-medium text-muted-foreground">{title}:</p>
-      <ul className="mt-0.5 space-y-0.5 text-sm">
+      <p className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{title}:</p>
+      <ul className="mt-0.5 flex flex-col gap-0.5 font-warm-body text-warm-body-sm">
         {lines.map((line) => (
-          <li key={line.productId} className="flex items-center justify-between gap-2">
-            <span>{line.productName || line.productId}</span>
-            <bdi dir="ltr" className="font-mono tabular-nums">
-              {Math.round(line.quantity * 1e4) / 1e4} {line.unit}
+          <li key={line.productId} className="flex items-center justify-between gap-gutter-sm">
+            <span className="min-w-0 truncate">{line.productName || line.productId}</span>
+            <bdi dir="ltr" className="shrink-0 font-warm-mono tabular-nums">
+              {round4(line.quantity)} {line.unit}
             </bdi>
           </li>
         ))}
@@ -57,11 +91,17 @@ function CreateLotDialog({ open, onClose }: CreateLotDialogProps) {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-      <div className="w-full max-w-md rounded-lg bg-background p-5 shadow-lg">
-        <h2 className="mb-4 text-lg font-semibold">تشغيلة إنتاج جديدة</h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
+      <div className="fixed inset-0 bg-light-scrim/50 dark:bg-dark-scrim/60" aria-hidden="true" onClick={onClose} />
+      <div role="dialog" aria-modal="true" aria-labelledby="lot-create-title" className={cn(modalPanel, 'max-w-md')}>
+        <header className={modalHeader}>
+          <h2 id="lot-create-title" className="min-w-0 truncate font-warm-headline text-warm-title-lg">تشغيلة إنتاج جديدة</h2>
+          <button type="button" onClick={onClose} aria-label="إغلاق" className={iconButton}>
+            <X className="h-[18px] w-[18px]" aria-hidden="true" />
+          </button>
+        </header>
         <form
-          className="space-y-3"
+          className="flex min-h-0 flex-1 flex-col"
           onSubmit={async (e) => {
             e.preventDefault();
             setError('');
@@ -75,31 +115,35 @@ function CreateLotDialog({ open, onClose }: CreateLotDialogProps) {
             }
           }}
         >
-          <TextField
-            label="اسم التشغيلة"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-          />
-          <TextAreaField
-            label="ملاحظات (ماكينة، وردية، مرجع)"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-          />
-          <p className="text-xs text-muted-foreground">
-            تُنشأ التشغيلة كقشرة تخطيط. أضف أوامر الإنتاج (أحجام التعبئة) منها، ثم ابدأ التشغيلة لتسجيل الأوزان المُدخلة فعلياً في الماكينة.
-          </p>
-          {error && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="rounded-md border px-3 py-1.5 text-sm">إلغاء</button>
-            <button
-              type="submit"
-              disabled={createLot.isPending || !name.trim()}
-              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
-            >
+          <div className="flex min-h-0 flex-1 flex-col gap-gutter-md overflow-y-auto px-gutter-lg py-gutter-lg">
+            <TextField
+              label="اسم التشغيلة"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+              className={warmField}
+            />
+            <TextAreaField
+              label="ملاحظات (ماكينة، وردية، مرجع)"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className={warmField}
+            />
+            <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              تُنشأ التشغيلة كقشرة تخطيط. أضف أوامر الإنتاج (أحجام التعبئة) منها، ثم ابدأ التشغيلة لتسجيل الأوزان المُدخلة فعلياً في الماكينة.
+            </p>
+            {error && (
+              <p role="alert" className="rounded-warm-md bg-light-error-container px-gutter-md py-gutter-sm font-warm-body text-warm-body-sm text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container">
+                {error}
+              </p>
+            )}
+          </div>
+          <footer className={modalFooter}>
+            <button type="button" onClick={onClose} className={headerButton}>إلغاء</button>
+            <button type="submit" disabled={createLot.isPending || !name.trim()} className={headerPrimary}>
               {createLot.isPending ? 'جاري الحفظ...' : 'حفظ'}
             </button>
-          </div>
+          </footer>
         </form>
       </div>
     </div>
@@ -158,126 +202,293 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-      <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-lg bg-background p-5 shadow-lg">
-        <div className="mb-4 flex items-start justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-semibold">
-              <bdi dir="ltr" className="font-mono">{lot.lotNumber}</bdi> — {lot.name}
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              {LOT_STATUS_LABELS[lot.status]} · {lot.orderCount} أمر · إجمالي كمية التعبئة{' '}
-              <bdi dir="ltr" className="font-mono">{lot.totalOrderQuantity}</bdi>
-            </p>
-            {lot.notes && <p className="mt-1 text-sm text-muted-foreground">{lot.notes}</p>}
-          </div>
-          <button onClick={onClose} className="rounded-md border px-3 py-1.5 text-sm">إغلاق</button>
-        </div>
+  /**
+   * Planned vs transferred weights, one row per component.
+   *
+   * The union of both lists by `productId`: an issued line with no planned
+   * counterpart (an operator recorded a material the recipe does not carry) is
+   * shown rather than dropped, and its planned weight reads `—`.
+   */
+  const weightRows = (() => {
+    const byId = new Map<string, { productId: string; name: string; unit: string; planned: number | null; issued: number | null }>();
+    for (const line of planned) {
+      byId.set(line.productId, { productId: line.productId, name: line.productName || line.productId, unit: line.unit, planned: line.quantity, issued: null });
+    }
+    for (const line of issued) {
+      const current = byId.get(line.productId);
+      if (current) {
+        current.issued = line.quantity;
+        if (!current.unit) current.unit = line.unit;
+      } else {
+        byId.set(line.productId, { productId: line.productId, name: line.productName || line.productId, unit: line.unit, planned: null, issued: line.quantity });
+      }
+    }
+    return [...byId.values()];
+  })();
 
-        <div className="mb-4 rounded-md border bg-muted/30 p-3">
-          <LotComponentLines lines={planned} title="المطلوب المخطط (Σ أوامر الأعضاء)" />
-          {issued.length > 0 && (
-            <div className="mt-3">
-              <LotComponentLines lines={issued} title="الأوزان المرحّلة (تنقص مع كل إتمام أمر)" />
+  const shareOf = (quantity: number): number | null =>
+    lot.totalOrderQuantity > 0 ? (quantity / lot.totalOrderQuantity) * 100 : null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
+      <div className="fixed inset-0 bg-light-scrim/50 dark:bg-dark-scrim/60" aria-hidden="true" onClick={onClose} />
+      <div role="dialog" aria-modal="true" aria-labelledby="lot-detail-title" className={cn(modalPanel, 'max-w-3xl')}>
+        <header className={modalHeader}>
+          <div className="min-w-0">
+            <h2 id="lot-detail-title" className="min-w-0 truncate font-warm-headline text-warm-title-lg">
+              <bdi dir="ltr" className="font-warm-mono">{lot.lotNumber}</bdi> — {lot.name}
+            </h2>
+            <p className="mt-0.5 flex flex-wrap items-center gap-gutter-xs font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              <span>الحالة الحالية:</span>
+              <span className={cn('inline-flex items-center rounded-full px-2.5 py-0.5 font-warm-label text-warm-label-sm', LOT_STATUS_TONES[lot.status])}>
+                {LOT_STATUS_LABELS[lot.status]}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span><bdi dir="ltr" className="font-warm-mono tabular-nums">{lot.orderCount}</bdi> أمر</span>
+              <span aria-hidden="true">·</span>
+              <span>إجمالي كمية التعبئة <bdi dir="ltr" className="font-warm-mono tabular-nums">{lot.totalOrderQuantity}</bdi></span>
+            </p>
+            {lot.notes && <p className="mt-1 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{lot.notes}</p>}
+          </div>
+          <button type="button" onClick={onClose} aria-label="إغلاق" className={iconButton}>
+            <X className="h-[18px] w-[18px]" aria-hidden="true" />
+          </button>
+        </header>
+
+        <div className="flex min-h-0 flex-1 flex-col gap-gutter-lg overflow-y-auto px-gutter-lg py-gutter-lg">
+          {/* Planned vs transferred weights */}
+          <section aria-labelledby="lot-weights-title">
+            <h3 id="lot-weights-title" className="mb-gutter-sm font-warm-label text-warm-label-lg">الأوزان المخططة مقابل المحولة</h3>
+            <p className="mb-gutter-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              المخطط = Σ أوامر الأعضاء. الأوزان المحوّلة تنقص مع كل إتمام أمر.
+            </p>
+            <div className={cn(sectionCard, 'overflow-hidden')}>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[520px] border-collapse text-start">
+                  <caption className="sr-only">مقارنة الأوزان المخططة بالأوزان المحوّلة لكل مكوّن</caption>
+                  <thead>
+                    <tr className={subTableHead}>
+                      <th scope="col" className="px-gutter-md py-gutter-sm text-start">المكون</th>
+                      <th scope="col" className="px-gutter-md py-gutter-sm text-end">الوزن المخطط</th>
+                      <th scope="col" className="px-gutter-md py-gutter-sm text-end">الوزن المحول</th>
+                      <th scope="col" className="px-gutter-md py-gutter-sm text-end">الفرق</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-light-outline-variant font-warm-body text-warm-body-sm dark:divide-dark-outline-variant">
+                    {weightRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="px-gutter-md py-gutter-lg text-center text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          لا توجد مكونات بعد. تُحسب الأوزان المخططة عند إضافة أوامر إنتاج لهذه التشغيلة.
+                        </td>
+                      </tr>
+                    ) : (
+                      weightRows.map((row) => {
+                        const diff = row.planned != null && row.issued != null ? row.issued - row.planned : null;
+                        return (
+                          <tr key={row.productId}>
+                            <td className="px-gutter-md py-gutter-sm">{row.name}</td>
+                            <td className="px-gutter-md py-gutter-sm text-end">
+                              <bdi dir="ltr" className="font-warm-mono tabular-nums">{row.planned != null ? `${round4(row.planned)} ${row.unit}` : '—'}</bdi>
+                            </td>
+                            <td className="px-gutter-md py-gutter-sm text-end">
+                              <bdi dir="ltr" className="font-warm-mono tabular-nums">{row.issued != null ? `${round4(row.issued)} ${row.unit}` : '—'}</bdi>
+                            </td>
+                            <td className="px-gutter-md py-gutter-sm text-end">
+                              {diff == null ? (
+                                <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>
+                              ) : (
+                                <bdi
+                                  dir="ltr"
+                                  className={cn(
+                                    'font-warm-mono tabular-nums',
+                                    Math.abs(diff) < 1e-9
+                                      ? 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                                      : diff > 0
+                                        ? 'text-light-error dark:text-dark-error'
+                                        : 'text-light-success dark:text-dark-success',
+                                  )}
+                                >
+                                  {diff > 0 ? '+' : ''}{round4(diff)} {row.unit}
+                                </bdi>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          {/* Member orders & shares */}
+          <section aria-labelledby="lot-orders-title">
+            <h3 id="lot-orders-title" className="mb-gutter-sm font-warm-label text-warm-label-lg">أوامر الإنتاج المشاركة ونسبها</h3>
+            {isLoading ? (
+              <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">جاري التحميل...</p>
+            ) : !orders || orders.length === 0 ? (
+              <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                لا توجد أوامر بعد. أنشئ أوامر التعبئة من صفحة أوامر التشغيل واختر هذه التشغيلة في حقل «التشغيلة».
+              </p>
+            ) : (
+              <div className={cn(sectionCard, 'overflow-hidden')}>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[680px] border-collapse text-start">
+                    <caption className="sr-only">أوامر الإنتاج الأعضاء ونسبة مشاركة كل أمر في التشغيلة</caption>
+                    <thead>
+                      <tr className={subTableHead}>
+                        <th scope="col" className="px-gutter-md py-gutter-sm text-start">رقم الأمر</th>
+                        <th scope="col" className="px-gutter-md py-gutter-sm text-start">المنتج</th>
+                        <th scope="col" className="px-gutter-md py-gutter-sm text-end">الكمية</th>
+                        <th scope="col" className="px-gutter-md py-gutter-sm text-start">الحالة</th>
+                        <th scope="col" className="px-gutter-md py-gutter-sm text-end">نسبة المشاركة</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-light-outline-variant font-warm-body text-warm-body-sm dark:divide-dark-outline-variant">
+                      {orders.map((order) => {
+                        const share = shareOf(order.quantity);
+                        return (
+                          <Fragment key={order.id}>
+                            <tr>
+                              <td className="px-gutter-md py-gutter-sm align-top">
+                                <Link
+                                  to={`/production/orders/${order.id}`}
+                                  className="rounded-warm-sm font-warm-mono text-light-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:text-dark-primary dark:focus-visible:ring-dark-primary"
+                                >
+                                  <bdi dir="ltr">{order.orderNumber}</bdi>
+                                </Link>
+                              </td>
+                              <td className="min-w-0 px-gutter-md py-gutter-sm align-top">
+                                <span className="flex min-w-0 flex-col">
+                                  <bdi dir="ltr" title={order.productId} className="truncate font-warm-mono text-warm-mono-sm">{order.productId}</bdi>
+                                  {order.bomSnapshot && (
+                                    <span className="truncate text-light-on-surface-variant dark:text-dark-on-surface-variant">{order.bomSnapshot.bomName}</span>
+                                  )}
+                                </span>
+                              </td>
+                              <td className="px-gutter-md py-gutter-sm align-top text-end">
+                                <bdi dir="ltr" className="font-warm-mono tabular-nums">{order.quantity}</bdi>
+                              </td>
+                              <td className="px-gutter-md py-gutter-sm align-top">
+                                {/* The translated label, not the raw enum. */}
+                                <StatusBadge status={order.status} />
+                              </td>
+                              <td className="px-gutter-md py-gutter-sm align-top text-end">
+                                <bdi dir="ltr" className="font-warm-mono tabular-nums">{share == null ? '—' : `${round1(share)}%`}</bdi>
+                              </td>
+                            </tr>
+                            {order.lotPlannedQuantities && order.lotPlannedQuantities.length > 0 && (
+                              <tr className="bg-light-surface-container-low/60 dark:bg-dark-surface-container/40">
+                                <td colSpan={5} className="px-gutter-md py-gutter-sm">
+                                  <LotComponentLines lines={order.lotPlannedQuantities} title="حصة هذا الأمر من التشغيلة" />
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Lifecycle panels: start / close / cancel */}
+          {(canWrite && (lot.status === 'planned' || lot.status === 'in_progress')) && (
+            <div className="grid grid-cols-1 gap-gutter-md md:grid-cols-2 xl:grid-cols-3">
+              {lot.status === 'planned' && (
+                <div className="flex flex-col gap-gutter-sm rounded-warm border border-light-outline-variant bg-light-surface-container-low p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container">
+                  <div className="font-warm-label text-warm-label-md">بدء التشغيلة</div>
+                  <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    تسجيل الأوزان المُدخلة (اختياري، لكل سطر: <bdi dir="ltr">الكمية | اسم الصنف</bdi>)
+                  </p>
+                  <TextAreaField
+                    label="الأوزان الفعلية"
+                    value={issuedText}
+                    onChange={(e) => setIssuedText(e.target.value)}
+                    className={warmField}
+                  />
+                  <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    اتركها فارغة لتسجيل الأوزان المخططة كما هي.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={recordStart}
+                    disabled={startLot.isPending}
+                    className={cn(headerPrimary, 'mt-auto w-full px-gutter-sm font-warm-label text-warm-label-sm')}
+                  >
+                    {startLot.isPending ? 'جاري البدء...' : 'بدء التشغيلة'}
+                  </button>
+                </div>
+              )}
+
+              {lot.status === 'in_progress' && (
+                <div className="flex flex-col gap-gutter-sm rounded-warm border border-light-outline-variant bg-light-surface-container-low p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container">
+                  <div className="font-warm-label text-warm-label-md">إغلاق التشغيلة</div>
+                  <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    يُسمح بالإغلاق بعد اكتمال أو إلغاء كل أوامر الأعضاء.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setError('');
+                      try {
+                        await completeLot.mutateAsync(lot.id);
+                        onClose();
+                      } catch (e) {
+                        setError(toUserMessage(e, { fallback: 'تعذر إغلاق التشغيلة' }));
+                      }
+                    }}
+                    disabled={completeLot.isPending}
+                    className={cn(
+                      'mt-auto inline-flex min-h-[44px] items-center justify-center rounded-warm bg-light-secondary px-gutter-sm font-warm-label text-warm-label-sm text-light-on-secondary transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary disabled:pointer-events-none disabled:opacity-50 dark:bg-dark-secondary dark:text-dark-on-secondary dark:focus-visible:ring-dark-secondary',
+                    )}
+                  >
+                    {completeLot.isPending ? 'جاري الإغلاق...' : 'إغلاق التشغيلة'}
+                  </button>
+                </div>
+              )}
+
+              {lot.orderCount === 0 && (
+                <div className="flex flex-col gap-gutter-sm rounded-warm border border-light-error/40 bg-light-error-container/20 p-gutter-md dark:border-dark-error/40 dark:bg-dark-error-container/20">
+                  <div className="font-warm-label text-warm-label-md text-light-error dark:text-dark-error">إلغاء التشغيلة</div>
+                  <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    متاح فقط عندما لا تحتوي التشغيلة على أوامر.
+                  </p>
+                  <TextField
+                    label="سبب الإلغاء"
+                    value={cancelReason}
+                    onChange={(e) => setCancelReason(e.target.value)}
+                    className={warmField}
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setError('');
+                      try {
+                        await cancelLot.mutateAsync({ id: lot.id, reason: cancelReason });
+                        onClose();
+                      } catch (e) {
+                        setError(toUserMessage(e, { fallback: 'تعذر إلغاء التشغيلة' }));
+                      }
+                    }}
+                    disabled={cancelLot.isPending || !cancelReason.trim()}
+                    className="mt-auto inline-flex min-h-[44px] items-center justify-center rounded-warm bg-light-error px-gutter-sm font-warm-label text-warm-label-sm text-light-on-error transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error disabled:pointer-events-none disabled:opacity-50 dark:bg-dark-error dark:text-dark-on-error dark:focus-visible:ring-dark-error"
+                  >
+                    {cancelLot.isPending ? 'جاري الإلغاء...' : 'إلغاء التشغيلة'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
-        </div>
 
-        {canWrite && lot.status === 'planned' && (
-          <div className="mb-4 rounded-md border p-3">
-            <p className="mb-2 text-sm font-medium">
-              بدء التشغيلة — تسجيل الأوزان المُدخلة (اختياري، لكل سطر: <bdi dir="ltr">الكمية | اسم الصنف</bdi>)
-            </p>
-            <TextAreaField
-              label="الأوزان الفعلية"
-              value={issuedText}
-              onChange={(e) => setIssuedText(e.target.value)}
-            />
-            <p className="mt-1 text-xs text-muted-foreground">اتركها فارغة لتسجيل الأوزان المخططة كما هي.</p>
-            <button
-              onClick={recordStart}
-              disabled={startLot.isPending}
-              className="mt-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
-            >
-              {startLot.isPending ? 'جاري البدء...' : 'بدء التشغيلة'}
-            </button>
-          </div>
-        )}
-
-        {canWrite && lot.status === 'in_progress' && (
-          <div className="mb-4">
-            <button
-              onClick={async () => {
-                setError('');
-                try {
-                  await completeLot.mutateAsync(lot.id);
-                  onClose();
-                } catch (e) {
-                  setError(toUserMessage(e, { fallback: 'تعذر إغلاق التشغيلة' }));
-                }
-              }}
-              disabled={completeLot.isPending}
-              className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-            >
-              {completeLot.isPending ? 'جاري الإغلاق...' : 'إغلاق التشغيلة'}
-            </button>
-            <p className="mt-1 text-xs text-muted-foreground">يُسمح بالإغلاق بعد اكتمال أو إلغاء كل أوامر الأعضاء.</p>
-          </div>
-        )}
-
-        {canWrite && (lot.status === 'planned' || lot.status === 'in_progress') && lot.orderCount === 0 && (
-          <div className="mb-4 rounded-md border border-destructive/40 p-3">
-            <p className="mb-2 text-sm font-medium">إلغاء التشغيلة (فقط عندما لا تحتوي أوامر)</p>
-            <TextField label="سبب الإلغاء" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
-            <button
-              onClick={async () => {
-                setError('');
-                try {
-                  await cancelLot.mutateAsync({ id: lot.id, reason: cancelReason });
-                  onClose();
-                } catch (e) {
-                  setError(toUserMessage(e, { fallback: 'تعذر إلغاء التشغيلة' }));
-                }
-              }}
-              disabled={cancelLot.isPending || !cancelReason.trim()}
-              className="mt-2 rounded-md bg-destructive px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-            >
-              {cancelLot.isPending ? 'جاري الإلغاء...' : 'إلغاء التشغيلة'}
-            </button>
-          </div>
-        )}
-
-        {error && <p className="mb-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
-
-        <div>
-          <p className="mb-2 text-sm font-medium">أوامر الإنتاج الأعضاء</p>
-          {isLoading && <p className="text-sm text-muted-foreground">جاري التحميل...</p>}
-          {orders && orders.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              لا توجد أوامر بعد. أنشئ أوامر التعبئة من صفحة أوامر التشغيل واختر هذه التشغيلة في حقل «التشغيلة».
+          {error && (
+            <p role="alert" className="rounded-warm-md bg-light-error-container px-gutter-md py-gutter-sm font-warm-body text-warm-body-sm text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container">
+              {error}
             </p>
           )}
-          <ul className="space-y-2">
-            {(orders ?? []).map((order) => (
-              <li key={order.id} className="rounded-md border p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <Link to={`/production/orders/${order.id}`} className="text-sm font-medium hover:underline">
-                    <bdi dir="ltr" className="font-mono">{order.orderNumber}</bdi> — <bdi dir="ltr">{order.quantity}</bdi> وحدة
-                  </Link>
-                  {/* The translated label, not the raw enum — this page already
-                      carries a status-label map for lots and was printing
-                      `partially_completed` next to `مكتملة`. */}
-                  <StatusBadge status={order.status} />
-                </div>
-                {order.lotPlannedQuantities && order.lotPlannedQuantities.length > 0 && (
-                  <div className="mt-2">
-                    <LotComponentLines lines={order.lotPlannedQuantities} title="حصة هذا الأمر من التشغيلة" />
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
         </div>
       </div>
     </div>
@@ -310,6 +521,21 @@ export function ProductionLotsPage() {
     pageSize,
   });
 
+  // A read that never settles (offline + empty cache) would otherwise spin the
+  // skeleton forever. After the timeout the page reports an error it can retry.
+  const [stalled, setStalled] = useState(false);
+  const [wasLoading, setWasLoading] = useState(!!isLoading);
+  if (wasLoading !== !!isLoading) {
+    setWasLoading(!!isLoading);
+    if (!isLoading) setStalled(false);
+  }
+  useEffect(() => {
+    if (!isLoading) return;
+    const timer = window.setTimeout(() => setStalled(true), LOADING_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [isLoading]);
+  const effectiveError = error ?? (stalled && isLoading ? new Error('تعذّر تحميل البيانات — قد يكون الاتصال بالإنترنت منقطعًا.') : null);
+
   // The cursor only exists inside the server response, so it cannot be derived
   // during render — it has to be recorded once the response lands. This is the
   // same shape the BOM, order, work-centre and routing lists already use.
@@ -331,127 +557,221 @@ export function ProductionLotsPage() {
 
   const rows = listData?.data ?? [];
   const pageCount = listData?.hasMore ? page + 2 : page + 1;
+  const hasFilters = Boolean(search || statusFilter);
+  const searchActive = search.trim().length > 0;
 
   return (
-    <EntityPageLayout
-      title="تشغيلات الإنتاج"
-      description="حِمل مواد واحد يدخل الماكينة مرة واحدة، وتُعبَّأ منه أحجام مختلفة — كل أمر تعبئة يُخصم من التشغيلة."
-      actions={canWrite ? (
-        <button
-          onClick={() => setCreateOpen(true)}
-          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-        >
-          تشغيلة جديدة
-        </button>
-      ) : undefined}
-    >
-      <div className="mb-4 flex flex-wrap gap-3">
-        <input
-          className="w-64 rounded-md border px-3 py-2 text-sm"
-          placeholder="بحث برقم التشغيلة..."
-          value={search}
-          onChange={(e) => { setSearch(e.target.value); resetPaging(); }}
-        />
-        <select
-          className="rounded-md border px-3 py-2 text-sm disabled:opacity-60"
-          value={statusFilter}
-          // Disabled while searching, and it says so. The service cannot combine
-          // `status` with the `lotNumber` search range without an undeployed
-          // composite index, so leaving the select live while searching returned
-          // lots of every status while the control still read "قيد التنفيذ" — a
-          // silent change of data set under an active filter.
-          disabled={search.trim().length > 0}
-          aria-describedby={search.trim().length > 0 ? 'lot-status-filter-hint' : undefined}
-          onChange={(e) => { setStatusFilter(e.target.value); resetPaging(); }}
-        >
-          <option value="">كل الحالات</option>
-          <option value="planned">مخطط</option>
-          <option value="in_progress">قيد التنفيذ</option>
-          <option value="completed">مكتملة</option>
-          <option value="cancelled">ملغاة</option>
-        </select>
-        {search.trim().length > 0 && (
-          <p id="lot-status-filter-hint" className="self-center text-xs text-muted-foreground">
-            تصفية الحالة معطلة أثناء البحث برقم التشغيلة.
+    <div className="stitch-warm flex flex-col gap-gutter-lg bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+      {/* Page header */}
+      <header className="flex flex-wrap items-start justify-between gap-gutter-md">
+        <div className="min-w-0">
+          <h1 className="font-warm-headline text-warm-headline-lg text-light-on-surface dark:text-dark-on-surface">التشغيلات</h1>
+          <p className="mt-gutter-xs font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            تجميع أوامر الإنتاج في تشغيلات موحدة ومقارنة الأوزان المخططة والفعلية للمكونات
           </p>
+        </div>
+        {canWrite && (
+          <button type="button" onClick={() => setCreateOpen(true)} className={headerPrimary}>
+            <Plus className="h-5 w-5" aria-hidden="true" />
+            تشغيلة جديدة
+          </button>
         )}
-      </div>
+      </header>
 
-      {/* A failed read is its own state. Rendering it as an empty list told the
-          user they have no production lots, which is a different (and wrong)
-          statement — the same trap the query cache's own docs call out. */}
-      {isLoading ? (
-        <LoadingState message="جاري تحميل التشغيلات..." />
-      ) : error ? (
-        <div role="alert" className="rounded-md border border-destructive/40 px-3 py-6 text-center text-sm text-destructive">
-          <p>{toUserMessage(error, { fallback: 'تعذّر تحميل التشغيلات.' })}</p>
+      {/* Search & filter */}
+      <section
+        aria-label="البحث والتصفية"
+        className="flex flex-wrap items-end justify-between gap-gutter-md rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest"
+      >
+        <div className="flex min-w-[240px] flex-1 flex-col gap-1">
+          <label htmlFor="lot-search" className={toolbarLabel}>بحث</label>
+          <div className="relative">
+            <Search className="pointer-events-none absolute start-3 top-1/2 h-5 w-5 -translate-y-1/2 text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true" />
+            <input
+              id="lot-search"
+              type="search"
+              aria-label="بحث برقم التشغيلة"
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); resetPaging(); }}
+              placeholder="بحث برقم التشغيلة..."
+              className={cn(toolbarControl, 'ps-10 pe-gutter-md [&::-webkit-search-cancel-button]:appearance-none')}
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => { setSearch(''); resetPaging(); }}
+                aria-label="مسح البحث"
+                className="absolute end-gutter-xs top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-warm text-light-on-surface-variant hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container dark:focus-visible:ring-dark-primary"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="flex min-w-[220px] flex-col gap-1">
+          <label htmlFor="lot-status-filter" className={toolbarLabel}>الحالة</label>
+          <select
+            id="lot-status-filter"
+            aria-label="تصفية حسب الحالة"
+            className={toolbarControl}
+            value={statusFilter}
+            // Disabled while searching, and it says so. The service cannot combine
+            // `status` with the `lotNumber` search range without an undeployed
+            // composite index, so leaving the select live while searching returned
+            // lots of every status while the control still read "قيد التنفيذ" — a
+            // silent change of data set under an active filter.
+            disabled={searchActive}
+            aria-describedby={searchActive ? 'lot-status-filter-hint' : undefined}
+            onChange={(e) => { setStatusFilter(e.target.value); resetPaging(); }}
+          >
+            <option value="">كل الحالات</option>
+            <option value="planned">مخطط</option>
+            <option value="in_progress">قيد التنفيذ</option>
+            <option value="completed">مكتملة</option>
+            <option value="cancelled">ملغاة</option>
+          </select>
+          {searchActive && (
+            <p id="lot-status-filter-hint" className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              تصفية الحالة معطلة أثناء البحث برقم التشغيلة.
+            </p>
+          )}
+        </div>
+      </section>
+
+      {/* Content: skeleton → error → empty → table. A failed read is its own
+          state: rendering it as an empty list told the user they have no
+          production lots, which is a different (and wrong) statement. */}
+      {isLoading && !stalled ? (
+        <section
+          aria-busy="true"
+          aria-label="جارٍ تحميل التشغيلات"
+          className="rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg dark:border-dark-outline-variant dark:bg-dark-surface-container-low"
+        >
+          <div className="flex flex-col gap-gutter-md">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-gutter-md">
+                <div className="h-4 w-32 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+                <div className="h-4 flex-1 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+                <div className="hidden h-4 w-24 animate-pulse rounded-warm-sm bg-light-surface-container-high sm:block dark:bg-dark-surface-container-high" />
+                <div className="h-6 w-20 animate-pulse rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : effectiveError ? (
+        <section
+          role="alert"
+          className="flex flex-col items-center justify-center gap-gutter-md rounded-warm-md border border-light-error/40 bg-light-error-container/30 p-section text-center dark:border-dark-error/40 dark:bg-dark-error-container/30"
+        >
+          <TriangleAlert className="h-9 w-9 text-light-error dark:text-dark-error" aria-hidden="true" />
+          <div>
+            <h2 className="font-warm-headline text-warm-headline-sm text-light-error dark:text-dark-error">تعذّر تحميل التشغيلات</h2>
+            <p className="mt-1 max-w-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {toUserMessage(effectiveError, { fallback: 'تعذّر تحميل التشغيلات.' })}
+            </p>
+          </div>
           <button
             type="button"
             onClick={() => { void refetch(); }}
-            className="mt-3 rounded-md border border-destructive/40 px-3 py-1.5 text-xs font-medium"
+            className="inline-flex min-h-[44px] items-center justify-center gap-gutter-xs rounded-warm bg-light-error px-gutter-lg font-warm-label text-warm-label-lg text-light-on-error transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error dark:bg-dark-error dark:text-dark-on-error dark:focus-visible:ring-dark-error"
           >
+            <RefreshCw className="h-5 w-5" aria-hidden="true" />
             إعادة المحاولة
           </button>
-        </div>
+        </section>
       ) : rows.length === 0 ? (
-        <div className="rounded-md border px-3 py-6 text-center text-sm text-muted-foreground">
-          {search || statusFilter
-            ? 'لا توجد تشغيلات مطابقة. عدّل البحث أو الفلتر.'
-            : 'لا توجد تشغيلات بعد. أنشئ تشغيلة ثم اربط أوامر التعبئة بها.'}
-        </div>
+        <section className="flex flex-col items-center justify-center gap-gutter-sm rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-section text-center dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+          <span className="flex h-11 w-11 items-center justify-center rounded-warm bg-light-surface-container-high text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant">
+            <Layers className="h-6 w-6" aria-hidden="true" />
+          </span>
+          <h2 className="font-warm-headline text-warm-title-lg">لا توجد تشغيلات</h2>
+          <p className="max-w-md font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            {hasFilters
+              ? 'لا توجد تشغيلات مطابقة. عدّل البحث أو الفلتر.'
+              : 'لا توجد تشغيلات بعد. أنشئ تشغيلة ثم اربط أوامر التعبئة بها.'}
+          </p>
+          {hasFilters && (
+            <button type="button" onClick={() => { setSearch(''); setStatusFilter(''); resetPaging(); }} className={headerButton}>
+              إعادة تعيين التصفية
+            </button>
+          )}
+        </section>
       ) : (
-        <div className="overflow-x-auto rounded-md border">
-          <table className="w-full text-sm">
-            <caption className="sr-only">تشغيلات الإنتاج — اختر رقم التشغيلة لعرض تفاصيلها وأوامرها</caption>
-            <thead className="bg-muted/50">
-              <tr>
-                <th scope="col" className="px-3 py-2 text-start">الرقم</th>
-                <th scope="col" className="px-3 py-2 text-start">الاسم</th>
-                <th scope="col" className="px-3 py-2 text-start">الحالة</th>
-                <th scope="col" className="px-3 py-2 text-end">الأوامر</th>
-                <th scope="col" className="px-3 py-2 text-end">إجمالي الكمية</th>
-                <th scope="col" className="px-3 py-2 text-end">المكونات</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((lot) => (
-                <tr key={lot.id} className="border-t hover:bg-muted/30">
-                  {/* The lot number is the control. It was previously a bare
-                      <tr onClick> with no tabIndex, no role and no key handler,
-                      so the detail dialog — the only surface for starting,
-                      completing and cancelling a lot — was unreachable without a
-                      mouse. */}
-                  <td className="px-3 py-2">
-                    <button
-                      type="button"
-                      onClick={() => setDetailLot(lot)}
-                      className="font-mono text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                    >
-                      <bdi dir="ltr">{lot.lotNumber}</bdi>
-                      <span className="sr-only"> — عرض تفاصيل التشغيلة</span>
-                    </button>
-                  </td>
-                  <td className="px-3 py-2">{lot.name}</td>
-                  <td className="px-3 py-2">
-                    <span className={`rounded-full px-2 py-0.5 text-xs ${LOT_STATUS_STYLES[lot.status]}`}>
-                      {LOT_STATUS_LABELS[lot.status]}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2 text-end tabular-nums"><bdi dir="ltr">{lot.orderCount}</bdi></td>
-                  <td className="px-3 py-2 text-end tabular-nums"><bdi dir="ltr">{lot.totalOrderQuantity}</bdi></td>
-                  <td className="px-3 py-2 text-end text-xs text-muted-foreground">
-                    <bdi dir="ltr">{(lot.plannedQuantities ?? []).length}</bdi> مكون
-                  </td>
+        <section
+          aria-label="جدول التشغيلات"
+          className="overflow-hidden rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest"
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[820px] border-collapse text-start" aria-label="جدول التشغيلات">
+              <caption className="sr-only">تشغيلات الإنتاج — اختر رقم التشغيلة لعرض تفاصيلها وأوامرها</caption>
+              <thead className="border-b border-light-outline-variant bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container">
+                <tr>
+                  <th scope="col" className="whitespace-nowrap px-gutter-md py-gutter-md text-start font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">الرقم</th>
+                  <th scope="col" className="whitespace-nowrap px-gutter-md py-gutter-md text-start font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">الاسم</th>
+                  <th scope="col" className="whitespace-nowrap px-gutter-md py-gutter-md text-start font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">الحالة</th>
+                  <th scope="col" className="whitespace-nowrap px-gutter-md py-gutter-md text-end font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">الأوامر</th>
+                  <th scope="col" className="whitespace-nowrap px-gutter-md py-gutter-md text-end font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">إجمالي الكمية</th>
+                  <th scope="col" className="whitespace-nowrap px-gutter-md py-gutter-md text-end font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">المكونات</th>
+                  <th scope="col" className="whitespace-nowrap px-gutter-md py-gutter-md text-start font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">إجراءات</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                {rows.map((lot) => (
+                  <tr
+                    key={lot.id}
+                    className="bg-light-surface-container-lowest align-top transition-colors hover:bg-light-surface-container-low dark:bg-dark-surface-container-lowest dark:hover:bg-dark-surface-container"
+                  >
+                    {/* The lot number is the control: it was previously a bare
+                        <tr onClick> with no tabIndex, no role and no key handler,
+                        so the detail dialog was unreachable without a mouse. */}
+                    <td className="px-gutter-md py-gutter-md">
+                      <button
+                        type="button"
+                        onClick={() => setDetailLot(lot)}
+                        className="rounded-warm-sm font-warm-mono font-semibold text-light-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:text-dark-primary dark:focus-visible:ring-dark-primary"
+                      >
+                        <bdi dir="ltr">{lot.lotNumber}</bdi>
+                        <span className="sr-only"> — عرض تفاصيل التشغيلة</span>
+                      </button>
+                    </td>
+                    <td className="px-gutter-md py-gutter-md">{lot.name}</td>
+                    <td className="px-gutter-md py-gutter-md">
+                      <span className={cn('inline-flex items-center rounded-full px-2.5 py-0.5 font-warm-label text-warm-label-sm', LOT_STATUS_TONES[lot.status])}>
+                        {LOT_STATUS_LABELS[lot.status]}
+                      </span>
+                    </td>
+                    <td className="px-gutter-md py-gutter-md text-end">
+                      <bdi dir="ltr" className="font-warm-mono tabular-nums">{lot.orderCount}</bdi>
+                    </td>
+                    <td className="px-gutter-md py-gutter-md text-end">
+                      <bdi dir="ltr" className="font-warm-mono tabular-nums">{lot.totalOrderQuantity}</bdi>
+                    </td>
+                    <td className="px-gutter-md py-gutter-md text-end">
+                      <bdi dir="ltr" className="font-warm-mono tabular-nums">{(lot.plannedQuantities ?? []).length}</bdi> مكون
+                    </td>
+                    <td className="px-gutter-md py-gutter-md">
+                      <button type="button" onClick={() => setDetailLot(lot)} className={headerButton}>
+                        التفاصيل
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <footer className="flex flex-wrap items-center justify-between gap-gutter-sm border-t border-light-outline-variant bg-light-surface-container-low px-gutter-lg py-gutter-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface-variant">
+            <span>
+              عرض <bdi dir="ltr" className="font-warm-mono tabular-nums">{rows.length}</bdi> تشغيلة
+            </span>
+            <span>
+              الصفحة <bdi dir="ltr" className="font-warm-mono">{page + 1}</bdi> من <bdi dir="ltr" className="font-warm-mono">{pageCount}</bdi>
+            </span>
+          </footer>
+        </section>
       )}
 
       {/* The list is server-paginated, so without this the page past the first
-          `pageSize` lots is unreachable — the service returns them and nothing
-          ever asks for them. */}
+          `pageSize` lots is unreachable. */}
       {!isLoading && rows.length > 0 && (
         <PaginationControls
           pageIndex={page}
@@ -465,7 +785,7 @@ export function ProductionLotsPage() {
 
       <CreateLotDialog open={createOpen} onClose={() => setCreateOpen(false)} />
       {detailLot && <LotDetailDialog lot={detailLot} canWrite={canWrite} onClose={() => setDetailLot(null)} />}
-    </EntityPageLayout>
+    </div>
   );
 }
 

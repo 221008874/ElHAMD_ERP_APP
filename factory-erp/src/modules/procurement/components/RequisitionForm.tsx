@@ -155,7 +155,7 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
             return: a JSX comment inside those parens is a second expression,
             which is a hard syntax error. */}
         {fields.map((field, index) => (
-          <div key={field.id} className="grid grid-cols-1 items-end gap-2 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-[1fr_80px_80px_100px_100px_auto]">
+          <div key={field.id} className="grid grid-cols-1 items-end gap-2 rounded-warm border p-3 sm:grid-cols-2 lg:grid-cols-[1fr_80px_80px_100px_100px_auto]">
             <div>
               <SelectField
                 label="المنتج"
@@ -234,7 +234,7 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
           </div>
         ))}
         {unpricedLines.length > 0 && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-light-error dark:text-dark-error">
             بنود بلا سعر شراء: {unpricedLabels(unpricedLines)} — سعر الوحدة مطلوب لكل بند قبل الحفظ.
           </p>
         )}
@@ -243,8 +243,8 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
         )}
         {/* `flex-wrap` + `gap-x-2` so the long Arabic label and the figure stack
             instead of the figure being pushed out of a 240px dialog body. */}
-        <div className="flex flex-wrap items-center justify-between gap-x-2 rounded-md border bg-muted/30 px-3 py-2 text-sm">
-          <span className="text-muted-foreground">الإجمالي التقديري للطلب ({fields.length} بنود)</span>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 rounded-warm border bg-muted/30 px-3 py-2 text-sm">
+          <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">الإجمالي التقديري للطلب ({fields.length} بنود)</span>
           <span className="font-bold">
             <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{grandTotal}</bdi>
           </span>
@@ -255,7 +255,7 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
         <button
           type="submit"
           disabled={isLoading}
-          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          className="rounded-warm bg-light-primary dark:bg-dark-primary px-4 py-2 text-sm font-medium text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container disabled:opacity-50"
         >
           {isLoading ? 'جاري الحفظ...' : 'حفظ'}
         </button>

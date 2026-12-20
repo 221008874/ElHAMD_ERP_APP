@@ -20,7 +20,7 @@ export function ProgressiveDisclosure({
   const [isOpen, setIsOpen] = useState(defaultOpen);
 
   return (
-    <div className={cn('border rounded-lg bg-card', className)}>
+    <div className={cn('rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest font-warm-body dark:border-dark-outline-variant dark:bg-dark-surface-container', className)}>
       {/* `min-w-0 truncate` + `title` on the label, `shrink-0` on the chevron,
           and `text-start` (logical) so the Arabic trigger label reads from the
           correct edge. The row was `justify-between` with no wrap and no width
@@ -29,7 +29,7 @@ export function ProgressiveDisclosure({
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         className={cn(
-          'flex w-full items-center justify-between gap-2 px-4 py-3 text-start text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/50',
+          'flex w-full items-center justify-between gap-2 px-4 py-3 text-start font-warm-label text-warm-label-lg text-light-on-surface-variant transition-colors hover:bg-light-surface-container dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container-high',
           triggerClassName,
         )}
         aria-expanded={isOpen}
@@ -55,7 +55,7 @@ interface FormSectionProps {
 export function FormSection({ label, children, className }: FormSectionProps) {
   return (
     <fieldset className={cn('space-y-3', className)}>
-      <legend className="text-sm font-medium text-foreground mb-2">{label}</legend>
+      <legend className="mb-2 font-warm-label text-warm-label-lg text-light-on-surface dark:text-dark-on-surface">{label}</legend>
       <div className="space-y-3">{children}</div>
     </fieldset>
   );
@@ -88,7 +88,7 @@ export function CollapsibleCard({ title, children, defaultOpen = true, icon, act
   const [isOpen, setIsOpen] = useState(defaultOpen);
 
   return (
-    <div className={cn('border rounded-lg bg-card overflow-hidden', className)}>
+    <div className={cn('overflow-hidden rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest font-warm-body dark:border-dark-outline-variant dark:bg-dark-surface-container', className)}>
       {/*
         `flex-wrap` + `min-w-0` on the title + `shrink-0` on the chevron.
 
@@ -103,7 +103,7 @@ export function CollapsibleCard({ title, children, defaultOpen = true, icon, act
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-start text-sm font-medium text-foreground transition-colors hover:bg-accent/50"
+        className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-start font-warm-label text-warm-label-lg text-light-on-surface transition-colors hover:bg-light-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
         aria-expanded={isOpen}
       >
         <div className="flex min-w-0 items-center gap-2">

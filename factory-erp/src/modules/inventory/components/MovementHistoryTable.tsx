@@ -62,7 +62,7 @@ export function MovementHistoryTable({ movements, isLoading }: MovementHistoryTa
 
   if (movements.length === 0) {
     return (
-      <p className="py-8 text-center text-sm text-muted-foreground">
+      <p className="py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
         لم يتم تسجيل حركات بعد
       </p>
     );
@@ -80,7 +80,7 @@ export function MovementHistoryTable({ movements, isLoading }: MovementHistoryTa
       */}
       <table className="w-full min-w-[760px] text-sm">
         <thead>
-          <tr className="border-b text-start text-muted-foreground">
+          <tr className="border-b text-start text-light-on-surface-variant dark:text-dark-on-surface-variant">
             <th className="whitespace-nowrap px-4 py-4 text-start font-semibold">النوع</th>
             <th className="whitespace-nowrap px-4 py-4 font-semibold">المنتج</th>
             <th className="whitespace-nowrap px-4 py-4 font-semibold">المستودع</th>
@@ -93,7 +93,7 @@ export function MovementHistoryTable({ movements, isLoading }: MovementHistoryTa
         </thead>
         <tbody>
           {movements.map((m) => (
-            <tr key={m.id} className="border-b last:border-0 hover:bg-muted/50">
+            <tr key={m.id} className="border-b last:border-0 hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high">
               <td className="p-4 align-middle">
                 <StatusBadge status={m.movementType} />
               </td>
@@ -122,14 +122,14 @@ export function MovementHistoryTable({ movements, isLoading }: MovementHistoryTa
                   <bdi dir="ltr">{m.quantity > 0 ? '+' : ''}{m.quantity}</bdi>
                 </span>
               </td>
-              <td className="max-w-[180px] p-4 align-middle text-muted-foreground">
+              <td className="max-w-[180px] p-4 align-middle text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 {(() => {
                   const mapped = REFERENCE_ROUTE_MAP[m.referenceType];
                   const to = movementReferenceTo(m.referenceType, m.referenceId);
                   return mapped && to ? (
                     <Link
                       to={to}
-                      className="block truncate text-primary hover:underline"
+                      className="block truncate text-light-primary dark:text-dark-primary hover:underline"
                       title={`${mapped.label}: ${m.referenceId}`}
                     >
                       <span>{mapped.label}: </span>
@@ -146,13 +146,13 @@ export function MovementHistoryTable({ movements, isLoading }: MovementHistoryTa
                   );
                 })()}
               </td>
-              <td className="whitespace-nowrap p-4 align-middle text-muted-foreground tabular-nums">
+              <td className="whitespace-nowrap p-4 align-middle text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
                 {arDateTime(m.createdAt, '-')}
               </td>
-              <td className="max-w-[160px] truncate p-4 align-middle text-muted-foreground" title={resolveUserDisplay(m.createdBy)}>
+              <td className="max-w-[160px] truncate p-4 align-middle text-light-on-surface-variant dark:text-dark-on-surface-variant" title={resolveUserDisplay(m.createdBy)}>
                 {resolveUserDisplay(m.createdBy)}
               </td>
-              <td className="max-w-[200px] truncate p-4 align-middle text-muted-foreground" title={m.notes || undefined}>
+              <td className="max-w-[200px] truncate p-4 align-middle text-light-on-surface-variant dark:text-dark-on-surface-variant" title={m.notes || undefined}>
                 {m.notes || '-'}
               </td>
             </tr>

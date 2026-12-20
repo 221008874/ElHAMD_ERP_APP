@@ -238,7 +238,7 @@ export function ActionsMenu({ items }: ActionsMenuProps) {
       onKeyDown={onPanelKeyDown}
       style={panelStyle ?? UNMEASURED_STYLE}
       className={cn(
-        'z-[60] overflow-y-auto overscroll-contain rounded-md border bg-background py-1 shadow-lg',
+        'z-[60] overflow-y-auto overscroll-contain rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest py-1 font-warm-body shadow-lg dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface',
         // `w-56` (224px) rather than the previous `w-40` (160px): minus `px-3`
         // that left ~136px of text, which wrapped real Arabic action labels
         // like "اعتماد المرحلة" onto two lines. `min-w-[12rem]` keeps the panel
@@ -264,10 +264,10 @@ export function ActionsMenu({ items }: ActionsMenuProps) {
             // `whitespace-nowrap`: an Arabic label is a single cursive word to
             // the reader and must never break mid-word. `min-h-[44px]` keeps
             // the established 44px touch target.
-            'block w-full whitespace-nowrap px-3 py-2.5 text-start text-sm transition-colors min-h-[44px]',
+            'block w-full whitespace-nowrap px-3 py-2.5 text-start font-warm-body text-warm-body-md transition-colors min-h-[44px]',
             item.variant === 'destructive'
-              ? 'text-destructive hover:bg-destructive/10'
-              : 'text-foreground hover:bg-accent',
+              ? 'text-light-error hover:bg-light-error-container dark:text-dark-error dark:hover:bg-dark-error-container'
+              : 'text-light-on-surface hover:bg-light-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high',
             item.disabled && 'pointer-events-none opacity-50',
           )}
         >
@@ -292,7 +292,7 @@ export function ActionsMenu({ items }: ActionsMenuProps) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="الإجراءات"
-        className="inline-flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="inline-flex h-10 w-10 items-center justify-center rounded-warm text-light-on-surface-variant transition-colors hover:bg-light-surface-container hover:text-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container-high dark:hover:text-dark-primary dark:focus-visible:ring-dark-primary"
       >
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" />

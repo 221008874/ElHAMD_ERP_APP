@@ -13,6 +13,7 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { CompanyIdentityHeader } from '../../../components/layout/CompanyIdentityHeader';
 import { AccountingReportsTab, ExportCsvButton } from '../components/AccountingReportComponents';
 import type { Permission } from '../../../constants/permissions';
+import type { ProductionOrder } from '../../../types/firebase/production_orders';
 // C15/D22: one numeral system for the whole module — the two bare
 // `toLocaleString()` calls here rendered Latin digits while every accounting
 // report rendered Arabic-Indic.
@@ -35,7 +36,7 @@ const TABS: { key: ReportTab; label: string; permission: Permission | null }[] =
 
 function TabError({ message }: { message: string }) {
   return (
-    <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
+    <p role="alert" className="rounded-warm border border-destructive/40 bg-destructive/5 p-4 text-sm text-light-error dark:text-dark-error">
       تعذّر تحميل بيانات هذا التقرير: {message}
     </p>
   );
@@ -65,15 +66,15 @@ function TabPagerRow({
         type="button"
         onClick={() => onPageChange(page - 1)}
         disabled={page === 0}
-        className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
+        className="rounded-warm border px-3 py-1.5 text-sm disabled:opacity-50"
       >
         السابق
       </button>
-      <span className="text-xs text-muted-foreground">{note}</span>
+      <span className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{note}</span>
       <button
         type="button"
         onClick={() => onPageChange(page + 1)}
-        className="rounded-md border px-3 py-1.5 text-sm"
+        className="rounded-warm border px-3 py-1.5 text-sm"
       >
         التالي
       </button>
@@ -97,8 +98,8 @@ export default function ReportsPage() {
       <CompanyIdentityHeader bordered={false} />
       <section className="flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-headline-lg text-foreground">مركز التقارير والتحليلات</h1>
-          <p className="text-body-md text-muted-foreground">
+          <h1 className="font-warm-headline text-warm-headline-lg text-light-on-surface dark:text-dark-on-surface">مركز التقارير والتحليلات</h1>
+          <p className="font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
             استعراض وتصدير تقارير الأداء التشغيلي والمالي عبر جميع وحدات المصنع.
           </p>
         </div>
@@ -107,7 +108,7 @@ export default function ReportsPage() {
       {/* Underline tab bar (Stitch): the same buttons as before, restyled. They
           stay plain buttons rather than ARIA tabs because each one swaps a whole
           report section and none owns a single aria-controls panel. */}
-      <div className="flex flex-wrap gap-1 border-b border-outline-variant pb-0">
+      <div className="stitch-warm flex flex-wrap gap-1 border-b border-light-outline-variant pb-0 dark:border-dark-outline-variant">
         {allowed.map((tab) => (
           <button
             key={tab.key}
@@ -117,10 +118,10 @@ export default function ReportsPage() {
             title={tab.allowed ? undefined : 'لا تملك صلاحية قراءة هذا القسم'}
             aria-disabled={!tab.allowed}
             aria-pressed={activeTab === tab.key}
-            className={`-mb-px min-h-[44px] border-b-2 px-4 text-label-lg transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+            className={`-mb-px min-h-[44px] border-b-2 px-4 font-warm-label text-warm-label-lg transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-40 ${
               activeTab === tab.key
-                ? 'border-primary text-primary'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
+                ? 'border-light-primary text-light-primary dark:border-dark-primary dark:text-dark-primary'
+                : 'border-transparent text-light-on-surface-variant hover:text-light-on-surface dark:text-dark-on-surface-variant dark:hover:text-dark-on-surface'
             }`}
           >
             {tab.label}
@@ -130,7 +131,7 @@ export default function ReportsPage() {
       </div>
 
       {!activeAllowed ? (
-        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
+        <p role="alert" className="rounded-warm border border-destructive/40 bg-destructive/5 p-4 text-sm text-light-error dark:text-dark-error">
           لا تملك صلاحية قراءة هذا التقرير. راجع مدير النظام لمنح صلاحية القراءة الخاصة به.
         </p>
       ) : (
@@ -232,8 +233,8 @@ function OverviewTab({ kpis }: { kpis: ReturnType<typeof useFactoryKpis>['data']
           <h2 className="mb-3 text-lg font-semibold">{section.title}</h2>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {section.items.map((item) => (
-              <div key={item.label} className="rounded-lg border bg-card p-3">
-                <p className="text-xs text-muted-foreground">{item.label}</p>
+              <div key={item.label} className="rounded-warm-lg border bg-light-surface-container-lowest dark:bg-dark-surface-container p-3">
+                <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{item.label}</p>
                 <p className="mt-1 text-xl font-bold">{item.value}</p>
               </div>
             ))}
@@ -241,11 +242,11 @@ function OverviewTab({ kpis }: { kpis: ReturnType<typeof useFactoryKpis>['data']
         </div>
       ))}
       {sections.length === 0 && (
-        <p className="rounded-md bg-muted/50 p-6 text-center text-sm text-muted-foreground">
+        <p className="rounded-warm bg-muted/50 p-6 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
           لا توجد أقسام متاحة لصلاحياتك الحالية.
         </p>
       )}
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
         آخر تحديث: {kpis.generatedAt.toLocaleTimeString('ar-EG')}
       </p>
     </div>
@@ -309,15 +310,15 @@ function StockTab({ canExport }: { canExport: boolean }) {
             }
           />
         </div>
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="overflow-x-auto rounded-warm-lg border">
           <table className="w-full min-w-[680px] text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المنتج</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المستودع</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الكمية</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الحد الأدنى</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الدفعة/اللوت</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">المنتج</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">المستودع</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الكمية</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الحد الأدنى</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الدفعة/اللوت</th>
               </tr>
             </thead>
             <tbody>
@@ -329,7 +330,7 @@ function StockTab({ canExport }: { canExport: boolean }) {
                     {l.quantity}
                   </td>
                   <td className="px-3 py-2">{l.minimumStockLevel}</td>
-                  <td className="px-3 py-2 text-muted-foreground">{l.batchNumber || l.lotNumber || '-'}</td>
+                  <td className="px-3 py-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">{l.batchNumber || l.lotNumber || '-'}</td>
                 </tr>
               ))}
             </tbody>
@@ -346,6 +347,119 @@ function StockTab({ canExport }: { canExport: boolean }) {
   );
 }
 
+/** Rows shown in the planned-vs-actual comparison (the table below lists them all). */
+const COMPARISON_ROWS = 6;
+
+interface ProductionSummary {
+  plannedUnits: number;
+  producedUnits: number;
+  scrappedUnits: number;
+  scrapRatePct: number | null;
+  totalProductionCost: number;
+  costedOrders: number;
+  totalVariance: number;
+  varianceOrders: number;
+}
+
+/**
+ * Aggregate the loaded production-orders page. Every figure is derived from
+ * fields the order already carries (planned `quantity`, cumulative
+ * `producedQuantity` / `scrappedQuantity`, and the cost figures populated on
+ * completion) so nothing is invented: when the source field is absent the
+ * metric stays unavailable (null / zero orders) instead of a fake zero.
+ */
+function summarizeProductionOrders(orders: ProductionOrder[]): ProductionSummary {
+  let plannedUnits = 0;
+  let producedUnits = 0;
+  let scrappedUnits = 0;
+  let totalProductionCost = 0;
+  let costedOrders = 0;
+  let totalVariance = 0;
+  let varianceOrders = 0;
+  for (const order of orders) {
+    plannedUnits += order.quantity ?? 0;
+    producedUnits += order.producedQuantity ?? 0;
+    scrappedUnits += order.scrappedQuantity ?? 0;
+    if (order.totalProductionCost != null) {
+      totalProductionCost += order.totalProductionCost;
+      costedOrders += 1;
+    }
+    if (order.productionVariance != null) {
+      totalVariance += order.productionVariance;
+      varianceOrders += 1;
+    }
+  }
+  const outputBase = producedUnits + scrappedUnits;
+  return {
+    plannedUnits,
+    producedUnits,
+    scrappedUnits,
+    scrapRatePct: outputBase > 0 ? (scrappedUnits / outputBase) * 100 : null,
+    totalProductionCost,
+    costedOrders,
+    totalVariance,
+    varianceOrders,
+  };
+}
+
+const KPI_TONE_CLASS = {
+  primary: 'text-light-primary dark:text-dark-primary',
+  success: 'text-light-success dark:text-dark-success',
+  warning: 'text-light-warning dark:text-dark-warning',
+  error: 'text-light-error dark:text-dark-error',
+  neutral: 'text-light-on-surface dark:text-dark-on-surface',
+} as const;
+
+type KpiTone = keyof typeof KPI_TONE_CLASS;
+
+function WarmKpiCard({ label, value, hint, tone = 'neutral' }: { label: string; value: string; hint: string; tone?: KpiTone }) {
+  return (
+    <div className="rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+      <p className="mb-gutter-xs font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{label}</p>
+      <p className={`font-warm-mono text-warm-headline-md tabular-nums ${KPI_TONE_CLASS[tone]}`}>
+        <bdi dir="ltr">{value}</bdi>
+      </p>
+      <p className="mt-gutter-xs font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{hint}</p>
+    </div>
+  );
+}
+
+function PlannedVsActualBar({
+  orderNumber,
+  productLabel,
+  planned,
+  actual,
+}: {
+  orderNumber: string;
+  productLabel: string;
+  planned: number;
+  actual: number;
+}) {
+  const ratioPct = planned > 0 ? (actual / planned) * 100 : null;
+  const fillPct = ratioPct === null ? 0 : Math.max(0, Math.min(100, ratioPct));
+  return (
+    <div className="flex min-w-0 flex-col gap-gutter-sm">
+      <div className="flex items-baseline justify-between gap-gutter-sm">
+        <span
+          className="min-w-0 truncate font-warm-title text-warm-title-sm text-light-on-surface dark:text-dark-on-surface"
+          title={`${orderNumber} — ${productLabel}`}
+        >
+          {orderNumber}
+        </span>
+        <bdi dir="ltr" className="shrink-0 whitespace-nowrap font-warm-mono text-warm-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          {fmtNum(actual)} / {fmtNum(planned)}
+        </bdi>
+      </div>
+      <div className="h-[10px] overflow-hidden rounded-full bg-light-surface-container-highest dark:bg-dark-surface-container-highest" aria-hidden="true">
+        <div className="h-full rounded-full bg-light-primary dark:bg-dark-primary" style={{ width: `${fillPct}%` }} />
+      </div>
+      <p className="truncate font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        {productLabel} — {ratioPct === null ? 'نسبة الإنجاز غير متاحة' : `نسبة الإنجاز ${fmtNum(ratioPct, { maximumFractionDigits: 0 })}%`}
+      </p>
+    </div>
+  );
+}
+
 function ProductionTab({ canExport }: { canExport: boolean }) {
   const [page, setPage] = useState(0);
   const [cursors, setCursors] = useState<unknown[]>([]);
@@ -356,6 +470,16 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
   });
   const { productName } = useReferenceData();
   const orders = query.data?.data;
+
+  // Real figures only: the summary aggregates the loaded page of orders, and
+  // the comparison pairs each order's planned `quantity` with its cumulative
+  // `producedQuantity`.
+  const summary = summarizeProductionOrders(orders ?? []);
+  const comparison = (orders ?? []).slice(0, COMPARISON_ROWS);
+  const varianceLabel =
+    summary.varianceOrders > 0
+      ? `${summary.totalVariance > 0 ? '+' : summary.totalVariance < 0 ? '-' : ''}${fmtCurrency(Math.abs(summary.totalVariance))}`
+      : '—';
 
   const goToPage = (next: number) => {
     if (next < 0) return;
@@ -370,9 +494,97 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
 
   return (
     <TabBody isLoading={query.isLoading} error={query.error}>
-      <div className="space-y-4">
+      <div className="stitch-warm space-y-gutter-xl text-light-on-surface dark:text-dark-on-surface">
+        <section aria-labelledby="production-summary-heading" className="space-y-gutter-md">
+          <div className="flex flex-wrap items-center justify-between gap-gutter-md">
+            <h2 id="production-summary-heading" className="font-warm-headline text-warm-headline-sm">ملخص كفاءة الإنتاج</h2>
+            <button
+              type="button"
+              onClick={() => query.refetch()}
+              disabled={query.isFetching}
+              className="inline-flex min-h-[44px] items-center gap-gutter-xs rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-lg font-warm-label text-warm-label-md text-light-on-surface transition-colors duration-100 hover:bg-light-surface-container-high disabled:opacity-50 dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
+            >
+              تحديث التقرير
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-gutter-lg sm:grid-cols-2 xl:grid-cols-4">
+            <WarmKpiCard
+              label="إجمالي الوحدات المنتجة"
+              value={fmtNum(summary.producedUnits)}
+              hint={`من ${fmtNum(summary.plannedUnits)} وحدة مخططة`}
+              tone="primary"
+            />
+            <WarmKpiCard
+              label="إجمالي قيمة الإنتاج"
+              value={summary.costedOrders > 0 ? fmtCurrency(summary.totalProductionCost) : '—'}
+              hint={summary.costedOrders > 0 ? `من ${fmtNum(summary.costedOrders)} أمر بتكلفة محتسبة` : 'لا توجد أوامر بتكلفة محتسبة بعد'}
+              tone="primary"
+            />
+            <WarmKpiCard
+              label="نسبة الهدر والفاقد"
+              value={summary.scrapRatePct === null ? '—' : `${fmtNum(summary.scrapRatePct, { maximumFractionDigits: 1 })}%`}
+              hint={`وحدات الهدر: ${fmtNum(summary.scrappedUnits)}`}
+              tone={summary.scrapRatePct === null ? 'neutral' : summary.scrapRatePct <= 5 ? 'success' : 'warning'}
+            />
+            <WarmKpiCard
+              label="انحراف التكلفة المعيارية"
+              value={varianceLabel}
+              hint="الفرق بين التكلفة الفعلية والمعيارية"
+              tone={summary.totalVariance > 0 ? 'error' : summary.totalVariance < 0 ? 'success' : 'neutral'}
+            />
+          </div>
+          <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            تُحسب المؤشرات من أوامر الإنتاج في الصفحة الحالية (حتى {PAGE_SIZE} أمر).
+          </p>
+        </section>
+
+        <section
+          aria-labelledby="production-comparison-heading"
+          className="rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-xl dark:border-dark-outline-variant dark:bg-dark-surface-container-low"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-gutter-md">
+            <h2 id="production-comparison-heading" className="font-warm-headline text-warm-headline-sm">
+              مقارنة الإنتاج المخطط مقابل الفعلي (بالوحدة)
+            </h2>
+            <div className="flex items-center gap-gutter-lg font-warm-label text-warm-label-sm">
+              <span className="inline-flex items-center gap-gutter-xs">
+                <span aria-hidden="true" className="inline-block h-[12px] w-[12px] rounded-warm-sm bg-light-surface-container-highest dark:bg-dark-surface-container-highest" />
+                المخطط
+              </span>
+              <span className="inline-flex items-center gap-gutter-xs">
+                <span aria-hidden="true" className="inline-block h-[12px] w-[12px] rounded-warm-sm bg-light-primary dark:bg-dark-primary" />
+                الفعلي
+              </span>
+            </div>
+          </div>
+          {comparison.length === 0 ? (
+            <p className="pt-gutter-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              لا توجد أوامر إنتاج في هذه الصفحة لعرض المقارنة.
+            </p>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 gap-gutter-xl pt-gutter-sm md:grid-cols-3">
+                {comparison.map((o) => (
+                  <PlannedVsActualBar
+                    key={o.id}
+                    orderNumber={o.orderNumber}
+                    productLabel={productName(o.productId)}
+                    planned={o.quantity}
+                    actual={o.producedQuantity}
+                  />
+                ))}
+              </div>
+              {(orders?.length ?? 0) > COMPARISON_ROWS && (
+                <p className="pt-gutter-md font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  تُعرض أول {COMPARISON_ROWS} أوامر — بقية الأوامر في الجدول أدناه.
+                </p>
+              )}
+            </>
+          )}
+        </section>
+
         <div className="flex items-center justify-between">
-          <h2 className="font-semibold">أوامر الإنتاج</h2>
+          <h2 className="font-warm-headline text-warm-headline-sm">أوامر الإنتاج</h2>
           <ExportCsvButton
             canExport={canExport}
             getData={() =>
@@ -415,18 +627,18 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
             }
           />
         </div>
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="overflow-x-auto rounded-warm-lg border">
           <table className="w-full min-w-[680px] text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">رقم الأمر</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المنتج</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الحالة</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الكمية</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">المنتج الفعلي</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">تكلفة الوحدة</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">إجمالي التكلفة</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الانحراف</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">رقم الأمر</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">المنتج</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الحالة</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الكمية</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">المنتج الفعلي</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">تكلفة الوحدة</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">إجمالي التكلفة</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الانحراف</th>
               </tr>
             </thead>
             <tbody>
@@ -541,15 +753,15 @@ function QualityTab({ canExport }: { canExport: boolean }) {
               }
             />
           </div>
-          <div className="overflow-x-auto rounded-lg border">
+          <div className="overflow-x-auto rounded-warm-lg border">
             <table className="w-full min-w-[680px] text-sm">
               <thead>
                 <tr className="border-b bg-muted/50">
-                  <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">رقم الفحص</th>
-                  <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">النوع</th>
-                  <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الحالة</th>
-                  <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">النتيجة</th>
-                  <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الفاحص</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">رقم الفحص</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">النوع</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الحالة</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">النتيجة</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الفاحص</th>
                 </tr>
               </thead>
               <tbody>
@@ -559,7 +771,7 @@ function QualityTab({ canExport }: { canExport: boolean }) {
                     <td className="px-3 py-2">{i.inspectionType}</td>
                     <td className="px-3 py-2"><StatusBadge status={i.status} /></td>
                     <td className="px-3 py-2"><StatusBadge status={i.result ?? 'inactive'} /></td>
-                    <td className="px-3 py-2 text-muted-foreground">{i.inspectorId}</td>
+                    <td className="px-3 py-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">{i.inspectorId}</td>
                   </tr>
                 ))}
               </tbody>
@@ -608,15 +820,15 @@ function QualityTab({ canExport }: { canExport: boolean }) {
               }
             />
           </div>
-          <div className="overflow-x-auto rounded-lg border">
+          <div className="overflow-x-auto rounded-warm-lg border">
             <table className="w-full min-w-[680px] text-sm">
               <thead>
                 <tr className="border-b bg-muted/50">
-                  <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">رقم التقرير</th>
-                  <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">العنوان</th>
-                  <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الخطورة</th>
-                  <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الحالة</th>
-                  <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المصدر</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">رقم التقرير</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">العنوان</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الخطورة</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الحالة</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">المصدر</th>
                 </tr>
               </thead>
               <tbody>
@@ -626,7 +838,7 @@ function QualityTab({ canExport }: { canExport: boolean }) {
                     <td className="px-3 py-2">{n.title}</td>
                     <td className="px-3 py-2"><StatusBadge status={n.severity} /></td>
                     <td className="px-3 py-2"><StatusBadge status={n.status} /></td>
-                    <td className="px-3 py-2 text-muted-foreground">{n.source}</td>
+                    <td className="px-3 py-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">{n.source}</td>
                   </tr>
                 ))}
               </tbody>
@@ -697,15 +909,15 @@ function ProcurementTab({ canExport }: { canExport: boolean }) {
             }
           />
         </div>
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="overflow-x-auto rounded-warm-lg border">
           <table className="w-full min-w-[680px] text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">رقم أمر الشراء</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المورد</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الحالة</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">المبلغ</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المتوقع</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">رقم أمر الشراء</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">المورد</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الحالة</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">المبلغ</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">المتوقع</th>
               </tr>
             </thead>
             <tbody>
@@ -715,7 +927,7 @@ function ProcurementTab({ canExport }: { canExport: boolean }) {
                   <td className="px-3 py-2">{supplierName(po.supplierId)}</td>
                   <td className="px-3 py-2"><StatusBadge status={po.status} /></td>
                   <td className="px-3 py-2 text-end font-mono tabular-nums whitespace-nowrap">{po.total == null ? '—' : fmtCurrency(po.total)}</td>
-                  <td className="whitespace-nowrap px-3 py-2 text-muted-foreground"><bdi dir="ltr">{po.expectedDelivery?.toDate().toLocaleDateString('ar-EG') ?? '—'}</bdi></td>
+                  <td className="whitespace-nowrap px-3 py-2 text-light-on-surface-variant dark:text-dark-on-surface-variant"><bdi dir="ltr">{po.expectedDelivery?.toDate().toLocaleDateString('ar-EG') ?? '—'}</bdi></td>
                 </tr>
               ))}
             </tbody>

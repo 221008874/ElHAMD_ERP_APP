@@ -126,7 +126,7 @@ export function FormDialog({
         aria-labelledby={titleId}
         aria-describedby={description ? `${titleId}-desc` : undefined}
         className={cn(
-          'relative z-50 flex max-h-[85dvh] w-full flex-col rounded-xl border bg-card text-card-foreground shadow-2xl',
+          'relative z-50 flex max-h-[85dvh] w-full flex-col rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest font-warm-body text-light-on-surface shadow-xl dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface',
           sizeClasses[size],
         )}
       >
@@ -137,7 +137,7 @@ export function FormDialog({
           `ConfirmDialog`, at a smaller amplitude, which is why both are fixed
           identically.
         */}
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b bg-muted/30 px-6 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-light-outline-variant bg-light-surface-container-low px-6 py-4 dark:border-dark-outline-variant dark:bg-dark-surface-container-high">
           {/* `min-w-0` + truncate: the close button is `shrink-0`, so without a
               width constraint on this column a long title pushed the button off
               the panel edge.
@@ -148,7 +148,7 @@ export function FormDialog({
               is what identifies it. `leading-snug` instead of `leading-none`
               because line-height 1 clips Arabic descenders/diacritics. */}
           <div className="min-w-0">
-            <h2 id={titleId} title={title} className="truncate text-lg font-bold leading-snug">{title}</h2>
+            <h2 id={titleId} title={title} className="truncate font-warm-headline text-warm-title-lg leading-snug text-light-on-surface dark:text-dark-on-surface">{title}</h2>
             {/* `max-h-[28dvh] overflow-y-auto`: the description is the variable
                 part of the header, so it is what gets a bounded scroll window.
                 28dvh is far below the panel's 85dvh cap, so the footer can
@@ -156,7 +156,7 @@ export function FormDialog({
             {description && (
               <p
                 id={`${titleId}-desc`}
-                className="mt-1.5 max-h-[28dvh] overflow-y-auto text-sm text-muted-foreground"
+                className="mt-1.5 max-h-[28dvh] overflow-y-auto font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
               >
                 {description}
               </p>
@@ -166,7 +166,7 @@ export function FormDialog({
             type="button"
             onClick={() => onOpenChange(false)}
             disabled={isLoading}
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-warm text-light-on-surface-variant transition-colors hover:bg-light-surface-container hover:text-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container-high dark:hover:text-dark-primary dark:focus-visible:ring-dark-primary"
             aria-label="إغلاق"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -190,7 +190,7 @@ export function FormDialog({
         </div>
 
         {error && (
-          <div role="alert" aria-live="assertive" className="mx-6 mb-4 rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div role="alert" aria-live="assertive" className="mx-6 mb-4 rounded-warm bg-light-error-container px-4 py-3 font-warm-body text-warm-body-sm text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container">
             {error}
           </div>
         )}
@@ -206,12 +206,12 @@ export function FormDialog({
             spans the full width; from `sm` up both are back to content width
             side by side, exactly as before.
           */
-          <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-6 py-4 sm:gap-3">
+          <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-light-outline-variant px-6 py-4 dark:border-dark-outline-variant sm:gap-3">
             <button
               type="button"
               onClick={() => onOpenChange(false)}
               disabled={isLoading}
-              className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-md border border-input bg-background px-4 py-2 text-sm font-medium ring-offset-background transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+              className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-4 py-2 font-warm-label text-warm-label-lg text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:pointer-events-none disabled:opacity-50 dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high dark:focus-visible:ring-dark-primary"
             >
               {cancelLabel}
             </button>
@@ -219,7 +219,7 @@ export function FormDialog({
               type="button"
               onClick={onSave}
               disabled={isLoading}
-              className="inline-flex h-10 flex-1 items-center justify-center whitespace-nowrap rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-md shadow-primary/25 ring-offset-background transition-all hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 sm:flex-none"
+              className="inline-flex h-10 flex-1 items-center justify-center whitespace-nowrap rounded-warm bg-light-primary px-4 py-2 font-warm-label text-warm-label-lg font-semibold text-light-on-primary shadow-sm transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:pointer-events-none disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary sm:flex-none"
             >
               {isLoading ? (
                 <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />

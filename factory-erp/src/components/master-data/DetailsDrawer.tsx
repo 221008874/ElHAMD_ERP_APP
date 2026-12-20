@@ -125,22 +125,22 @@ export function DetailsDrawer({ open, onOpenChange, title, fields }: DetailsDraw
         // and left NO strip of backdrop to tap as a dismissal affordance. 92vw
         // keeps an 8%-width strip visible at every phone width while leaving
         // the desktop width unchanged.
-        className="relative z-50 flex h-full w-full max-w-[92vw] flex-col border-s bg-card shadow-xl md:max-w-md"
+        className="relative z-50 flex h-full w-full max-w-[92vw] flex-col border-s border-light-outline-variant bg-light-surface-container-lowest font-warm-body text-light-on-surface shadow-xl dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface md:max-w-md"
       >
-        <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b px-6">
+        <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-light-outline-variant bg-light-surface-container-low px-6 dark:border-dark-outline-variant dark:bg-dark-surface-container-high">
           {/* `min-w-0` + `truncate` + `title`, and `shrink-0` on the close
               button. The heading had no width constraint while the button is a
               fixed 32px box, so a long title pushed the ONLY keyboard
               dismissal control off the panel edge. `DocumentsPage.tsx` passes a
               40+ character raw filename here. The `title` attribute keeps the
               full identity recoverable on hover now that it is ellipsised. */}
-          <h2 id={titleId} title={title} className="min-w-0 flex-1 truncate text-lg font-semibold">
+          <h2 id={titleId} title={title} className="min-w-0 flex-1 truncate font-warm-headline text-warm-title-lg text-light-on-surface dark:text-dark-on-surface">
             {title}
           </h2>
           <button
             ref={closeRef}
             onClick={() => onOpenChange(false)}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-warm text-light-on-surface-variant transition-colors hover:bg-light-surface-container hover:text-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container-high dark:hover:text-dark-primary dark:focus-visible:ring-dark-primary"
             aria-label="إغلاق"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -153,8 +153,8 @@ export function DetailsDrawer({ open, onOpenChange, title, fields }: DetailsDraw
           <dl className="space-y-4">
             {fields.map((field) => (
               <div key={field.label}>
-                <dt className="text-sm font-medium text-muted-foreground">{field.label}</dt>
-                <dd className="mt-1 text-sm">{field.value}</dd>
+                <dt className="font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">{field.label}</dt>
+                <dd className="mt-1 font-warm-body text-warm-body-md text-light-on-surface dark:text-dark-on-surface">{field.value}</dd>
               </div>
             ))}
           </dl>

@@ -403,16 +403,34 @@ describe('stock_lots — the negative-quantity rule that was NOT relaxed', () =>
     expect((await readLot())?.status).toBe('expired');
   });
 
-  it('an `expiryDate` is optional, writable and never sign-constrained', async () => {
-    // `validStockLotSchema` validates it only as a timestamp. The whole expiry
-    // policy is service-side (`LotService.isLotExpired`, enforced at
-    // `assertLotPickable`), so relaxing a lot's sign cannot silently change what
-    // "expired" means — but a lot carrying an expiry in the past is still
-    // admitted, which is what makes the service-side gate load-bearing.
+  it('an `expiryDate` is optional, admitted in the past, and never sign-constrained', async () => {
+    // `validStockLotSchema` validates `expiryDate` only as a timestamp, so a lot
+    // carrying an expiry in the PAST is admitted -- which is exactly what makes
+    // the service-side expiry gate (`LotService.isLotExpired`,
+    // `assertLotPickable`) load-bearing rather than decorative.
+    //
+    // Deliberately proved on CREATE. `validStockLotUpdateFields()` does not list
+    // `expiryDate` (and `StockLotUpdate` does not carry it either), so an update
+    // is refused by the allow-list -- for being an expiry WRITE, not for its
+    // sign. Asserting writability on UPDATE would be testing a path the system
+    // does not have; the last assertion below pins that deliberate narrowness
+    // instead, so re-opening it has to be a conscious decision.
     await setPolicy({ warehouseOverride: true });
-    await assertSucceeds(writeLot({ expiryDate: new Date(Date.now() - 86_400_000) }));
-    expect((await readLot())?.expiryDate).toBeInstanceOf(Date);
-    await assertFails(writeLot({ expiryDate: 'yesterday' }));
+    const id = 'lot-expiry-past';
+    await assertSucceeds(createLot(id, { expiryDate: new Date(Date.now() - 86_400_000) }));
+    // The client reads back a Firestore Timestamp, not a Date.
+    const storedExpiry = (await readLot(id))?.expiryDate as { toDate?: () => Date } | undefined;
+    expect(storedExpiry?.toDate?.()).toBeInstanceOf(Date);
+
+    await assertFails(createLot('lot-expiry-bad', { expiryDate: 'yesterday' }));
+
+    // An expiry cannot be moved through an update at all.
+    await assertFails(writeLot({ expiryDate: new Date(Date.now() - 86_400_000) }));
+
+    await testEnv!.withSecurityRulesDisabled(async (ctx) => {
+      await deleteDoc(doc(ctx.firestore(), 'stock_lots', id));
+      await deleteDoc(doc(ctx.firestore(), 'stock_lots', 'lot-expiry-bad'));
+    });
   });
 
   it('still DENIES an immutable lot field, a delete and a forged field under a PERMISSIVE policy', async () => {

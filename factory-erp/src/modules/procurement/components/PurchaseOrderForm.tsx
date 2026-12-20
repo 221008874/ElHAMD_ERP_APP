@@ -242,7 +242,7 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
         {...register('supplierId')}
       />
       {selectedSupplier ? (
-        <div className="rounded-md border bg-muted/30 p-2 text-xs text-muted-foreground">
+        <div className="rounded-warm border bg-muted/30 p-2 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
           <span>شروط الدفع: {supplierTerms || '—'}</span>
           <span> · العملة: {selectedSupplier.currency || '—'}</span>
         </div>
@@ -309,7 +309,7 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
             return: a JSX comment inside those parens is a second expression,
             which is a hard syntax error. */}
         {fields.map((field, index) => (
-          <div key={field.id} className="grid grid-cols-1 items-end gap-2 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-[1fr_80px_80px_100px_100px_auto]">
+          <div key={field.id} className="grid grid-cols-1 items-end gap-2 rounded-warm border p-3 sm:grid-cols-2 lg:grid-cols-[1fr_80px_80px_100px_100px_auto]">
             <div>
               <SelectField
                 label="المنتج"
@@ -388,7 +388,7 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
           </div>
         ))}
         {unpricedLines.length > 0 && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-light-error dark:text-dark-error">
             بنود بلا سعر شراء: {unpricedLabels(unpricedLines)} — سعر الوحدة مطلوب لكل بند قبل الحفظ.
           </p>
         )}
@@ -401,7 +401,7 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
         <button
           type="submit"
           disabled={isLoading}
-          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          className="rounded-warm bg-light-primary dark:bg-dark-primary px-4 py-2 text-sm font-medium text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container disabled:opacity-50"
         >
           {isLoading ? 'جاري الحفظ...' : 'حفظ'}
         </button>

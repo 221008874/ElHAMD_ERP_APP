@@ -4,25 +4,26 @@
  * Layout, in order (see `chrome.ts` for why this order):
  *
  *   ┌ letterhead ────────────────────────────────────────────────┐
- *   │ مصنع الهمد              (right, largest)      contact (left) │
- *   │ السجل الضريبي: …                                         │
+ *   │ [م] مصنع الهمد        دفتر الأستاذ العام    (right)        │
+ *   │     السجل الضريبي: …  GL-…  [تقرير • 2 صف]                 │
  *   ══════════════════════════ strong rule ══════════════════════│
- *   │              دفتر الأستاذ العام        (title, centred)    │
- *   │         من 2026-09-01 إلى 2026-09-30  (subtitle)          │
- *   │  الفترة        الحساب        نوع المستند        أصدره      │
- *   │  سبتمبر 2026    1141          إذن استلام        محمد عبد الله│
- *   ══════════════════════════ rule ═════════════════════════════│
- *   │  table                                                     │
- *   │  totals                                                    │
+ *   │  الفترة   │  الحساب   │  أصدره  │  تاريخ الإصدار  (grid)   │
+ *   ├────────────────────────────────────────────────────────────┤
+ *   │  table (header band, ruled cells) + totals row             │
+ *   ├────────────────────────────────────────────────────────────┤
+ *   │                    ┌ الإجمالي (totals box) ┐               │
+ *   ├ signatures ────────────────────────────────────────────────┤
+ *   │  أصدره  │  تاريخ الإصدار  │  رقم التصدير                   │
  *   ├ footer ────────────────────────────────────────────────────┤
  *   │ ✓ مُوثَّق في سجل التدقيق   EXP-2026…   SHA-256 9f2c…  [QR] │
  *   │ لا يُعتبر هذا المستند صحيحاً ما لم يطابق…                  │
  *   └────────────────────────────────────────────────────────────┘
  *
- * The first pass put the letterhead, title, subtitle, metadata and cells at
- * nearly the same size and ran an eight-line `snake_case` audit dump under the
- * table. The descent is now explicit, and the machine keys live on the
- * `معلومات التصدير` sheet instead of on the reader's page.
+ * The sheet is monochrome paper: white background, black ink, no `dark:`
+ * variants. It is printed, photocopied and faxed, so nothing may depend on the
+ * app theme or on hue. The totals row stays inside the table (that is the
+ * canonical model's contract), and the summary box restates it in the
+ * document's own summary area.
  */
 
 import { QRCodeSVG } from 'qrcode.react';
@@ -74,6 +75,7 @@ export function DocumentPrintSheet({
   const letterhead = buildLetterhead(identity);
   const facts = buildFacts(model, identity);
   const footer = buildFooter(identity);
+  const totals = model.totals;
 
   return (
     <div
@@ -89,141 +91,170 @@ export function DocumentPrintSheet({
         className="flex flex-col gap-2 border-b-2 border-black pb-2 sm:flex-row sm:items-start sm:justify-between sm:gap-6"
         style={{ marginBottom: rhythm.afterLetterhead }}
       >
-        <div className="min-w-0 text-start">
-          <h1
-            className="m-0 font-bold leading-tight"
-            style={{ fontSize: typeScale.letterheadName }}
-          >
-            {letterhead.name}
-          </h1>
-          {letterhead.details.map((line) => (
-            <p
-              key={line}
-              className="m-0 mt-0.5 text-neutral-700"
-              style={{ fontSize: typeScale.letterheadDetail }}
+        <div className="flex min-w-0 items-start gap-3">
+          {/* No logo field exists in General Settings, so the mark is the
+              company's own initial -- a text tile, never an invented image. */}
+          {letterhead.name ? (
+            <div
+              aria-hidden="true"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded border-2 border-black bg-white font-bold"
+              style={{ fontSize: typeScale.docTitle }}
             >
-              {line}
-            </p>
-          ))}
-        </div>
-        {/* Contact sits in the opposite corner, one item per line, so it is
-            scannable instead of a run-on bullet-separated string. The comment
-            must sit OUTSIDE the `&& (...)` below, or it becomes a second
-            expression and the JSX fails to parse. */}
-        {letterhead.contact.length > 0 && (
-          <address className="shrink-0 not-italic text-neutral-600 sm:text-end">
-            {letterhead.contact.map((line) => (
+              {letterhead.name.charAt(0)}
+            </div>
+          ) : null}
+          <div className="min-w-0 text-start">
+            {letterhead.name ? (
+              <h1
+                className="m-0 font-bold leading-tight"
+                style={{ fontSize: typeScale.letterheadName }}
+              >
+                {letterhead.name}
+              </h1>
+            ) : null}
+            {letterhead.details.map((line) => (
               <p
                 key={line}
-                className="m-0 leading-snug"
+                className="m-0 mt-0.5 text-neutral-700"
                 style={{ fontSize: typeScale.letterheadDetail }}
               >
-                <bdi dir="ltr">{line}</bdi>
+                {line}
               </p>
             ))}
-          </address>
-        )}
+            {/* Contact sits under the identity, one item per line, so it is
+                scannable instead of a run-on bullet-separated string. */}
+            {letterhead.contact.length > 0 && (
+              <address className="mt-0.5 not-italic text-neutral-600">
+                {letterhead.contact.map((line) => (
+                  <p
+                    key={line}
+                    className="m-0 leading-snug"
+                    style={{ fontSize: typeScale.letterheadDetail }}
+                  >
+                    <bdi dir="ltr">{line}</bdi>
+                  </p>
+                ))}
+              </address>
+            )}
+          </div>
+        </div>
+
+        {/* What this document is, opposite the identity (as on a formal
+            letterhead): title, scope, machine code and a status stamp. */}
+        <div className="shrink-0 text-start sm:text-end">
+          <h2
+            className="m-0 font-bold leading-tight"
+            style={{ fontSize: typeScale.docTitle, marginBottom: rhythm.afterTitle }}
+          >
+            {model.title}
+          </h2>
+          {model.subtitle && (
+            <p
+              className="m-0 text-neutral-700"
+              style={{ fontSize: typeScale.docSubtitle, marginBottom: rhythm.afterSubtitle }}
+            >
+              {model.subtitle}
+            </p>
+          )}
+          {model.reportCode ? (
+            <p
+              className="m-0 font-mono text-neutral-600"
+              dir="ltr"
+              style={{ fontSize: typeScale.footerRef }}
+            >
+              {model.reportCode}
+            </p>
+          ) : null}
+          <span
+            className="mt-1 inline-block rounded border border-black px-2 py-0.5 font-semibold"
+            style={{ fontSize: typeScale.factLabel }}
+          >
+            {model.kind === 'report' ? 'تقرير' : 'مستند'} • {model.rowCount} صف
+          </span>
+        </div>
       </header>
 
-      {/* ── 2. What this document is ─────────────────────────────────── */}
-      <div className="text-center">
-        <h2
-          className="m-0 font-bold leading-tight"
-          style={{ fontSize: typeScale.docTitle, marginBottom: rhythm.afterTitle }}
-        >
-          {model.title}
-        </h2>
-        {model.subtitle && (
-          <p
-            className="m-0 text-neutral-700"
-            style={{ fontSize: typeScale.docSubtitle, marginBottom: rhythm.afterSubtitle }}
-          >
-            {model.subtitle}
-          </p>
-        )}
-      </div>
-
-      {/* ── 3. Facts that scope it ───────────────────────────────────── */}
+      {/* ── 2. Facts that scope it (two-column metadata grid) ───────── */}
       {facts.length > 0 && (
         <dl
-          className="flex flex-wrap justify-center gap-x-8 gap-y-1 border-y border-neutral-300 py-2"
+          className="grid grid-cols-1 gap-2 rounded border border-neutral-400 bg-neutral-50 p-3 sm:grid-cols-2"
           style={{ marginBottom: rhythm.afterFacts }}
         >
           {facts.map((fact) => (
-            <div key={fact.label} className="text-center">
-              <dt
-                className="m-0 text-neutral-500"
-                style={{ fontSize: typeScale.factLabel }}
-              >
+            <div
+              key={fact.label}
+              className="flex min-w-0 flex-col gap-0.5 rounded border border-neutral-300 bg-white px-2.5 py-1.5"
+            >
+              <dt className="m-0 text-neutral-500" style={{ fontSize: typeScale.factLabel }}>
                 {fact.label}
               </dt>
               <dd
                 className="m-0 font-semibold text-neutral-900"
                 style={{ fontSize: typeScale.factValue }}
               >
-                {fact.value}
+                <bdi>{fact.value}</bdi>
               </dd>
             </div>
           ))}
         </dl>
       )}
 
-      {/* ── 4. Data ──────────────────────────────────────────────────── */}
+      {/* ── 3. Data ──────────────────────────────────────────────────── */}
       {/* A wide report cannot fit a 320px screen. It scrolls in the on-screen
           preview and prints at its true width: `print:overflow-visible` stops
           the scroll container from clipping the page. */}
       <div className="-mx-1 overflow-x-auto px-1 print:mx-0 print:overflow-visible print:px-0">
-        <table className="doc-print-table w-full border-collapse">
-        <thead>
-          <tr>
-            {model.columns.map((column) => (
-              <th
-                key={column.key}
-                scope="col"
-                className="border border-neutral-500 bg-neutral-200 px-1.5 py-2 text-center font-bold"
-                style={{ fontSize: typeScale.tableHeader }}
-              >
-                {column.label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {model.rows.map((row, i) => (
-            <tr key={i} className={i % 2 === 1 ? 'bg-neutral-50' : undefined}>
-              {model.columns.map((column) => {
-                const cell = row.byKey[column.key];
-                return (
-                  <td
-                    key={column.key}
-                    className={`border border-neutral-300 px-1.5 py-1 align-top ${alignClass(cell?.align ?? 'start')}`}
-                    style={{ fontSize: typeScale.tableCell }}
-                  >
-                    {renderCellText(cell, cell?.text)}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-          {model.totals && (
+        <table className="doc-print-table w-full border-collapse border border-black">
+          <thead>
             <tr>
-              {model.columns.map((column, i) => (
-                <td
+              {model.columns.map((column) => (
+                <th
                   key={column.key}
-                  className={`border border-neutral-400 border-t-2 border-t-black bg-neutral-100 px-1.5 py-1.5 font-bold ${
-                    i === 0 ? 'text-start' : 'text-end'
-                  }`}
-                  style={{ fontSize: typeScale.totalsCell }}
+                  scope="col"
+                  className="border border-black bg-neutral-200 px-1.5 py-2 text-center font-bold"
+                  style={{ fontSize: typeScale.tableHeader }}
                 >
-                  {i === 0
-                    ? model.totals?.label
-                    : renderCellText(model.rows[0]?.byKey[column.key], model.totals?.byKey[column.key])}
-                </td>
+                  {column.label}
+                </th>
               ))}
             </tr>
-          )}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {model.rows.map((row, i) => (
+              <tr key={i} className={i % 2 === 1 ? 'bg-neutral-50' : undefined}>
+                {model.columns.map((column) => {
+                  const cell = row.byKey[column.key];
+                  return (
+                    <td
+                      key={column.key}
+                      className={`border border-neutral-400 px-1.5 py-1 align-top ${alignClass(cell?.align ?? 'start')}`}
+                      style={{ fontSize: typeScale.tableCell }}
+                    >
+                      {renderCellText(cell, cell?.text)}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+            {totals && (
+              <tr>
+                {model.columns.map((column, i) => (
+                  <td
+                    key={column.key}
+                    className={`border border-neutral-400 border-t-2 border-t-black bg-neutral-100 px-1.5 py-1.5 font-bold ${
+                      i === 0 ? 'text-start' : 'text-end'
+                    }`}
+                    style={{ fontSize: typeScale.totalsCell }}
+                  >
+                    {i === 0
+                      ? totals.label
+                      : renderCellText(model.rows[0]?.byKey[column.key], totals.byKey[column.key])}
+                  </td>
+                ))}
+              </tr>
+            )}
+          </tbody>
+        </table>
       </div>
 
       {model.rows.length === 0 && (
@@ -232,9 +263,82 @@ export function DocumentPrintSheet({
         </p>
       )}
 
-      {/* ── 5. Proof: one discreet reference, not a debug dump ───────── */}
+      {/* ── 4. Summary: the totals box opposite an (absent) notes box ── */}
+      {/* The canonical model has no notes field, so the dashed notes box is
+          omitted rather than filled with invented copy; the totals box
+          restates the table's totals row in the document's summary area. */}
+      {totals && (
+        <section className="mt-3 flex flex-wrap items-start justify-end gap-4">
+          <div className="w-full max-w-[280px] rounded border border-black p-3">
+            <div
+              className="flex justify-between gap-2 border-b-2 border-black pb-1 font-bold"
+              style={{ fontSize: typeScale.tableHeader }}
+            >
+              <span>{totals.label}</span>
+            </div>
+            {model.columns.map((column) => {
+              const value = totals.byKey[column.key] ?? '';
+              if (!value) return null;
+              return (
+                <div
+                  key={column.key}
+                  className="flex justify-between gap-2 py-0.5"
+                  style={{ fontSize: typeScale.totalsCell }}
+                >
+                  <span className="text-neutral-600">{column.label}</span>
+                  <bdi dir="ltr" className="font-mono tabular-nums">
+                    {value}
+                  </bdi>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* ── 5. Issue record (signature block) ────────────────────────── */}
+      {/* Three columns of REAL information only: who issued the document, when,
+          and a blank approval line for a wet stamp or signature. No approval
+          names are invented -- there is no reviewer/approver in the model. */}
+      <section
+        aria-label="بيانات الإصدار"
+        className="mt-4 grid grid-cols-1 gap-4 border-t border-black pt-3 text-center sm:grid-cols-3"
+      >
+        <div>
+          <div className="text-neutral-500" style={{ fontSize: typeScale.factLabel }}>
+            أصدره
+          </div>
+          <div
+            className="mt-1 border-t border-black pt-1 font-semibold"
+            style={{ fontSize: typeScale.factValue }}
+          >
+            {identity.user?.displayName ?? 'النظام'}
+          </div>
+        </div>
+        <div>
+          <div className="text-neutral-500" style={{ fontSize: typeScale.factLabel }}>
+            تاريخ الإصدار
+          </div>
+          <div className="mt-1 border-t border-black pt-1" style={{ fontSize: typeScale.factValue }}>
+            <bdi dir="ltr">{identity.generatedAtLabel}</bdi>
+          </div>
+        </div>
+        <div>
+          <div className="text-neutral-500" style={{ fontSize: typeScale.factLabel }}>
+            الاعتماد
+          </div>
+          <div
+            className="mt-1 border-t border-black pt-1 text-neutral-500"
+            style={{ fontSize: typeScale.factValue }}
+          >
+            ....................
+          </div>
+        </div>
+      </section>
+
+      {/* ── 6. Proof: one discreet reference, not a debug dump ───────── */}
       <footer
-        className="mt-3 flex items-center justify-between gap-4 border-t border-neutral-400 pt-2"
+        className="mt-3 flex flex-wrap items-center justify-between gap-4 border-t border-neutral-400 pt-2"
         style={{ marginTop: rhythm.beforeFooter }}
       >
         <div className="min-w-0 flex-1">
@@ -244,17 +348,19 @@ export function DocumentPrintSheet({
           >
             <span aria-hidden="true">✓</span> {footer.status}
           </p>
-          <p
-            className="m-0 mt-0.5 text-neutral-600"
-            style={{ fontSize: typeScale.footerRef }}
-          >
-            {footer.exportIdLabel}: <bdi dir="ltr" className="font-mono">{footer.exportId}</bdi>
+          <p className="m-0 mt-0.5 text-neutral-600" style={{ fontSize: typeScale.footerRef }}>
+            {footer.exportIdLabel}:{' '}
+            <bdi dir="ltr" className="font-mono">
+              {footer.exportId}
+            </bdi>
             {'   •   '}
             {footer.hashLabel}:{' '}
             {/* The FULL digest: truncating it would make the audit claim
                 impossible to check by hand. It is set small and quiet rather
                 than given its own block. */}
-            <bdi dir="ltr" className="font-mono break-all">{footer.hash}</bdi>
+            <bdi dir="ltr" className="font-mono break-all">
+              {footer.hash}
+            </bdi>
           </p>
           <p
             className="m-0 mt-1 max-w-[52ch] font-semibold text-neutral-800"
@@ -274,7 +380,10 @@ export function DocumentPrintSheet({
             fgColor="#000000"
             title="رمز التحقق من المستند"
           />
-          <span className="text-center text-neutral-500" style={{ fontSize: typeScale.factLabel }}>
+          <span
+            className="text-center text-neutral-500"
+            style={{ fontSize: typeScale.factLabel }}
+          >
             {footerCopy.scanToVerify}
           </span>
         </div>

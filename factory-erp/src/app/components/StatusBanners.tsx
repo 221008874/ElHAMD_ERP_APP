@@ -31,7 +31,7 @@ export function StatusBanners() {
   return (
     <div className="shrink-0" role="status" aria-live="polite">
       {blocked && (
-        <div className="flex items-start gap-2 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive sm:px-6">
+        <div className="flex items-start gap-2 border-b border-destructive/30 bg-light-error-container dark:bg-dark-error-container px-4 py-2 text-sm text-light-error dark:text-dark-error sm:px-6">
           <span aria-hidden="true" className="mt-0.5 font-bold">!</span>
           {/* `flex-1` (audit D13): `min-w-0` alone let a long offline string
               wrap into a four-line strip that pushed the table below the fold. */}

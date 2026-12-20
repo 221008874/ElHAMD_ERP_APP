@@ -1,8 +1,9 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
-  useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel,
+  useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, flexRender,
   type ColumnDef, type SortingState,
 } from '@tanstack/react-table';
 import { useQueryClient } from '@tanstack/react-query';
@@ -11,21 +12,92 @@ import { useUserList, useUser, useUpdateUser, useDeleteUser, useRestoreUser } fr
 import { isDeletedUser } from '../../../services/UsersService';
 import { useRoles } from '../../../hooks/useRoles';
 import { userFormSchema, type UserFormData } from '../../../schemas/userSchema';
-import { PageTemplate } from '../../../components/page/PageTemplate';
 import { AdminSectionTabs } from '../components/AdminSectionTabs';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
-import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField, type SelectOption } from '../../../components/forms/SelectField';
 import { auth } from '../../../lib/firebase';
 import { AuthorizationService } from '../../../services/AuthorizationService';
 import { arDate } from '../../../lib/arLocale';
+import { statusLabelsAr } from '../../../components/data-display/statusLabelsAr';
+import { cn } from '../../../lib/utils';
 import type { User } from '../../../types/firebase/users';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { PERMISSION_LABELS } from '../permissionLabels';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { translateError } from '../../../lib/errorMessages';
 import { toUserMessage } from '../../../lib/errorMessages';
+import { FormDialog } from '../../../components/feedback/FormDialog';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+
+const PAGE_SIZE = 20;
+
+/**
+ * Warm action geometry. `min-h-[44px]` + `focus-visible:ring-2` + `px-2` +
+ * `whitespace-nowrap` are behavioural (touch target, visible keyboard focus,
+ * no mid-word wrapping) and are pinned by UsersPage.actions.test.tsx; only the
+ * palette/radius changed with the warm redesign.
+ */
+const actionBase =
+  'inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-2 font-warm-label text-warm-label-sm text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface dark:hover:bg-dark-surface-container dark:focus-visible:ring-dark-primary';
+const actionDanger =
+  'inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm border border-light-error/40 bg-light-surface-container-lowest px-2 font-warm-label text-warm-label-sm text-light-error transition-colors hover:bg-light-error-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error dark:border-dark-error/40 dark:bg-dark-surface-container-lowest dark:text-dark-error dark:hover:bg-dark-error-container dark:focus-visible:ring-dark-error';
+
+const toolbarControl =
+  'min-h-[44px] rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md font-warm-label text-warm-label-sm text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface dark:hover:bg-dark-surface-container dark:focus-visible:ring-dark-primary';
+
+function SortCaret({ direction }: { direction: false | 'asc' | 'desc' }) {
+  if (!direction) {
+    return (
+      <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="opacity-40">
+        <path d="m7 15 5 5 5-5" />
+        <path d="m7 9 5-5 5 5" />
+      </svg>
+    );
+  }
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {direction === 'asc' ? <path d="m18 15-6-6-6 6" /> : <path d="m6 9 6 6 6-6" />}
+    </svg>
+  );
+}
+
+/**
+ * Warm status pill: text + icon, never colour alone. Labels come from the shared
+ * `statusLabelsAr` so this can never disagree with `StatusBadge` elsewhere.
+ */
+function UserStatusPill({ status }: { status: 'active' | 'inactive' | 'deleted' }) {
+  const tone =
+    status === 'active'
+      ? 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container'
+      : status === 'deleted'
+        ? 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container'
+        : 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container';
+  return (
+    <span className={cn('inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 font-warm-label text-warm-label-sm', tone)}>
+      {status === 'active' ? (
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M21.8 10A10 10 0 1 1 17 3.34" />
+          <path d="m9 11 3 3L22 4" />
+        </svg>
+      ) : status === 'deleted' ? (
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 6h18" />
+          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+          <path d="M10 11v6" />
+          <path d="M14 11v6" />
+        </svg>
+      ) : (
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" />
+          <line x1="10" x2="10" y1="15" y2="9" />
+          <line x1="14" x2="14" y1="15" y2="9" />
+        </svg>
+      )}
+      {statusLabelsAr[status] ?? status}
+    </span>
+  );
+}
 
 export default function UsersPage() {
   const [search, setSearch] = useState('');
@@ -43,7 +115,7 @@ export default function UsersPage() {
   const [isTogglingActive, setIsTogglingActive] = useState(false);
   const [detailsId, setDetailsId] = useState<string | null>(null);
 
-  const pageSize = 20;
+  const pageSize = PAGE_SIZE;
 
   const { user: currentUser, hasPermission } = useAuthStore();
   const canWrite = hasPermission('users:write');
@@ -86,13 +158,13 @@ export default function UsersPage() {
   const roleOptions: SelectOption[] = useMemo(() => {
     // 'owner' is bootstrap-only (the API rejects it). Assigning ANY role
     // requires roles:write, so without it the picker only offers the role the
-    // edited user already holds ? there is no legitimate change to make.
+    // edited user already holds - there is no legitimate change to make.
     if (!canAssignRoles) {
       const current = roles?.find((r) => r.id === editingRoleId);
       return current ? [{ value: current.id, label: current.name }] : [];
     }
     // PHASE 3: a deactivated role grants nothing, so it is not a legitimate
-    // NEW assignment and is not offered. UX only — api/_lib/roles.ts
+    // NEW assignment and is not offered. UX only - api/_lib/roles.ts
     // evaluateRoleAssignment rejects an inactive target with a strict
     // `isActive === true`, which is the actual control.
     //
@@ -136,6 +208,25 @@ export default function UsersPage() {
     });
     setFormOpen(true);
   }, [form]);
+
+  // Deep link (?create=1 from the quick-create FAB / dashboard): open the same
+  // create dialog as the page's own button, then consume the parameter. Same
+  // contract the shared PageTemplate used to provide.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const createRequested = searchParams.get('create') === '1';
+  useEffect(() => {
+    if (!createRequested || !canWrite || formOpen) return;
+    openCreate();
+    setSearchParams(
+      (prev) => {
+        if (!prev.has('create')) return prev;
+        const cleaned = new URLSearchParams(prev);
+        cleaned.delete('create');
+        return cleaned;
+      },
+      { replace: true },
+    );
+  }, [createRequested, canWrite, formOpen, openCreate, setSearchParams]);
 
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -251,7 +342,7 @@ export default function UsersPage() {
         });
         // PHASE 2: drop the subject's cached activation/permission verdict.
         // The Firestore rules and the API refuse a deactivated caller on the
-        // very next request regardless, so this is not the security boundary —
+        // very next request regardless, so this is not the security boundary -
         // it stops THIS browser from continuing to serve a stale verdict. It
         // only has an effect for a self-deactivation, because the cache is
         // per-browser; the subject's own device is handled by
@@ -335,34 +426,29 @@ export default function UsersPage() {
       // now labelled 'محذوف' and only a restore (never the isActive toggle) can
       // bring it back.
       cell: ({ row }) => (
-        <StatusBadge status={isDeletedUser(row.original) ? 'deleted' : row.original.isActive ? 'active' : 'inactive'} />
+        <UserStatusPill status={isDeletedUser(row.original) ? 'deleted' : row.original.isActive ? 'active' : 'inactive'} />
       ),
     },
     {
       id: 'actions',
-      header: '',
+      header: 'إجراءات',
       // The four controls here used to be bare text nodes with no padding, no
-      // height and no hit area (~20px x 30px) and NO `focus-visible` ring — the
+      // height and no hit area (~20px x 30px) and NO `focus-visible` ring - the
       // only interactive elements in the row had invisible keyboard focus.
       //
       // They are deliberately NOT an `ActionsMenu` here: the delete action and
-      // the status toggle carry the SAME label ('تعطيل' — a pre-existing copy/IA
+      // the status toggle carry the SAME label ('تعطيل' - a pre-existing copy/IA
       // problem, reported and left unchanged), and `ActionsMenu` keys its items
       // by `label`, so two identically-labelled items would collide as React
       // keys and one could be dropped. Fixing the label is a content change and
       // out of scope for this sweep, so the buttons stay and get real geometry
-      // instead. `min-h-[44px]` + `focus-visible:ring-2` is the same target the
-      // shared menu uses.
+      // instead.
       cell: ({ row }) => {
         const target = row.original;
         const deleted = isDeletedUser(target);
-        const base = 'inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-md px-2 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8';
         return (
           <div className="flex flex-wrap justify-end gap-1">
-            <button
-              onClick={() => setDetailsId(target.id)}
-              className={`${base} text-muted-foreground hover:text-foreground`}
-            >
+            <button onClick={() => setDetailsId(target.id)} className={actionBase}>
               عرض
             </button>
             {/* A deleted account is restored, not edited and not toggled: the
@@ -373,32 +459,23 @@ export default function UsersPage() {
               <button
                 onClick={() => setRestoreId(target.id)}
                 disabled={restoreMutation.isPending}
-                className={`${base} text-muted-foreground hover:text-foreground`}
+                className={actionBase}
               >
                 استرجاع
               </button>
             )}
             {canWrite && !deleted && (
               <>
-                <button
-                  onClick={() => openEdit(target)}
-                  className={`${base} text-muted-foreground hover:text-foreground`}
-                >
+                <button onClick={() => openEdit(target)} className={actionBase}>
                   تعديل
                 </button>
-                <button
-                  onClick={() => setToggleId(target.id)}
-                  className={`${base} text-muted-foreground hover:text-foreground`}
-                >
+                <button onClick={() => setToggleId(target.id)} className={actionBase}>
                   {target.isActive ? 'تعطيل' : 'تفعيل'}
                 </button>
               </>
             )}
             {canDelete && !deleted && target.id !== currentUser?.id && (
-              <button
-                onClick={() => setDeleteId(target.id)}
-                className={`${base} text-destructive hover:bg-destructive/10`}
-              >
+              <button onClick={() => setDeleteId(target.id)} className={actionDanger}>
                 تعطيل
               </button>
             )}
@@ -420,8 +497,6 @@ export default function UsersPage() {
     manualPagination: true,
   });
 
-  const pageCount = listData?.hasMore ? -1 : Math.max(1, Math.ceil((listData?.data?.length ?? 0) / pageSize));
-
   const detailsFields: DetailField[] = useMemo(() => {
     if (!detailsUser) return [];
     const role = roles?.find((r) => r.id === detailsUser.roleId);
@@ -436,7 +511,7 @@ export default function UsersPage() {
         value: role ? (
           <span className="flex flex-wrap gap-1">
             {role.permissions.map((perm) => (
-              <span key={perm} className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+              <span key={perm} className="rounded-full bg-light-surface-container px-2 py-0.5 text-xs font-medium text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">
                 {PERMISSION_LABELS[perm] ?? perm}
               </span>
             ))}
@@ -460,100 +535,319 @@ export default function UsersPage() {
   const selectedRoleId = form.watch('roleId');
   const selectedRole = roles?.find((r) => r.id === selectedRoleId);
 
+  const rows = table.getRowModel().rows;
+  const loadFailed = !!error && !isLoading;
+
   return (
-    <PageTemplate<User>
-      title="المستخدمون والصلاحيات"
-      description="إدارة حسابات موظفي المصنع، مصفوفة الصلاحيات (RBAC)، وسجلات التدقيق."
-      headerExtra={<AdminSectionTabs />}
-      createLabel="إضافة مستخدم"
-      dialogTitle={editingId ? 'تعديل مستخدم' : 'إضافة مستخدم'}
-      canCreate={canWrite}
-      createOpen={formOpen}
-      onOpenChange={(open) => { setFormOpen(open); if (!open) { setEditingId(null); setEditingUid(null); setEditingRoleId(null); } }}
-      onCreateOpen={openCreate}
-      onSave={handleSave}
-      createLoading={mutationLoading}
-      createError={formError}
-      createSize="md"
-      createChildren={
-        <>
-          <TextField label="البريد الإلكتروني" type="email" error={form.formState.errors.email?.message} {...form.register('email')} disabled={!!editingId} />
-          {!editingId && (
-            <TextField label="كلمة المرور" type="password" error={form.formState.errors.password?.message} {...form.register('password')} />
-          )}
-          <TextField label="الاسم المعروض" error={form.formState.errors.displayName?.message} {...form.register('displayName')} />
-          <SelectField label="الدور" options={roleOptions} placeholder="اختر الدور..." error={form.formState.errors.roleId?.message} {...form.register('roleId')} />
-          {selectedRole && (
-            <div className="rounded-md bg-muted/50 p-3">
-              <p className="mb-2 text-xs font-medium text-muted-foreground">
-                صلاحيات الدور "{selectedRole.name}":
-              </p>
-              <span className="flex flex-wrap gap-1">
-                {selectedRole.permissions.map((perm) => (
-                  <span key={perm} className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-                    {PERMISSION_LABELS[perm] ?? perm}
-                  </span>
-                ))}
-              </span>
+    <div className="stitch-warm flex flex-col gap-gutter-lg bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+      {/* Page header */}
+      <div className="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div className="min-w-0">
+          <h1 className="font-warm-headline text-warm-headline-lg text-light-on-surface dark:text-dark-on-surface">
+            المستخدمون والصلاحيات
+          </h1>
+          <p className="font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            إدارة حسابات موظفي المصنع، مصفوفة الصلاحيات (RBAC)، وسجلات التدقيق.
+          </p>
+        </div>
+        {canWrite && (
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex min-h-[44px] items-center gap-gutter-xs whitespace-nowrap rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <line x1="19" x2="19" y1="8" y2="14" />
+              <line x1="22" x2="16" y1="11" y2="11" />
+            </svg>
+            <span>إضافة مستخدم</span>
+          </button>
+        )}
+      </div>
+
+      <AdminSectionTabs />
+
+      {/* Search + view-state toolbar */}
+      <section
+        aria-label="البحث والتصفية"
+        className="flex flex-wrap items-end justify-between gap-gutter-md rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container-low"
+      >
+        <div className="flex min-w-[240px] flex-1 flex-col gap-1">
+          <label htmlFor="user-search" className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            بحث
+          </label>
+          <div className="relative">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input
+              id="user-search"
+              type="search"
+              value={search}
+              onChange={(e) => handleSearch(e.target.value)}
+              placeholder="بحث في المستخدمين..."
+              className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface pe-10 ps-3 font-warm-body text-warm-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus:border-dark-primary dark:focus-visible:ring-dark-primary [&::-webkit-search-cancel-button]:appearance-none"
+            />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => void refetch()} className={cn(toolbarControl, 'inline-flex items-center gap-1.5')}>
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+              <path d="M21 3v5h-5" />
+              <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+              <path d="M8 16H3v5" />
+            </svg>
+            <span>تحديث القائمة</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Error banner - a failed read is not an empty result */}
+      {loadFailed && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-gutter-md rounded-warm-md border border-light-error/40 bg-light-error-container/40 p-gutter-lg dark:border-dark-error/40 dark:bg-dark-error-container/25"
+        >
+          <div className="flex items-center gap-gutter-sm">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="text-light-error dark:text-dark-error">
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" x2="12" y1="8" y2="12" />
+              <line x1="12" x2="12.01" y1="16" y2="16" />
+            </svg>
+            <div>
+              <div className="font-warm-label text-warm-label-lg text-light-on-surface dark:text-dark-on-surface">تعذر تحميل قائمة المستخدمين</div>
+              <div className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {toUserMessage(error, { fallback: 'حدث انقطاع مؤقت في الاتصال بخادم الصلاحيات. يرجى المحاولة مرة أخرى.' })}
+              </div>
             </div>
-          )}
-          <TextField label="الهاتف" error={form.formState.errors.phone?.message} {...form.register('phone')} />
-        </>
-      }
-      confirmations={[
-        {
-          open: !!deleteId,
-          title: 'تعطيل المستخدم',
-          description: deleteUser
+          </div>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-warm bg-light-error px-gutter-md font-warm-label text-warm-label-md text-light-on-error transition-colors hover:bg-light-error/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error dark:bg-dark-error dark:text-dark-on-error dark:focus-visible:ring-dark-error"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+              <path d="M21 3v5h-5" />
+            </svg>
+            <span>إعادة المحاولة</span>
+          </button>
+        </div>
+      )}
+
+      {/* Users table card */}
+      <section className="overflow-hidden rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+        <div className="w-full overflow-x-auto">
+          <table className="w-full border-collapse text-start">
+            <caption className="sr-only">قائمة المستخدمين</caption>
+            <thead className="border-b border-light-outline-variant bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container">
+              {table.getHeaderGroups().map((headerGroup) => (
+                <tr key={headerGroup.id}>
+                  {headerGroup.headers.map((header) => {
+                    const canSort = header.column.getCanSort();
+                    const sorted = header.column.getIsSorted();
+                    const metaClass = (header.column.columnDef.meta as Record<string, unknown> | undefined)?.className as string | undefined;
+                    const isActions = header.column.id === 'actions';
+                    return (
+                      <th
+                        key={header.id}
+                        scope="col"
+                        aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : canSort ? 'none' : undefined}
+                        className={cn(
+                          'whitespace-nowrap px-gutter-md py-gutter-md text-start align-middle font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant',
+                          metaClass,
+                          isActions && 'sticky end-0 z-20 border-s border-light-outline-variant bg-light-surface-container text-end dark:border-dark-outline-variant dark:bg-dark-surface-container',
+                        )}
+                      >
+                        {header.isPlaceholder ? null : canSort ? (
+                          <button
+                            type="button"
+                            onClick={header.column.getToggleSortingHandler()}
+                            className="inline-flex cursor-pointer select-none items-center gap-1 rounded-warm-sm hover:text-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:hover:text-dark-primary dark:focus-visible:ring-dark-primary"
+                          >
+                            {flexRender(header.column.columnDef.header, header.getContext())}
+                            <SortCaret direction={sorted} />
+                          </button>
+                        ) : (
+                          flexRender(header.column.columnDef.header, header.getContext())
+                        )}
+                      </th>
+                    );
+                  })}
+                </tr>
+              ))}
+            </thead>
+            <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+              {isLoading && rows.length === 0
+                ? Array.from({ length: 3 }).map((_, i) => (
+                  <tr key={`skeleton-${i}`} aria-hidden="true">
+                    <td className="px-gutter-md py-gutter-md"><div className="h-4 w-36 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" /></td>
+                    <td className="hidden px-gutter-md py-gutter-md lg:table-cell"><div className="h-4 w-44 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" /></td>
+                    <td className="px-gutter-md py-gutter-md"><div className="h-4 w-24 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" /></td>
+                    <td className="px-gutter-md py-gutter-md"><div className="h-5 w-16 animate-pulse rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high" /></td>
+                    <td className="px-gutter-md py-gutter-md"><div className="ms-auto h-8 w-28 animate-pulse rounded-warm bg-light-surface-container-high dark:bg-dark-surface-container-high" /></td>
+                  </tr>
+                ))
+                : rows.map((row) => (
+                  <tr key={row.id} className="group bg-light-surface-container-lowest transition-colors hover:bg-light-surface-container-low dark:bg-dark-surface-container-lowest dark:hover:bg-dark-surface-container">
+                    {row.getVisibleCells().map((cell) => {
+                      const metaClass = (cell.column.columnDef.meta as Record<string, unknown> | undefined)?.className as string | undefined;
+                      const isActions = cell.column.id === 'actions';
+                      return (
+                        <td
+                          key={cell.id}
+                          className={cn(
+                            'px-gutter-md py-gutter-md align-middle',
+                            metaClass,
+                            isActions && 'sticky end-0 z-10 border-s border-light-outline-variant bg-light-surface-container-lowest group-hover:bg-light-surface-container-low dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:group-hover:bg-dark-surface-container',
+                          )}
+                        >
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Empty state (kept outside the table so it never counts as a data row) */}
+        {!isLoading && !loadFailed && rows.length === 0 && (
+          <div className="flex flex-col items-center justify-center gap-gutter-sm p-section text-center">
+            <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <line x1="17" x2="22" y1="11" y2="11" />
+            </svg>
+            <div className="font-warm-headline text-warm-title-md text-light-on-surface dark:text-dark-on-surface">لا يوجد مستخدمون مطابقون</div>
+            <p className="font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              جرّب تعديل عبارة البحث أو إضافة حساب مستخدم جديد.
+            </p>
+          </div>
+        )}
+
+        {/* Pagination footer */}
+        <footer className="flex flex-wrap items-center justify-between gap-gutter-sm border-t border-light-outline-variant bg-light-surface-container-low px-4 py-3 dark:border-dark-outline-variant dark:bg-dark-surface-container">
+          <div className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            عرض <bdi dir="ltr" className="font-warm-mono font-semibold">{rows.length}</bdi> مستخدم في هذه الصفحة
+          </div>
+          <div className="flex flex-wrap items-center gap-gutter-sm">
+            <div className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              صفحة <bdi dir="ltr" className="font-warm-mono">{page + 1}</bdi>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={page === 0 || isLoading}
+              className={cn(toolbarControl, 'disabled:cursor-not-allowed disabled:opacity-50')}
+            >
+              السابق
+            </button>
+            <button
+              type="button"
+              onClick={() => setPage((p) => p + 1)}
+              disabled={!listData?.hasMore || isLoading}
+              className={cn(toolbarControl, 'disabled:cursor-not-allowed disabled:opacity-50')}
+            >
+              التالي
+            </button>
+          </div>
+        </footer>
+      </section>
+
+      {/* Create / edit user dialog */}
+      <FormDialog
+        open={formOpen}
+        onOpenChange={(open) => {
+          setFormOpen(open);
+          if (!open) {
+            setEditingId(null);
+            setEditingUid(null);
+            setEditingRoleId(null);
+          }
+        }}
+        title={editingId ? 'تعديل مستخدم' : 'إضافة مستخدم'}
+        onSave={handleSave}
+        isLoading={mutationLoading}
+        error={formError}
+        size="md"
+      >
+        <TextField label="البريد الإلكتروني" type="email" error={form.formState.errors.email?.message} {...form.register('email')} disabled={!!editingId} />
+        {!editingId && (
+          <TextField label="كلمة المرور" type="password" error={form.formState.errors.password?.message} {...form.register('password')} />
+        )}
+        <TextField label="الاسم المعروض" error={form.formState.errors.displayName?.message} {...form.register('displayName')} />
+        <SelectField label="الدور" options={roleOptions} placeholder="اختر الدور..." error={form.formState.errors.roleId?.message} {...form.register('roleId')} />
+        {selectedRole && (
+          <div className="flex flex-col gap-2 rounded-warm border border-light-outline-variant bg-light-surface-container-low p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container">
+            <p className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              صلاحيات الدور "{selectedRole.name}":
+            </p>
+            <span className="flex flex-wrap gap-1.5">
+              {selectedRole.permissions.map((perm) => (
+                <span key={perm} className="rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-2 py-0.5 font-warm-label text-warm-label-sm text-light-on-surface dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface">
+                  {PERMISSION_LABELS[perm] ?? perm}
+                </span>
+              ))}
+            </span>
+          </div>
+        )}
+        <TextField label="الهاتف" error={form.formState.errors.phone?.message} {...form.register('phone')} />
+      </FormDialog>
+
+      {/* Confirmations */}
+      <ConfirmDialog
+        open={!!deleteId}
+        onOpenChange={(open) => { if (!open) setDeleteId(null); }}
+        title="تعطيل المستخدم"
+        description={
+          deleteUser
             ? `سيتم تعطيل حساب "${deleteUser.displayName}" (${deleteUser.email}). لن يتمكن من تسجيل الدخول مجدداً، وستُنهى جلسته الحالية عند تحديث الصفحة.`
-            : 'سيتم تعطيل هذا الحساب. لن يتمكن من تسجيل الدخول مجدداً، وستُنهى جلسته الحالية عند تحديث الصفحة.',
-          variant: 'destructive',
-          confirmLabel: 'تعطيل',
-          onConfirm: handleDelete,
-          onClose: () => setDeleteId(null),
-          isLoading: deleteMutation.isPending,
-        },
-        {
-          open: !!toggleId,
-          title: toggleUser?.isActive ? 'تعطيل المستخدم' : 'تفعيل المستخدم',
-          description: toggleUser?.isActive ? `هل تريد تعطيل ${toggleUser?.displayName}؟` : `هل تريد تفعيل ${toggleUser?.displayName}؟`,
-          variant: toggleUser?.isActive ? 'destructive' : 'default',
-          confirmLabel: toggleUser?.isActive ? 'تعطيل' : 'تفعيل',
-          onConfirm: handleToggleActive,
-          onClose: () => setToggleId(null),
-          isLoading: isTogglingActive,
-        },
-        {
-          open: !!restoreId,
-          title: 'استرجاع حساب محذوف؟',
-          description: restoreUser
+            : 'سيتم تعطيل هذا الحساب. لن يتمكن من تسجيل الدخول مجدداً، وستُنهى جلسته الحالية عند تحديث الصفحة.'
+        }
+        variant="destructive"
+        confirmLabel="تعطيل"
+        onConfirm={handleDelete}
+        isLoading={deleteMutation.isPending}
+      />
+
+      <ConfirmDialog
+        open={!!toggleId}
+        onOpenChange={(open) => { if (!open) setToggleId(null); }}
+        title={toggleUser?.isActive ? 'تعطيل المستخدم' : 'تفعيل المستخدم'}
+        description={toggleUser?.isActive ? `هل تريد تعطيل ${toggleUser?.displayName}؟` : `هل تريد تفعيل ${toggleUser?.displayName}؟`}
+        variant={toggleUser?.isActive ? 'destructive' : 'default'}
+        confirmLabel={toggleUser?.isActive ? 'تعطيل' : 'تفعيل'}
+        onConfirm={handleToggleActive}
+        isLoading={isTogglingActive}
+      />
+
+      <ConfirmDialog
+        open={!!restoreId}
+        onOpenChange={(open) => { if (!open) setRestoreId(null); }}
+        title="استرجاع حساب محذوف؟"
+        description={
+          restoreUser
             ? `سيُعاد تفعيل حساب "${restoreUser.displayName}" (${restoreUser.email}). لن ينجح الاسترجاع إذا كان دوره محذوفاً أو معطّلاً.`
-            : 'سيُعاد تفعيل الحساب المحدد.',
-          confirmLabel: 'استرجاع',
-          onConfirm: handleRestore,
-          onClose: () => setRestoreId(null),
-          isLoading: restoreMutation.isPending,
-        },
-      ]}
-      searchValue={search}
-      onSearchChange={handleSearch}
-      searchPlaceholder="بحث في المستخدمين..."
-      table={table}
-      isLoading={isLoading}
-      error={error instanceof Error ? error : null}
-      onRefresh={refetch}
-      pageIndex={page}
-      pageCount={pageCount}
-      pageSize={pageSize}
-      onPageChange={setPage}
-      extra={
-        <DetailsDrawer
-          open={!!detailsId}
-          onOpenChange={() => setDetailsId(null)}
-          title={detailsUser?.displayName ?? 'تفاصيل المستخدم'}
-          fields={detailsFields}
-        />
-      }
-    />
+            : 'سيُعاد تفعيل الحساب المحدد.'
+        }
+        confirmLabel="استرجاع"
+        onConfirm={handleRestore}
+        isLoading={restoreMutation.isPending}
+      />
+
+      {/* Details drawer */}
+      <DetailsDrawer
+        open={!!detailsId}
+        onOpenChange={() => setDetailsId(null)}
+        title={detailsUser?.displayName ?? 'تفاصيل المستخدم'}
+        fields={detailsFields}
+      />
+    </div>
   );
 }

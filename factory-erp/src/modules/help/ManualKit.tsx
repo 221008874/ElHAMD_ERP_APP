@@ -63,21 +63,21 @@ export function Flow({ steps, cancelled }: { steps: FlowStep[]; cancelled?: bool
       {steps.map((step, i) => (
         <div key={i} className="flex items-center gap-1.5">
           {i > 0 && (
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-muted-foreground" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">
               <path d="M5 12h14M12 5l7 7-7 7" />
             </svg>
           )}
-          <span className={cn('rounded-md border px-2.5 py-1 text-xs font-medium', chipTones[step.tone ?? 'default'])}>
+          <span className={cn('rounded-warm border px-2.5 py-1 text-xs font-medium', chipTones[step.tone ?? 'default'])}>
             {step.label}
           </span>
         </div>
       ))}
       {cancelled && (
         <div className="flex items-center gap-1.5">
-          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-muted-foreground" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">
             <path d="M5 12h14M12 5l7 7-7 7" />
           </svg>
-          <span className={cn('rounded-md border border-dashed px-2.5 py-1 text-xs font-medium', chipTones.danger)}>
+          <span className={cn('rounded-warm border border-dashed px-2.5 py-1 text-xs font-medium', chipTones.danger)}>
             إلغاء
           </span>
         </div>
@@ -103,7 +103,7 @@ export function Callout({
   children: ReactNode;
 }) {
   return (
-    <div className={cn('rounded-lg border border-s-4 p-3 text-sm', calloutTones[tone])}>
+    <div className={cn('rounded-warm-lg border border-s-4 p-3 text-sm', calloutTones[tone])}>
       <div className="space-y-1">
         {title && <p className="font-semibold">{title}</p>}
         <div className="leading-relaxed">{children}</div>
@@ -117,7 +117,7 @@ export function Steps({ items }: { items: ReactNode[] }) {
     <ol className="space-y-2.5">
       {items.map((item, i) => (
         <li key={i} className="flex items-start gap-3">
-          <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+          <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-light-primary dark:bg-dark-primary text-xs font-bold text-light-on-primary dark:text-dark-on-primary">
             {i + 1}
           </span>
           <div className="min-w-0 flex-1 text-sm leading-relaxed">{item}</div>
@@ -132,7 +132,7 @@ export function Bullets({ items }: { items: ReactNode[] }) {
     <ul className="space-y-2">
       {items.map((item, i) => (
         <li key={i} className="flex items-start gap-2.5 text-sm leading-relaxed">
-          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-light-primary dark:bg-dark-primary" aria-hidden="true" />
           <span className="min-w-0">{item}</span>
         </li>
       ))}
@@ -144,8 +144,8 @@ export function Facts({ items }: { items: { label: string; value: ReactNode }[] 
   return (
     <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
       {items.map((f) => (
-        <div key={f.label} className="rounded-lg border bg-muted/40 px-3 py-2">
-          <dt className="text-xs text-muted-foreground">{f.label}</dt>
+        <div key={f.label} className="rounded-warm-lg border bg-muted/40 px-3 py-2">
+          <dt className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{f.label}</dt>
           <dd className="mt-0.5 text-sm font-medium">{f.value}</dd>
         </div>
       ))}
@@ -155,7 +155,7 @@ export function Facts({ items }: { items: { label: string; value: ReactNode }[] 
 
 export function PermChip({ children }: { children: ReactNode }) {
   return (
-    <code className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{children}</code>
+    <code className="rounded bg-light-surface-container dark:bg-dark-surface-container-high px-1.5 py-0.5 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{children}</code>
   );
 }
 
@@ -165,10 +165,10 @@ export function PermTable({
   rows: { domain: string; read: string; write: string; extra?: string }[];
 }) {
   return (
-    <div className="overflow-x-auto rounded-lg border">
+    <div className="overflow-x-auto rounded-warm-lg border">
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b bg-muted/50 text-xs text-muted-foreground">
+          <tr className="border-b bg-muted/50 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
             <th className="px-3 py-2 text-start font-medium">المجال</th>
             <th className="px-3 py-2 text-start font-medium">قراءة</th>
             <th className="px-3 py-2 text-start font-medium">كتابة</th>
@@ -185,7 +185,7 @@ export function PermTable({
               <td className="px-3 py-2">
                 <PermChip>{r.write}</PermChip>
               </td>
-              <td className="px-3 py-2 text-xs text-muted-foreground">{r.extra ?? '—'}</td>
+              <td className="px-3 py-2 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{r.extra ?? '—'}</td>
             </tr>
           ))}
         </tbody>
@@ -212,18 +212,18 @@ export function ManualSection({
   onToggle: () => void;
 }) {
   return (
-    <section id={id} className="scroll-mt-24 rounded-xl border bg-card shadow-sm">
+    <section id={id} className="scroll-mt-24 rounded-warm-lg border bg-light-surface-container-lowest dark:bg-dark-surface-container shadow-sm">
       <button
         onClick={onToggle}
         aria-expanded={open}
         className="flex w-full items-center gap-3 px-4 py-4 text-start sm:px-5"
       >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-warm-lg bg-light-primary/10 dark:bg-dark-primary/10 text-light-primary dark:text-dark-primary">
           <ModuleIcon name={icon} />
         </span>
         <span className="flex-1">
           <span className="block text-sm font-semibold">{title}</span>
-          {subtitle && <span className="mt-0.5 block text-xs text-muted-foreground">{subtitle}</span>}
+          {subtitle && <span className="mt-0.5 block text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{subtitle}</span>}
         </span>
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -235,7 +235,7 @@ export function ManualSection({
           strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"
-          className={cn('shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')}
+          className={cn('shrink-0 text-light-on-surface-variant dark:text-dark-on-surface-variant transition-transform', open && 'rotate-180')}
           aria-hidden="true"
         >
           <path d="M9 18l6-6-6-6" />

@@ -74,12 +74,12 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(
             // `h-10` (40px), not `h-9` (36px): canonical touch-target minimum
             // for form controls, matching the `h-10` footer buttons of the same
             // FormDialog so a control and the button below it share a baseline.
-            'flex h-10 w-full rounded-md border bg-background px-3 py-2 text-sm ring-offset-background shadow-xs transition-colors',
+            'flex h-10 w-full rounded-warm border bg-light-surface-container-lowest dark:bg-dark-surface-container px-3 py-2 text-sm ring-offset-background shadow-xs transition-colors',
             'placeholder:text-muted-foreground',
             'hover:border-ring/60',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:border-ring',
             'disabled:cursor-not-allowed disabled:opacity-50',
-            error ? 'border-destructive focus-visible:ring-destructive/40' : 'border-input',
+            error ? 'border-destructive focus-visible:ring-destructive/40' : 'border-light-outline-variant dark:border-dark-outline-variant',
             /*
               Numeric fields inside an RTL document.
 
@@ -109,15 +109,15 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(
           {...props}
         />
         {parsed && (
-          <p className="text-xs text-muted-foreground" dir="ltr">
+          <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">
             {arDate(parsed)}
           </p>
         )}
         {hint && !error && (
-          <p className="text-xs text-muted-foreground">{hint}</p>
+          <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{hint}</p>
         )}
         {error && (
-          <p role="alert" className="text-sm text-destructive">{error}</p>
+          <p role="alert" className="text-sm text-light-error dark:text-dark-error">{error}</p>
         )}
       </div>
     );

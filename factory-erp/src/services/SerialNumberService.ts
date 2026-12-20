@@ -3,6 +3,8 @@ import { BaseService, type PaginatedResult } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { runBusinessTransaction } from './TransactionContext';
+import { AuthorizationService } from './AuthorizationService';
+import { Permissions } from '../constants/permissions';
 import type {
   SerialNumber,
   SerialNumberCreate,
@@ -17,7 +19,19 @@ export class SerialNumberService extends BaseService<SerialNumber> {
     super(COLLECTIONS.SERIAL_NUMBERS);
   }
 
+  /**
+   * Every serial mutation is an inventory write, and `firestore.rules` already
+   * requires `inventory:write` for it. Checked here too so a caller without the
+   * permission is refused locally with a clear message instead of a raw
+   * PERMISSION_DENIED from the database -- the convention the rest of the
+   * inventory services follow (see LotService.assertCanWrite).
+   */
+  private async assertCanWrite(): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+  }
+
   async createSerialNumber(data: SerialNumberCreate): Promise<SerialNumber> {
+    await this.assertCanWrite();
     const existing = await this.getSerialNumber(data.serialNumber);
     if (existing) throw new Error(`Serial number ${data.serialNumber} already exists`);
     const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(
@@ -48,6 +62,7 @@ export class SerialNumberService extends BaseService<SerialNumber> {
   }
 
   async updateSerialNumber(id: string, data: SerialNumberUpdate): Promise<void> {
+    await this.assertCanWrite();
     const serial = await this.getById(id);
     if (!serial) throw new Error('Serial number not found');
     await this.update(id, data as Partial<SerialNumber> & Record<string, unknown>);
@@ -115,6 +130,7 @@ export class SerialNumberService extends BaseService<SerialNumber> {
   }
 
   async scanSerialNumber(serialNumber: string): Promise<SerialNumberScanResult> {
+    await this.assertCanWrite();
     const serial = await this.getSerialNumber(serialNumber);
     if (!serial) {
       return { found: false, error: 'Serial number not found' };
@@ -126,6 +142,7 @@ export class SerialNumberService extends BaseService<SerialNumber> {
   }
 
   async moveSerialNumber(movement: SerialNumberMovement): Promise<void> {
+    await this.assertCanWrite();
     const initial = await this.getById(movement.serialNumberId);
     if (!initial) throw new Error('Serial number not found');
     const sourceWarehouseId = movement.fromWarehouseId ?? initial.warehouseId;
@@ -215,6 +232,7 @@ export class SerialNumberService extends BaseService<SerialNumber> {
     _userId: string,
     _userEmail: string,
   ): Promise<void> {
+    await this.assertCanWrite();
     await runBusinessTransaction({
       operation: async (ctx) => {
         const serialRef = ctx.docRef(COLLECTIONS.SERIAL_NUMBERS, serialNumberId);
@@ -248,6 +266,7 @@ export class SerialNumberService extends BaseService<SerialNumber> {
     userId: string,
     userEmail: string,
   ): Promise<void> {
+    await this.assertCanWrite();
     const serial = await this.getById(serialNumberId);
     if (!serial) throw new Error('Serial number not found');
     // `deleteField()`, NOT `null` and NOT `undefined`:

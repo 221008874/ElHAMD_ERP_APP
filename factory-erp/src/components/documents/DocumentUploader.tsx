@@ -77,9 +77,9 @@ export function DocumentUploader({ onUpload, isLoading, error }: DocumentUploade
         onDragLeave={handleDragLeave}
         onClick={() => inputRef.current?.click()}
         className={cn(
-          'flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed p-8 transition-colors',
+          'flex cursor-pointer flex-col items-center justify-center rounded-warm-lg border-2 border-dashed p-8 transition-colors',
           dragOver
-            ? 'border-primary bg-primary/5'
+            ? 'border-primary bg-light-surface-container dark:bg-dark-surface-container-high'
             : 'border-muted-foreground/25 hover:border-muted-foreground/50',
           isLoading && 'pointer-events-none opacity-50',
         )}
@@ -87,7 +87,7 @@ export function DocumentUploader({ onUpload, isLoading, error }: DocumentUploade
         {isLoading ? (
           <div className="flex flex-col items-center gap-2">
             <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-            <p className="text-sm text-muted-foreground">جاري الرفع...</p>
+            <p className="text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">جاري الرفع...</p>
           </div>
         ) : (
           <>
@@ -101,7 +101,7 @@ export function DocumentUploader({ onUpload, isLoading, error }: DocumentUploade
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
-              className="mb-2 text-muted-foreground"
+              className="mb-2 text-light-on-surface-variant dark:text-dark-on-surface-variant"
             >
               <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
               <polyline points="17 8 12 3 7 8" />
@@ -110,7 +110,7 @@ export function DocumentUploader({ onUpload, isLoading, error }: DocumentUploade
             <p className="text-sm font-medium">
               أسقط ملف هنا أو انقر للتصفح
             </p>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-1 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
               PDF, DOCX, XLSX, PNG, JPG &mdash; حد أقصى {MAX_SIZE_MB} ميجابايت
             </p>
           </>
@@ -126,7 +126,7 @@ export function DocumentUploader({ onUpload, isLoading, error }: DocumentUploade
       />
 
       {displayError && (
-        <p className="text-sm text-destructive">{displayError}</p>
+        <p className="text-sm text-light-error dark:text-dark-error">{displayError}</p>
       )}
     </div>
   );

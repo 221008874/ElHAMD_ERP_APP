@@ -53,13 +53,13 @@ export function DateRangePicker({ from, to, onChange }: { from: Date; to: Date; 
        an unusable sliver. Wrapping lets each control take a full line below
        `sm` and the row stay on one line from 640px up. */
     <div className="flex flex-wrap items-center gap-2 gap-x-3 text-sm">
-      <span className="text-muted-foreground">من</span>
+      <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">من</span>
       <input type="date" value={toInputDate(from)} onChange={(e) => onChange(parse(e.target.value), to)}
-        className="w-full rounded-md border bg-background px-2 py-1 sm:w-auto" />
-      <span className="text-muted-foreground">إلي</span>
+        className="w-full rounded-warm border bg-light-surface-container-lowest dark:bg-dark-surface-container px-2 py-1 sm:w-auto" />
+      <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">إلي</span>
       <input type="date" value={toInputDate(to)} onChange={(e) => onChange(from, parse(e.target.value))}
-        className="w-full rounded-md border bg-background px-2 py-1 sm:w-auto" />
-      <button onClick={() => onChange(startOfYear(), today())} className="w-full rounded-md border bg-card px-2 py-1 text-xs hover:bg-accent sm:w-auto">هذا العام</button>
+        className="w-full rounded-warm border bg-light-surface-container-lowest dark:bg-dark-surface-container px-2 py-1 sm:w-auto" />
+      <button onClick={() => onChange(startOfYear(), today())} className="w-full rounded-warm border bg-light-surface-container-lowest dark:bg-dark-surface-container px-2 py-1 text-xs hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high sm:w-auto">هذا العام</button>
     </div>
   );
 }
@@ -68,10 +68,10 @@ export function AsOfDatePicker({ value, onChange }: { value: Date; onChange: (d:
   const parse = (s: string) => (s ? new Date(`${s}T00:00:00`) : today());
   return (
     <div className="flex flex-wrap items-center gap-2 gap-x-3 text-sm">
-      <span className="text-muted-foreground">حتي</span>
+      <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">حتي</span>
       <input type="date" value={toInputDate(value)} onChange={(e) => onChange(parse(e.target.value))}
-        className="w-full rounded-md border bg-background px-2 py-1 sm:w-auto" />
-      <button onClick={() => onChange(today())} className="w-full rounded-md border bg-card px-2 py-1 text-xs hover:bg-accent sm:w-auto">اليوم</button>
+        className="w-full rounded-warm border bg-light-surface-container-lowest dark:bg-dark-surface-container px-2 py-1 sm:w-auto" />
+      <button onClick={() => onChange(today())} className="w-full rounded-warm border bg-light-surface-container-lowest dark:bg-dark-surface-container px-2 py-1 text-xs hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high sm:w-auto">اليوم</button>
     </div>
   );
 }
@@ -82,7 +82,7 @@ export function AsOfDatePicker({ value, onChange }: { value: Date; onChange: (d:
 export { ExportCsvButton };
 
 export function BasisNote({ text }: { text: string }) {
-  return <p className="text-xs text-muted-foreground">أساس الاحتساب: {text}</p>;
+  return <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">أساس الاحتساب: {text}</p>;
 }
 
 /**
@@ -106,7 +106,7 @@ export function BasisNote({ text }: { text: string }) {
 function ReportLine({ label, title, amount, className }: { label: React.ReactNode; title: string; amount: string; className?: string }) {
   return (
     <div className={`flex items-center justify-between gap-3 text-sm ${className ?? ''}`}>
-      <span className="min-w-0 flex-1 truncate text-muted-foreground" title={title}>{label}</span>
+      <span className="min-w-0 flex-1 truncate text-light-on-surface-variant dark:text-dark-on-surface-variant" title={title}>{label}</span>
       <span className={`shrink-0 ${MONEY_CELL}`}>{amount}</span>
     </div>
   );
@@ -127,7 +127,7 @@ export function ReportSection({ title, lines, total, totalLabel, fmt }: { title:
   if (!lines || lines.length === 0) return null;
   return (
     <div>
-      <h3 className="mb-2 font-medium text-muted-foreground">{title}</h3>
+      <h3 className="mb-2 font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">{title}</h3>
       <div className="space-y-1">
         {lines.map((l) => (
           <ReportLine
@@ -169,7 +169,7 @@ export function CashFlowSection({ title, inflows, totalInflow, outflows, totalOu
                digit run renders on the wrong side and is indistinguishable
                from the hyphen that follows it. */
             <div key={l.accountCode} className="flex items-center justify-between gap-3 text-sm">
-              <span className="min-w-0 flex-1 truncate text-muted-foreground" title={`${l.accountCode} – ${l.accountName}`}>
+              <span className="min-w-0 flex-1 truncate text-light-on-surface-variant dark:text-dark-on-surface-variant" title={`${l.accountCode} – ${l.accountName}`}>
                 {accountLineLabel(l.accountCode, l.accountName)}
               </span>
               <bdi dir="ltr" className={`shrink-0 ${MONEY_CELL} text-green-700 dark:text-green-400`}>+{fmt(l.amount)}</bdi>
@@ -185,7 +185,7 @@ export function CashFlowSection({ title, inflows, totalInflow, outflows, totalOu
         <div className="space-y-1 mb-2">
           {outflows.map((l) => (
             <div key={l.accountCode} className="flex items-center justify-between gap-3 text-sm">
-              <span className="min-w-0 flex-1 truncate text-muted-foreground" title={`${l.accountCode} – ${l.accountName}`}>
+              <span className="min-w-0 flex-1 truncate text-light-on-surface-variant dark:text-dark-on-surface-variant" title={`${l.accountCode} – ${l.accountName}`}>
                 {accountLineLabel(l.accountCode, l.accountName)}
               </span>
               <bdi dir="ltr" className={`shrink-0 ${MONEY_CELL} text-red-600`}>-{fmt(l.amount)}</bdi>
@@ -239,7 +239,7 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
         <h2 className="font-semibold">دفتر الأستاذ العام ({filtered.length} قيد)</h2>
         <div className="flex flex-wrap items-center gap-3">
           {truncated && (
-            <span className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-700 dark:text-amber-400">
+            <span className="rounded-warm border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-700 dark:text-amber-400">
               النطاق كبير — ضيّق الفترة لعرض وتصدير كل القيود
             </span>
           )}
@@ -261,26 +261,26 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
       </div>
       <BasisNote text={`القيود المرحّلة (${statusLabelAr('posted')}) فقط — تُستبعد المسودات والمعكوسة.`} />
       {filtered.length === 0 ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">لا توجد بيانات في هذا النطاق</p>
+        <p className="py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">لا توجد بيانات في هذا النطاق</p>
       ) : (
         /* `min-w-[960px]` (E4): with only `w-full` the browser COMPRESSES the
            ten columns to fit the viewport instead of engaging the scroller, so
            at 320px each column was ~25px and every money figure wrapped
            mid-number. */
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="overflow-x-auto rounded-warm-lg border">
           <table className="w-full min-w-[960px] text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">رقم الحساب</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الحساب</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">رقم القيد</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">التاريخ</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">البيان</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المصدر</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المستند</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">مدين</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">دائن</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الرصيد</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">رقم الحساب</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الحساب</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">رقم القيد</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">التاريخ</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">البيان</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">المصدر</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">المستند</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">مدين</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">دائن</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الرصيد</th>
               </tr>
             </thead>
             <tbody>
@@ -297,24 +297,24 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
                     <td className="px-3 py-2">
                       <button
                         onClick={() => navigate(`/accounting/journal-entries/${r.entryId}`)}
-                        className="font-mono text-xs text-primary hover:underline"
+                        className="font-mono text-xs text-light-primary dark:text-dark-primary hover:underline"
                       >
                         <bdi dir="ltr">{r.entryNumber}</bdi>
                       </button>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-muted-foreground"><bdi dir="ltr">{r.entryDate.toLocaleDateString('ar-EG')}</bdi></td>
+                    <td className="whitespace-nowrap px-3 py-2 text-light-on-surface-variant dark:text-dark-on-surface-variant"><bdi dir="ltr">{r.entryDate.toLocaleDateString('ar-EG')}</bdi></td>
                     <td className="max-w-[280px] truncate px-3 py-2 text-xs" title={r.description}>{r.description}</td>
-                    <td className="px-3 py-2 text-xs text-muted-foreground">{sourceModuleLabel(r.sourceModule as JournalSourceModule)}</td>
+                    <td className="px-3 py-2 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{sourceModuleLabel(r.sourceModule as JournalSourceModule)}</td>
                     <td className="px-3 py-2 text-xs">
                       {sourceLink ? (
                         <button
                           onClick={() => navigate(sourceLink.route)}
-                          className="text-primary hover:underline"
+                          className="text-light-primary dark:text-dark-primary hover:underline"
                         >
                           {sourceLink.label}
                         </button>
                       ) : (
-                        <span className="text-muted-foreground">{sourceDocumentTypeLabel(r.sourceDocumentType)}</span>
+                        <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">{sourceDocumentTypeLabel(r.sourceDocumentType)}</span>
                       )}
                     </td>
                     {/* ONE formatter with an explicit 'ar-EG' (D22/C15): these
@@ -331,7 +331,7 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
           </table>
         </div>
       )}
-      {filtered.length > 200 && <p className="text-xs text-muted-foreground">عرض أول 200 من أصل {filtered.length} سطر. تصدير CSV للحصول على الكل.</p>}
+      {filtered.length > 200 && <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">عرض أول 200 من أصل {filtered.length} سطر. تصدير CSV للحصول على الكل.</p>}
     </div>
   );
 }
@@ -359,18 +359,18 @@ export function TrialBalanceTab({ canExport }: { canExport: boolean }) {
       </div>
       <BasisNote text={`القيود المرحّلة (${statusLabelAr('posted')}) فقط — تُستبعد المسودات والمعكوسة.`} />
       {data && data.rows.length === 0 ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">لا توجد بيانات في هذا النطاق</p>
+        <p className="py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">لا توجد بيانات في هذا النطاق</p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="overflow-x-auto rounded-warm-lg border">
           <table className="w-full min-w-[640px] text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">رقم الحساب</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الحساب</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">النوع</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">مدين</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">دائن</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الرصيد</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">رقم الحساب</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الحساب</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">النوع</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">مدين</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">دائن</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الرصيد</th>
               </tr>
             </thead>
             <tbody>
@@ -381,7 +381,7 @@ export function TrialBalanceTab({ canExport }: { canExport: boolean }) {
                   {/* The raw enum (`asset` / `liability` / …) rendered as the
                       only English text in an otherwise Arabic table. Reuse the
                       same label record the account form already uses. */}
-                  <td className="px-3 py-2 text-xs text-muted-foreground">{ACCOUNT_TYPE_LABEL[r.accountType] ?? r.accountType}</td>
+                  <td className="px-3 py-2 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{ACCOUNT_TYPE_LABEL[r.accountType] ?? r.accountType}</td>
                   <td className={`px-3 py-2 ${MONEY_CELL}`}>{r.totalDebit ? fmtCurrency(r.totalDebit) : ''}</td>
                   <td className={`px-3 py-2 ${MONEY_CELL}`}>{r.totalCredit ? fmtCurrency(r.totalCredit) : ''}</td>
                   {/* C6/C18: the bare 1-character `م`/`د` side marker had no
@@ -391,7 +391,7 @@ export function TrialBalanceTab({ canExport }: { canExport: boolean }) {
                       spelled out (`مدين`/`دائن`) and the figure is isolated. */}
                   <td className={`px-3 py-2 font-medium ${MONEY_CELL}`}>
                     <bdi dir="ltr">{fmtCurrency(r.balance)}</bdi>{' '}
-                    <span className="text-xs font-normal text-muted-foreground">{BALANCE_SIDE_AR[r.balanceSide] ?? ''}</span>
+                    <span className="text-xs font-normal text-light-on-surface-variant dark:text-dark-on-surface-variant">{BALANCE_SIDE_AR[r.balanceSide] ?? ''}</span>
                   </td>
                 </tr>
               ))}
@@ -453,7 +453,7 @@ export function IncomeStatementTab({ canExport }: { canExport: boolean }) {
         </div>
       </div>
       <BasisNote text={`القيود المرحّلة (${statusLabelAr('posted')}) فقط — تُستبعد المسودات والمعكوسة.`} />
-      <div className="rounded-lg border bg-card p-4">
+      <div className="rounded-warm-lg border bg-light-surface-container-lowest dark:bg-dark-surface-container p-4">
         <div className="space-y-6">
           <ReportSection title="الإيرادات" lines={data?.revenue ?? []} total={data?.totalRevenue} totalLabel="إجمالي الإيرادات" fmt={fmt} />
           <ReportSection title="تكلفة البضاعة المباعة" lines={data?.costOfGoodsSold ?? []} total={data?.totalCogs} totalLabel="إجمالي التكلفة" fmt={fmt} />
@@ -520,7 +520,7 @@ export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
       </div>
       <BasisNote text={`القيود المرحّلة (${statusLabelAr('posted')}) فقط حتى التاريخ المحدد — تُستبعد المسودات والمعكوسة.`} />
       <div className="grid gap-4 md:grid-cols-2">
-        <div className="rounded-lg border bg-card p-4">
+        <div className="rounded-warm-lg border bg-light-surface-container-lowest dark:bg-dark-surface-container p-4">
           <h3 className="mb-3 font-semibold">الأصول</h3>
           <ReportSection title="الأصول المتداولة" lines={data?.currentAssets ?? []} total={data?.totalCurrentAssets} totalLabel="إجمالي الأصول المتداولة" fmt={fmt} />
           <ReportSection title="الأصول غير المتداولة" lines={data?.nonCurrentAssets ?? []} total={data?.totalNonCurrentAssets} totalLabel="إجمالي الأصول غير المتداولة" fmt={fmt} />
@@ -530,7 +530,7 @@ export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
           </div>
         </div>
         <div className="space-y-4">
-          <div className="rounded-lg border bg-card p-4">
+          <div className="rounded-warm-lg border bg-light-surface-container-lowest dark:bg-dark-surface-container p-4">
             <h3 className="mb-3 font-semibold">الخصوم</h3>
             <ReportSection title="الخصوم المتداولة" lines={data?.currentLiabilities ?? []} total={data?.totalCurrentLiabilities} totalLabel="إجمالي المتداولة" fmt={fmtCredit} />
             <ReportSection title="الخصوم غير المتداولة" lines={data?.nonCurrentLiabilities ?? []} total={data?.totalNonCurrentLiabilities} totalLabel="إجمالي غير المتداولة" fmt={fmtCredit} />
@@ -539,7 +539,7 @@ export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
               <bdi dir="ltr" className={`shrink-0 ${MONEY_CELL}`}>{fmtCredit(data?.totalLiabilities ?? 0)}</bdi>
             </div>
           </div>
-          <div className="rounded-lg border bg-card p-4">
+          <div className="rounded-warm-lg border bg-light-surface-container-lowest dark:bg-dark-surface-container p-4">
             <ReportSection title="حقوق الملكية" lines={data?.equity ?? []} total={data?.totalEquity} totalLabel="إجمالي حقوق الملكية" fmt={fmtCredit} />
             {/* Current-period earnings: profit that has NOT yet been transferred
                 to retained earnings. FiscalPeriodService.closePeriod posts the
@@ -558,7 +558,7 @@ export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
               </bdi>
             </div>
             {Math.abs(data?.imbalance ?? 0) > 0.005 && (
-              <p className="mt-2 text-xs text-destructive">
+              <p className="mt-2 text-xs text-light-error dark:text-dark-error">
                 فرق غير مفسّر: <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{fmtCredit(data?.imbalance ?? 0)}</bdi> — راجع قيودًا تشير إلى حسابات خارج شجرة الحسابات.
               </p>
             )}
@@ -600,7 +600,7 @@ export function CashFlowTab({ canExport }: { canExport: boolean }) {
         </div>
       </div>
       <BasisNote text={`القيود المرحّلة (${statusLabelAr('posted')}) فقط — تُستبعد المسودات والمعكوسة.`} />
-      <div className="rounded-lg border bg-card p-4 space-y-6">
+      <div className="rounded-warm-lg border bg-light-surface-container-lowest dark:bg-dark-surface-container p-4 space-y-6">
         <CashFlowSection title="التدفقات التشغيلية" inflows={data?.operatingInflows ?? []} totalInflow={data?.totalOperatingInflows ?? 0} outflows={data?.operatingOutflows ?? []} totalOutflow={data?.totalOperatingOutflows ?? 0} net={data?.netOperatingCashFlow ?? 0} fmt={fmt} />
         <CashFlowSection title="التدفقات الاستثمارية" inflows={data?.investingInflows ?? []} totalInflow={data?.totalInvestingInflows ?? 0} outflows={data?.investingOutflows ?? []} totalOutflow={data?.totalInvestingOutflows ?? 0} net={data?.netInvestingCashFlow ?? 0} fmt={fmt} />
         <CashFlowSection title="التدفقات التمويلية" inflows={data?.financingInflows ?? []} totalInflow={data?.totalFinancingInflows ?? 0} outflows={data?.financingOutflows ?? []} totalOutflow={data?.totalFinancingOutflows ?? 0} net={data?.netFinancingCashFlow ?? 0} fmt={fmt} />
@@ -649,7 +649,7 @@ function AgingInvoiceDetailTable({ rows, listPath }: { rows: AgingDetailInvoice[
     <div className="overflow-x-auto">
       <table className="w-full min-w-[420px] text-xs">
         <thead>
-          <tr className="border-b text-muted-foreground">
+          <tr className="border-b text-light-on-surface-variant dark:text-dark-on-surface-variant">
             <th className="px-3 py-1.5 text-start font-medium">الفاتورة</th>
             <th className="px-3 py-1.5 text-start font-medium">الاستحقاق</th>
             <th className="px-3 py-1.5 text-end font-medium">أيام التأخير</th>
@@ -661,7 +661,7 @@ function AgingInvoiceDetailTable({ rows, listPath }: { rows: AgingDetailInvoice[
           {rows.map((inv) => (
             <tr key={inv.invoiceId} className="border-b last:border-0 hover:bg-muted/30">
               <td className="px-3 py-1.5 font-mono">
-                <button onClick={() => navigate(listPath)} className="text-primary hover:underline" title="فتح قائمة الفواتير">
+                <button onClick={() => navigate(listPath)} className="text-light-primary dark:text-dark-primary hover:underline" title="فتح قائمة الفواتير">
                   <bdi dir="ltr">{inv.invoiceNumber}</bdi>
                 </button>
               </td>
@@ -711,7 +711,7 @@ export function ArAgingTab({ canExport }: { canExport: boolean }) {
       </div>
       <BasisNote text={`فواتير العملاء المرحّلة غير المسددة بالكامل (${statusLabelAr('posted')} / ${statusLabelAr('partially_paid')}) برصيد مستحق — المجاميع لكل عميل، والتفصيل على مستوى الفاتورة أسفل كل عميل (زر التفصيل).`} />
       {data && data.length === 0 ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">لا توجد ذمم مدينة</p>
+        <p className="py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">لا توجد ذمم مدينة</p>
       ) : (
         /* `min-w-[760px]` + the two middle buckets hidden below `md` (E4/E4b).
            Eight columns at 272px gave ~34px each and the browser compressed
@@ -721,18 +721,18 @@ export function ArAgingTab({ canExport }: { canExport: boolean }) {
            screen at every phone width. Hiding `days61_90` / `days31_60` on
            phones keeps name + current + 1-30 + 90+ + total + actions on screen
            and lets the full set return from `md`. */
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="overflow-x-auto rounded-warm-lg border">
           <table className="w-full min-w-[760px] text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">العميل</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">{AGING_BUCKET_LABEL.current}</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">1-30 يوم</th>
-                <th className="hidden px-3 py-2 text-end text-xs font-medium text-muted-foreground md:table-cell">31-60 يوم</th>
-                <th className="hidden px-3 py-2 text-end text-xs font-medium text-muted-foreground md:table-cell">61-90 يوم</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">+90 يوم</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الإجمالي</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الفواتير</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">العميل</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">{AGING_BUCKET_LABEL.current}</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">1-30 يوم</th>
+                <th className="hidden px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant md:table-cell">31-60 يوم</th>
+                <th className="hidden px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant md:table-cell">61-90 يوم</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">+90 يوم</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الإجمالي</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الفواتير</th>
               </tr>
             </thead>
             <tbody>
@@ -752,11 +752,11 @@ export function ArAgingTab({ canExport }: { canExport: boolean }) {
                       <td className="px-3 py-2">
                         <div className="flex flex-wrap items-center gap-2">
                           {invoices.length > 0 && (
-                            <button onClick={() => setExpandedId(isOpen ? null : r.counterpartyId)} aria-expanded={isOpen} className="text-xs text-primary hover:underline">
+                            <button onClick={() => setExpandedId(isOpen ? null : r.counterpartyId)} aria-expanded={isOpen} className="text-xs text-light-primary dark:text-dark-primary hover:underline">
                               {isOpen ? 'إخفاء التفصيل' : `التفصيل (${invoices.length})`}
                             </button>
                           )}
-                          <button onClick={() => navigate('/accounting/customer-invoices')} className="text-xs text-primary hover:underline">
+                          <button onClick={() => navigate('/accounting/customer-invoices')} className="text-xs text-light-primary dark:text-dark-primary hover:underline">
                             عرض الفواتير
                           </button>
                         </div>
@@ -826,20 +826,20 @@ export function ApAgingTab({ canExport }: { canExport: boolean }) {
       </div>
       <BasisNote text={`فواتير الموردين المرحّلة غير المسددة بالكامل (${statusLabelAr('posted')} / ${statusLabelAr('partially_paid')}) برصيد مستحق — المجاميع لكل مورد، والتفصيل على مستوى الفاتورة أسفل كل مورد (زر التفصيل).`} />
       {data && data.length === 0 ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">لا توجد ذمم دائنة</p>
+        <p className="py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">لا توجد ذمم دائنة</p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="overflow-x-auto rounded-warm-lg border">
           <table className="w-full min-w-[760px] text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المورد</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">{AGING_BUCKET_LABEL.current}</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">1-30 يوم</th>
-                <th className="hidden px-3 py-2 text-end text-xs font-medium text-muted-foreground md:table-cell">31-60 يوم</th>
-                <th className="hidden px-3 py-2 text-end text-xs font-medium text-muted-foreground md:table-cell">61-90 يوم</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">+90 يوم</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الإجمالي</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الفواتير</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">المورد</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">{AGING_BUCKET_LABEL.current}</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">1-30 يوم</th>
+                <th className="hidden px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant md:table-cell">31-60 يوم</th>
+                <th className="hidden px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant md:table-cell">61-90 يوم</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">+90 يوم</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الإجمالي</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الفواتير</th>
               </tr>
             </thead>
             <tbody>
@@ -859,11 +859,11 @@ export function ApAgingTab({ canExport }: { canExport: boolean }) {
                       <td className="px-3 py-2">
                         <div className="flex flex-wrap items-center gap-2">
                           {invoices.length > 0 && (
-                            <button onClick={() => setExpandedId(isOpen ? null : r.counterpartyId)} aria-expanded={isOpen} className="text-xs text-primary hover:underline">
+                            <button onClick={() => setExpandedId(isOpen ? null : r.counterpartyId)} aria-expanded={isOpen} className="text-xs text-light-primary dark:text-dark-primary hover:underline">
                               {isOpen ? 'إخفاء التفصيل' : `التفصيل (${invoices.length})`}
                             </button>
                           )}
-                          <button onClick={() => navigate('/accounting/supplier-invoices')} className="text-xs text-primary hover:underline">
+                          <button onClick={() => navigate('/accounting/supplier-invoices')} className="text-xs text-light-primary dark:text-dark-primary hover:underline">
                             عرض الفواتير
                           </button>
                         </div>
@@ -917,15 +917,15 @@ export function InventoryValuationTab({ canExport }: { canExport: boolean }) {
       </div>
       <BasisNote text={`القيود المرحّلة (${statusLabelAr('posted')}) فقط على حسابات المخزون — تُستبعد المسودات والمعكوسة.`} />
       {data && data.length === 0 ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">لا توجد بيانات مخزون</p>
+        <p className="py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">لا توجد بيانات مخزون</p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="overflow-x-auto rounded-warm-lg border">
           <table className="w-full min-w-[520px] text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">رقم الحساب</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الحساب</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">القيمة الإجمالية</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">رقم الحساب</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الحساب</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">القيمة الإجمالية</th>
               </tr>
             </thead>
             <tbody>
@@ -977,7 +977,7 @@ export function VatSummaryTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
-      <div className="rounded-lg border bg-card p-4">
+      <div className="rounded-warm-lg border bg-light-surface-container-lowest dark:bg-dark-surface-container p-4">
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-3 border-b pb-2">
             <span className="min-w-0 flex-1 truncate" title="ضريبة المخرجات — فواتير العملاء">ضريبة المخرجات — فواتير العملاء <bdi dir="ltr">({fmtNum(data?.outputInvoices)})</bdi></span>
@@ -991,7 +991,7 @@ export function VatSummaryTab({ canExport }: { canExport: boolean }) {
             <span className="min-w-0 flex-1 truncate font-bold" title="صافي الضريبة المستحقة">صافي الضريبة المستحقة</span>
             <bdi dir="ltr" className={`shrink-0 font-mono font-bold tabular-nums whitespace-nowrap text-end ${(data?.netVat ?? 0) >= 0 ? 'text-red-600' : 'text-green-700 dark:text-green-400'}`}>{fmt(data?.netVat ?? 0)}</bdi>
           </div>
-          <p className="text-xs text-muted-foreground">تُحتسب من إجمالي الضريبة على الفواتير المرحلة (غير الملغية/المسودة) ضمن الفترة. الموجب = مستحق الدفع.</p>
+          <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">تُحتسب من إجمالي الضريبة على الفواتير المرحلة (غير الملغية/المسودة) ضمن الفترة. الموجب = مستحق الدفع.</p>
         </div>
       </div>
     </div>
@@ -1043,26 +1043,26 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
       </div>
       <BasisNote text={`فواتير العملاء المرحّلة المتأخرة (${statusLabelAr('posted')} / ${statusLabelAr('partially_paid')}) برصيد مستحق — المستوى 1 (1–30 يوم)، 2 (31–60)، 3 (61+).`} />
       {data && data.length === 0 ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">لا توجد فواتير متأخرة — التحصيل سليم</p>
+        <p className="py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">لا توجد فواتير متأخرة — التحصيل سليم</p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="overflow-x-auto rounded-warm-lg border">
           <table className="w-full min-w-[720px] text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الفاتورة</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">العميل</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">أيام التأخير</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الرصيد</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المستوى</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">إشعارات</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">إجراء</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الفاتورة</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">العميل</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">أيام التأخير</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الرصيد</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">المستوى</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">إشعارات</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">إجراء</th>
               </tr>
             </thead>
             <tbody>
               {(data ?? []).map((r) => (
                 <tr key={r.invoiceId} className="border-b hover:bg-muted/30">
                   <td className="px-3 py-2 font-mono text-xs">
-                    <button onClick={() => navigate('/accounting/customer-invoices')} className="text-primary hover:underline" title="فتح قائمة فواتير العملاء">
+                    <button onClick={() => navigate('/accounting/customer-invoices')} className="text-light-primary dark:text-dark-primary hover:underline" title="فتح قائمة فواتير العملاء">
                       <bdi dir="ltr">{r.invoiceNumber}</bdi>
                     </button>
                   </td>
@@ -1075,7 +1075,7 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
                       the date before the count it belongs to. The count is
                       isolated and the date uses the one explicit 'ar-EG'
                       formatter (C6). */}
-                  <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">
+                  <td className="whitespace-nowrap px-3 py-2 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
                     {r.noticesSent > 0
                       ? <><bdi dir="ltr">{fmtNum(r.noticesSent)}</bdi> — آخر: <bdi dir="ltr">{toLocaleDateString(r.lastNoticeAt)}</bdi></>
                       : '—'}
@@ -1117,21 +1117,21 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
              anchors at all and the currency code ended up glued to the next
              word. A two-column <dl> gives each pair its own row and puts every
              numeral in its own `dir="ltr"` isolate. */
-          <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-md border bg-muted/50 px-3 py-2 text-sm sm:grid-cols-2">
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-warm border bg-muted/50 px-3 py-2 text-sm sm:grid-cols-2">
             <div className="flex items-baseline justify-between gap-2">
-              <dt className="text-muted-foreground">الفاتورة</dt>
+              <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">الفاتورة</dt>
               <dd className="min-w-0 truncate font-mono" title={noticeRow.invoiceNumber}><bdi dir="ltr">{noticeRow.invoiceNumber}</bdi></dd>
             </div>
             <div className="flex items-baseline justify-between gap-2">
-              <dt className="text-muted-foreground">العميل</dt>
+              <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">العميل</dt>
               <dd className="min-w-0 truncate" title={noticeRow.customerName}>{noticeRow.customerName}</dd>
             </div>
             <div className="flex items-baseline justify-between gap-2">
-              <dt className="text-muted-foreground">الرصيد</dt>
+              <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">الرصيد</dt>
               <dd className={`font-mono ${MONEY_CELL}`}><bdi dir="ltr">{fmtCurrency(noticeRow.balance)} {noticeRow.currency}</bdi></dd>
             </div>
             <div className="flex items-baseline justify-between gap-2">
-              <dt className="text-muted-foreground">أيام التأخير</dt>
+              <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">أيام التأخير</dt>
               <dd className="font-mono tabular-nums whitespace-nowrap text-end"><bdi dir="ltr">{fmtNum(noticeRow.daysOverdue)}</bdi></dd>
             </div>
           </dl>
@@ -1139,7 +1139,7 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
         <div className="space-y-3">
           <div>
             <label className="mb-1 block text-xs font-medium leading-snug">القناة</label>
-            <select value={channel} onChange={(e) => setChannel(e.target.value as DunningChannel)} className="h-10 w-full rounded-md border bg-background px-3 py-1.5 text-sm">
+            <select value={channel} onChange={(e) => setChannel(e.target.value as DunningChannel)} className="h-10 w-full rounded-warm border bg-light-surface-container-lowest dark:bg-dark-surface-container px-3 py-1.5 text-sm">
               <option value="email">بريد إلكتروني</option>
               <option value="letter">خطاب</option>
               <option value="call">اتصال</option>
@@ -1149,7 +1149,7 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium leading-snug">ملاحظات</label>
-            <textarea value={noticeNotes} onChange={(e) => setNoticeNotes(e.target.value)} rows={2} className="w-full rounded-md border bg-background px-3 py-1.5 text-sm leading-snug" />
+            <textarea value={noticeNotes} onChange={(e) => setNoticeNotes(e.target.value)} rows={2} className="w-full rounded-warm border bg-light-surface-container-lowest dark:bg-dark-surface-container px-3 py-1.5 text-sm leading-snug" />
           </div>
         </div>
       </FormDialog>
@@ -1191,7 +1191,7 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="font-semibold">التعرض للعملات ({data?.length ?? 0} فاتورة أجنبية)</h2>
         <div className="flex flex-wrap items-center gap-3">
-          <button onClick={() => { setConfirming(true); setRevalueError(''); setRevalueDone(''); }} className="rounded-md border px-3 py-1.5 text-sm hover:bg-accent">
+          <button onClick={() => { setConfirming(true); setRevalueError(''); setRevalueDone(''); }} className="rounded-warm border px-3 py-1.5 text-sm hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high">
             ترحيل إعادة التقييم
           </button>
           <AsOfDatePicker value={asOfDate} onChange={setAsOfDate} />
@@ -1205,19 +1205,19 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
       </div>
       <BasisNote text={`الفواتير المفتوحة بعملة أجنبية برصيد مستحق (عملاء: ${statusLabelAr('posted')} / ${statusLabelAr('partially_paid')} / ${statusLabelAr('paid')} — موردون: ${statusLabelAr('matched')} / ${statusLabelAr('posted')} / ${statusLabelAr('partially_paid')} / ${statusLabelAr('paid')}) — تُستبعد المسودات والملغية والعملة المحلية.`} />
       {data && data.length === 0 ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">لا يوجد رصيد مفتوح بعملات أجنبية</p>
+        <p className="py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">لا يوجد رصيد مفتوح بعملات أجنبية</p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="overflow-x-auto rounded-warm-lg border">
           <table className="w-full min-w-[700px] text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">النوع</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الفاتورة</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الطرف</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الرصيد الأجنبي</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">المحجوز</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الحالي</th>
-                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">غير المحقق</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">النوع</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الفاتورة</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الطرف</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الرصيد الأجنبي</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">المحجوز</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الحالي</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">غير المحقق</th>
               </tr>
             </thead>
             <tbody>
@@ -1225,7 +1225,7 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
                 <tr key={`${r.kind}-${r.invoiceId}`} className="border-b hover:bg-muted/30">
                   <td className="px-3 py-2 text-xs">{r.kind === 'AR' ? 'مدينة' : 'دائنة'}</td>
                   <td className="px-3 py-2 font-mono text-xs">
-                    <button onClick={() => navigate(r.kind === 'AR' ? '/accounting/customer-invoices' : '/accounting/supplier-invoices')} className="text-primary hover:underline" title="فتح قائمة الفواتير">
+                    <button onClick={() => navigate(r.kind === 'AR' ? '/accounting/customer-invoices' : '/accounting/supplier-invoices')} className="text-light-primary dark:text-dark-primary hover:underline" title="فتح قائمة الفواتير">
                       <bdi dir="ltr">{r.invoiceNumber}</bdi>
                     </button>
                   </td>
@@ -1246,7 +1246,7 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
               </tr>
             </tfoot>
           </table>
-          <p className="px-3 py-2 text-[11px] text-muted-foreground">الموجب على المدينة = ربح غير محقق، وعلى الدائنة = خسارة غير محققة. زر الترحيل ينشئ قيداً إجمالياً واحداً وسجل تشغيل.</p>
+          <p className="px-3 py-2 text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">الموجب على المدينة = ربح غير محقق، وعلى الدائنة = خسارة غير محققة. زر الترحيل ينشئ قيداً إجمالياً واحداً وسجل تشغيل.</p>
         </div>
       )}
       {revalueDone && <p className="text-sm text-emerald-700">{revalueDone}</p>}
@@ -1264,23 +1264,23 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
         isLoading={revalue.isPending}
         error={revalueError || null}
       >
-        <div className="rounded-md border bg-muted/50 px-3 py-2 text-sm">
+        <div className="rounded-warm border bg-muted/50 px-3 py-2 text-sm">
           <div className="flex items-center justify-between gap-3">
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">صافي غير المحقق</span>
+            <span className="min-w-0 flex-1 truncate text-light-on-surface-variant dark:text-dark-on-surface-variant">صافي غير المحقق</span>
             <bdi dir="ltr" className={`shrink-0 font-semibold ${MONEY_CELL}`}>{fmt(totalUnrealized)}</bdi>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">الفواتير الداخلة</span>
+            <span className="min-w-0 flex-1 truncate text-light-on-surface-variant dark:text-dark-on-surface-variant">الفواتير الداخلة</span>
             <span className="shrink-0 whitespace-nowrap text-end font-mono tabular-nums">
               <bdi dir="ltr">{fmtNum(valuedCount)}</bdi> من أصل <bdi dir="ltr">{fmtNum((data ?? []).length)}</bdi>
               {skippedCount > 0 ? <> · بلا سعر: <bdi dir="ltr">{fmtNum(skippedCount)}</bdi> تُستبعد</> : null}
             </span>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">بتاريخ</span>
+            <span className="min-w-0 flex-1 truncate text-light-on-surface-variant dark:text-dark-on-surface-variant">بتاريخ</span>
             <bdi dir="ltr" className="shrink-0 whitespace-nowrap font-mono tabular-nums">{toLocaleDateString(asOfDate)}</bdi>
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">الحسابات المستهدفة: الذمم المدينة/الدائنة مقابل حساب فروق العملة من الإعدادات.</p>
+          <p className="mt-1 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">الحسابات المستهدفة: الذمم المدينة/الدائنة مقابل حساب فروق العملة من الإعدادات.</p>
         </div>
       </FormDialog>
     </div>
@@ -1306,15 +1306,15 @@ export function AccountingReportsTab({ canExport }: { canExport: boolean }) {
   const ActiveTab = TAB_COMPONENTS[subTab];
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-1 rounded-lg border bg-muted p-1">
+      <div className="flex flex-wrap gap-1 rounded-warm-lg border bg-light-surface-container dark:bg-dark-surface-container-high p-1">
         {ACCOUNTING_SUB_TABS.map((tab) => (
           <button
             key={tab.key}
             onClick={() => setSubTab(tab.key)}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+            className={`rounded-warm px-3 py-1.5 text-xs font-medium transition-colors ${
               subTab === tab.key
-                ? 'bg-background text-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground'
+                ? 'bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface shadow-sm'
+                : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-foreground'
             }`}
           >
             {tab.label}

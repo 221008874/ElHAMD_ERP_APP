@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { requireAllPermissions, requirePermission } from '../_lib/auth.js';
+import { requireAllPermissions, requirePermission, type AuthResult } from '../_lib/auth.js';
 import { resolveDocumentAccess, type DocumentAccess } from '../_lib/document-access.js';
+import { BodyTooLargeError, readBody, respond } from '../_lib/http.js';
+import { consumeRateLimit } from '../_lib/rateLimit.js';
 
 interface UploadBody {
   fileName: string;
@@ -16,6 +18,13 @@ interface UploadBody {
 // (On Pro, raise this back toward 10.)
 const MAX_FILE_SIZE_MB = 3;
 const MAX_BASE64_LENGTH = MAX_FILE_SIZE_MB * 1024 * 1024 * 1.37;
+/** Base64 payload plus the handful of short fields that travel with it. */
+const MAX_BODY_BYTES = Math.ceil(MAX_BASE64_LENGTH) + 64 * 1024;
+
+// Uploads are expensive (a GitHub write each); one caller cannot drive them
+// unbounded. Same best-effort, per-instance limiter as the export endpoints.
+const RATE_LIMIT_MAX = 20;
+const RATE_LIMIT_WINDOW_MS = 60_000;
 
 interface AllowedMimeType {
   mimeType: string;
@@ -109,32 +118,25 @@ const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 const SAFE_MODULE_REGEX = /^[a-z_-]{1,50}$/;
 const SAFE_REF_TYPE_REGEX = /^[a-z_-]{1,50}$/;
 
-function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => chunks.push(chunk));
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf-8')));
-    req.on('error', reject);
-  });
-}
-
-function respond(res: ServerResponse, status: number, data: unknown): void {
-  res.statusCode = status;
-  res.setHeader('Content-Type', 'application/json');
-  res.end(JSON.stringify(data));
-}
-
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method !== 'POST') {
     respond(res, 405, { error: 'Method not allowed' });
     return;
   }
 
+  let auth: AuthResult;
   try {
-    await requirePermission(req, 'documents:write');
+    auth = await requirePermission(req, 'documents:write');
   } catch (err: unknown) {
     const status = err instanceof Error && err.message.startsWith('Forbidden') ? 403 : 401;
     respond(res, status, { error: 'Unauthorized' });
+    return;
+  }
+
+  const limit = consumeRateLimit(`documents:upload:${auth.uid}`, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MS);
+  if (!limit.allowed) {
+    res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+    respond(res, 429, { error: 'Too many uploads. Try again shortly.' });
     return;
   }
 
@@ -147,9 +149,24 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
+  // Bounded read: the body is a base64 file plus a few short fields, so
+  // anything past MAX_BODY_BYTES is refused while it is still being buffered
+  // instead of being read into memory first.
+  let raw: string;
+  try {
+    raw = await readBody(req, MAX_BODY_BYTES);
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) {
+      respond(res, 413, { error: `File too large. Max ${MAX_FILE_SIZE_MB}MB` });
+      return;
+    }
+    respond(res, 400, { error: 'Could not read request body' });
+    return;
+  }
+
   let body: UploadBody;
   try {
-    body = JSON.parse(await readBody(req));
+    body = JSON.parse(raw);
   } catch {
     respond(res, 400, { error: 'Invalid JSON body' });
     return;

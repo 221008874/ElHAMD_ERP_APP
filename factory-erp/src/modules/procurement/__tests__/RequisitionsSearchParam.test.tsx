@@ -63,13 +63,15 @@ function renderPage(initialEntries: string[]) {
 }
 
 describe('RequisitionsPage ?search= deep-link (display only)', () => {
+  const SEARCH_PLACEHOLDER = 'بحث برقم الطلب أو مقدم الطلب أو القسم...';
+
   test('prefills the existing search box from ?search=', () => {
     renderPage(['/procurement/requisitions?search=PR-0001']);
-    expect(screen.getByPlaceholderText('بحث...')).toHaveValue('PR-0001');
+    expect(screen.getByPlaceholderText(SEARCH_PLACEHOLDER)).toHaveValue('PR-0001');
   });
 
   test('empty/missing param preserves current behavior (empty search)', () => {
     renderPage(['/procurement/requisitions']);
-    expect(screen.getByPlaceholderText('بحث...')).toHaveValue('');
+    expect(screen.getByPlaceholderText(SEARCH_PLACEHOLDER)).toHaveValue('');
   });
 });

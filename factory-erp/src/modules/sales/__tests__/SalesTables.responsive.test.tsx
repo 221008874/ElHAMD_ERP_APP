@@ -266,7 +266,7 @@ describe('QuotationsPage line editor', () => {
     expect(container.querySelector('.ml-auto')).toBeNull();
 
     // Open the create dialog so the per-line editor is actually mounted.
-    fireEvent.click(screen.getByRole('button', { name: '+ عرض سعر جديد' }));
+    fireEvent.click(screen.getByRole('button', { name: 'عرض سعر جديد' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByRole('button', { name: 'حذف السطر 1' })).toBeInTheDocument();
     // `ml-auto` is the RIGHT edge in RTL, so it put the delete button on the
@@ -283,7 +283,7 @@ describe('QuotationsPage line editor', () => {
 
   test('keeps the per-line numeric grid responsive', () => {
     renderQuotations();
-    fireEvent.click(screen.getByRole('button', { name: '+ عرض سعر جديد' }));
+    fireEvent.click(screen.getByRole('button', { name: 'عرض سعر جديد' }));
     const dialog = screen.getByRole('dialog');
     const grid = within(dialog).getByLabelText('الكمية').closest('div.grid')!;
     expect(grid.className).toContain('grid-cols-2');
@@ -301,7 +301,7 @@ describe('QuotationsPage formatting', () => {
 
   test('keeps the add line-item button reachable and focusable', () => {
     renderQuotations();
-    const add = screen.getByRole('button', { name: '+ عرض سعر جديد' });
+    const add = screen.getByRole('button', { name: 'عرض سعر جديد' });
     expect(add.className).toContain('whitespace-nowrap');
     expect(add.className).toContain('focus-visible:ring-2');
     expect(within(add).queryByRole('button')).toBeNull();

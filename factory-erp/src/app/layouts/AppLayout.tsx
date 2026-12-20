@@ -97,7 +97,7 @@ export function AppLayout() {
     <ToastProvider>
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground"
+        className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-[100] focus:rounded-warm focus:bg-light-primary focus:px-4 focus:py-2 focus:font-warm-label focus:text-warm-label-md focus:text-light-on-primary dark:focus:bg-dark-primary dark:focus:text-dark-on-primary"
       >
         تخطي إلى المحتوى الرئيسي
       </a>
@@ -109,7 +109,7 @@ export function AppLayout() {
         `@supports`, so engines without `dvh` still get a full-height shell
         while modern ones get the dynamic viewport.
       */}
-      <div className="flex h-screen supports-[height:100dvh]:h-[100dvh] bg-background text-foreground">
+      <div className="flex h-screen supports-[height:100dvh]:h-[100dvh] bg-light-background text-light-on-surface dark:bg-dark-background dark:text-dark-on-surface">
         {drawerOpen && (
           <div
             className="fixed inset-0 z-40 bg-black/40 md:hidden"
@@ -139,14 +139,14 @@ export function AppLayout() {
             every page and the hidden copy could raise toasts. Inside this single
             header the breadcrumb simply hides below `md` — one bell, one poll.
           */}
-          <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-outline-variant bg-surface-container-lowest px-4 sm:px-6">
+          <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-light-outline-variant bg-light-surface-container-lowest px-4 font-warm-body dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest sm:px-6">
             <button
               ref={hamburgerRef}
               onClick={openDrawer}
               aria-label="فتح القائمة"
               aria-expanded={drawerOpen}
               aria-controls="app-sidebar"
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-outline-variant text-foreground transition-colors hover:bg-surface-container md:hidden"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-warm border border-light-outline-variant text-light-on-surface transition-colors hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high md:hidden"
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <line x1="4" x2="20" y1="6" y2="6" />
@@ -167,19 +167,19 @@ export function AppLayout() {
             </div>
             <div className="ms-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
               <NotificationBell />
-              <ThemeToggle className="rounded-md border border-outline-variant text-muted-foreground hover:bg-surface-container hover:text-foreground" />
+              <ThemeToggle className="rounded-warm border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface dark:border-dark-outline-variant dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container-high dark:hover:text-dark-on-surface" />
               {user && (
-                <div className="flex items-center gap-2 border-s border-outline-variant ps-2">
+                <div className="flex items-center gap-2 border-s border-light-outline-variant ps-2 dark:border-dark-outline-variant">
                   <div
-                    className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/15 text-xs font-bold text-primary"
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-light-primary/15 font-warm-headline text-warm-title-sm text-light-primary dark:bg-dark-primary/15 dark:text-dark-primary"
                     aria-hidden="true"
                   >
                     {user.displayName.charAt(0).toUpperCase()}
                   </div>
                   <div className="hidden min-w-0 leading-tight xl:block">
-                    <p className="truncate text-xs font-semibold" title={user.displayName}>{user.displayName}</p>
+                    <p className="truncate font-warm-label text-warm-label-sm text-light-on-surface dark:text-dark-on-surface" title={user.displayName}>{user.displayName}</p>
                     {role?.name && (
-                      <p className="truncate text-[11px] text-muted-foreground" title={role.name}>{role.name}</p>
+                      <p className="truncate font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={role.name}>{role.name}</p>
                     )}
                   </div>
                 </div>

@@ -166,7 +166,7 @@ export function PageTemplate<TData>({
                a long label used to break mid-word INSIDE the button. */
             <button
               onClick={() => { onCreateOpen?.(); handleCreateOpenChange(true); }}
-              className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-md bg-primary px-4 text-label-lg text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm bg-light-primary dark:bg-dark-primary px-4 text-label-lg text-light-on-primary dark:text-dark-on-primary transition-colors hover:bg-light-primary-container dark:hover:bg-dark-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {createLabel}
             </button>
@@ -212,7 +212,7 @@ export function PageTemplate<TData>({
               value={statusFilter ?? ''}
               onChange={(e) => { onStatusChange(e.target.value); }}
               aria-label="تصفية بالحالة"
-              className="h-9 min-w-[8rem] whitespace-nowrap rounded-md border bg-background px-3 text-sm"
+              className="h-9 min-w-[8rem] whitespace-nowrap rounded-warm border bg-light-surface-container-lowest dark:bg-dark-surface-container px-3 text-sm"
             >
               <option value="">جميع الحالات</option>
               {statusOptions.map((opt) => (

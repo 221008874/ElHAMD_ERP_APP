@@ -1,9 +1,19 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  ArrowRight,
+  CheckCircle2,
+  CircleAlert,
+  ClipboardList,
+  Clock,
+  Lock,
+  Package,
+  PackageCheck,
+  Truck,
+} from 'lucide-react';
 import { useAuthStore } from '../../../stores/authStore';
 import { useReferenceData } from '../../../hooks/useReferenceData';
 import { usePostingGate } from '../../../hooks/usePostingGate';
-import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
@@ -32,6 +42,15 @@ const pickStatusLabel: Record<PickList['status'], string> = {
   packed: 'معبأة',
   completed: 'مكتملة',
   cancelled: 'ملغاة',
+};
+
+/** Pill tone per pick-list status. The label always accompanies the colour. */
+const pickStatusPill: Record<PickList['status'], string> = {
+  draft: 'bg-light-surface-container-high text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant',
+  picking: 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container',
+  packed: 'bg-light-info-container text-light-on-info-container dark:bg-dark-info-container dark:text-dark-on-info-container',
+  completed: 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container',
+  cancelled: 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container',
 };
 
 const numberText = (value: number, maximumFractionDigits = 3) =>
@@ -112,6 +131,11 @@ function deliveryPickListsReady(pickLists: PickList[]): boolean {
   return pickLists.every((pick) => pick.status !== 'draft' && pick.status !== 'picking');
 }
 
+/** Shared class strings for the warm surface. */
+const CARD = 'rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-low';
+const PRIMARY_BTN = 'inline-flex min-h-[44px] items-center justify-center gap-gutter-xs rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-md text-light-on-primary transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:cursor-not-allowed disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary';
+const SECONDARY_BTN = 'inline-flex min-h-[44px] items-center justify-center gap-gutter-xs rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md font-warm-label text-warm-label-md text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high dark:focus-visible:ring-dark-primary';
+
 export default function DeliveryPickListPage() {
   const { deliveryId } = useParams<{ deliveryId: string }>();
   const navigate = useNavigate();
@@ -167,6 +191,18 @@ export default function DeliveryPickListPage() {
   const isLoading = deliveryQuery.isLoading
     || pickListsQuery.isLoading
     || (!!activePickId && pickListQuery.isLoading);
+
+  /**
+   * Posting-gate checklist, derived from real state only (never invented):
+   * whether anything was picked, whether every open list is packed, and
+   * whether the posting gate itself passes.
+   */
+  const postingGateChecks = [
+    { label: 'تسجيل كميات الالتقاط من المستودع', ok: pickedQty > 0 },
+    { label: 'تأكيد التغليف ومراجعة العجز', ok: pickListsReady },
+    { label: 'جاهزية الترحيل المخزني والمحاسبي', ok: !completeGate.loading && !completeGate.blocked },
+  ];
+  const postingGateReady = postingGateChecks.every((check) => check.ok);
 
   const openPickLine = useCallback((line: PickLineDetail) => {
     const remaining = Math.max(0, line.line.requiredQty - (line.line.pickedQty ?? 0));
@@ -265,19 +301,60 @@ export default function DeliveryPickListPage() {
   }));
 
   return (
-    <EntityPageLayout
-      title="قائمة الالتقاط والتغليف"
-      description={deliveryQuery.data ? `التوصيل ${deliveryQuery.data.deliveryNumber} — ${customerName(deliveryQuery.data.customerId)}` : 'تجهيز أصناف التوصيل وتأكيد التغليف'}
-      isLoading={isLoading}
-      actions={
-        <div className="flex flex-wrap gap-2">
+    <div className="stitch-warm flex flex-col gap-gutter-lg bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+      {/* Delivery facts header */}
+      <header className="flex flex-wrap items-start justify-between gap-gutter-md">
+        <div className="flex min-w-0 flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-gutter-sm">
+            <h1 className="font-warm-headline text-warm-headline-lg text-light-on-surface dark:text-dark-on-surface">
+              قائمة الالتقاط والتغليف
+            </h1>
+            {activePick && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-3 py-1 font-warm-label text-warm-label-sm ${pickStatusPill[activePick.status]}`}
+              >
+                <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
+                {pickStatusLabel[activePick.status]}
+              </span>
+            )}
+          </div>
+          {deliveryQuery.data ? (
+            <div className="flex flex-wrap items-center gap-gutter-md font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              <span>
+                التوصيلة:{' '}
+                <strong className="font-warm-mono text-light-on-surface dark:text-dark-on-surface" dir="ltr">
+                  {deliveryQuery.data.deliveryNumber}
+                </strong>
+              </span>
+              <span>
+                العميل:{' '}
+                <strong className="text-light-on-surface dark:text-dark-on-surface">
+                  {customerName(deliveryQuery.data.customerId)}
+                </strong>
+              </span>
+              <span>
+                المستودع:{' '}
+                <strong className="text-light-on-surface dark:text-dark-on-surface">
+                  {warehouseName(deliveryQuery.data.warehouseId)}
+                </strong>
+              </span>
+            </div>
+          ) : (
+            <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              تجهيز أصناف التوصيل وتأكيد التغليف
+            </p>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-gutter-sm">
           {activePick && (activePick.status === 'draft' || activePick.status === 'picking') && canPick && (
             <button
               type="button"
               onClick={() => setPackOpen(true)}
               disabled={pickedQty <= 0 || packMutation.isPending}
-              className="rounded-md border bg-card px-3 py-2 text-sm font-medium hover:bg-accent disabled:opacity-50"
+              className={SECONDARY_BTN}
             >
+              <PackageCheck className="h-5 w-5" aria-hidden="true" />
               تأكيد التغليف
             </button>
           )}
@@ -287,135 +364,169 @@ export default function DeliveryPickListPage() {
               onClick={() => setCompleteOpen(true)}
               disabled={!canOpenComplete}
               title={!canComplete ? completePermissionNotice : !pickListsReady ? 'يجب تأكيد تغليف جميع القوائم المفتوحة أولاً' : undefined}
-              className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              className={PRIMARY_BTN}
             >
+              <Truck className="h-5 w-5" aria-hidden="true" />
               إتمام التوصيل
             </button>
           )}
-          <Link
-            to="/sales/deliveries"
-            className="rounded-md border bg-card px-3 py-2 text-sm font-medium hover:bg-accent"
-          >
+          <Link to="/sales/deliveries" className={SECONDARY_BTN}>
+            <ArrowRight className="h-5 w-5" aria-hidden="true" />
             العودة للتوصيلات
           </Link>
         </div>
-      }
-    >
-      <div className="space-y-6 p-1">
-        {!canComplete && (
-          <p role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
-            {completePermissionNotice}
-          </p>
-        )}
-        {deliveryQuery.error instanceof Error && (
-          <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+      </header>
+
+      {/* Permission banner when completion is unavailable */}
+      {!canComplete && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-gutter-sm rounded-warm-md border border-light-warning/40 bg-light-warning-container p-gutter-md text-light-on-warning-container dark:border-dark-warning/40 dark:bg-dark-warning-container dark:text-dark-on-warning-container"
+        >
+          <Lock className="h-5 w-5 shrink-0" aria-hidden="true" />
+          <span className="font-warm-label text-warm-label-md">{completePermissionNotice}</span>
+        </div>
+      )}
+
+      {/* Load failures */}
+      {deliveryQuery.error instanceof Error && (
+        <div
+          role="alert"
+          className="flex items-start gap-gutter-sm rounded-warm-md border border-light-error/40 bg-light-error-container/30 p-gutter-md text-light-on-error-container dark:border-dark-error/40 dark:bg-dark-error-container/30 dark:text-dark-on-error-container"
+        >
+          <CircleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <span className="font-warm-body text-warm-body-sm">
             {toUserMessage(deliveryQuery.error, { fallback: 'تعذّر تحميل بيانات التسليم. حاول مرة أخرى.' })}
-          </div>
-        )}
-        {pickListsQuery.error instanceof Error && (
-          <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+          </span>
+        </div>
+      )}
+      {pickListsQuery.error instanceof Error && (
+        <div
+          role="alert"
+          className="flex items-start gap-gutter-sm rounded-warm-md border border-light-error/40 bg-light-error-container/30 p-gutter-md text-light-on-error-container dark:border-dark-error/40 dark:bg-dark-error-container/30 dark:text-dark-on-error-container"
+        >
+          <CircleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <span className="font-warm-body text-warm-body-sm">
             {toUserMessage(pickListsQuery.error, { fallback: 'تعذّر تحميل قوائم التجهيز. حاول مرة أخرى.' })}
-          </div>
-        )}
+          </span>
+        </div>
+      )}
 
-        {deliveryQuery.data && (
-          <div className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <p className="text-xs text-muted-foreground">التوصيل</p>
-              <p className="font-semibold">{deliveryQuery.data.deliveryNumber}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">العميل</p>
-              <p className="font-medium">{customerName(deliveryQuery.data.customerId)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">المستودع</p>
-              <p className="font-medium">{warehouseName(deliveryQuery.data.warehouseId)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">حالة التوصيل</p>
-              <StatusBadge status={deliveryQuery.data.status} />
-            </div>
+      {isLoading ? (
+        <section
+          aria-busy="true"
+          aria-label="جارٍ تحميل قائمة الالتقاط"
+          className={`${CARD} p-gutter-lg`}
+        >
+          <div className="flex flex-col gap-gutter-md">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-gutter-md">
+                <div className="h-4 w-24 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+                <div className="h-4 flex-1 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+                <div className="hidden h-4 w-32 animate-pulse rounded-warm-sm bg-light-surface-container-high sm:block dark:bg-dark-surface-container-high" />
+              </div>
+            ))}
           </div>
-        )}
-
-        {!pickListsQuery.isLoading && pickLists.length === 0 ? (
-          <div className="rounded-lg border border-dashed bg-card p-8 text-center">
-            <p className="font-medium">لا توجد قائمة التقاط مرتبطة بهذا التوصيل.</p>
-            <p className="mt-1 text-sm text-muted-foreground">يمكن إكمال التوصيل القديم من زر الإتمام، بينما التوصيلات الجديدة تنشئ قائمة الالتقاط تلقائياً.</p>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            <div className="rounded-lg border bg-card p-4">
-              <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(240px,0.7fr)]">
-                {pickLists.length > 1 ? (
-                  <SelectField
-                    label="قائمة الالتقاط"
-                    options={pickOptions}
-                    value={activePickId}
-                    onChange={(event) => setSelectedPickId(event.target.value)}
-                  />
-                ) : (
-                  <div>
-                    <p className="text-sm font-medium">رقم القائمة</p>
-                    <p className="mt-1 font-semibold">{activePick?.pickNumber ?? '—'}</p>
-                  </div>
-                )}
-                <div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-sm font-medium">التقدم</span>
-                    <span className="text-sm text-muted-foreground">{numberText(pickedQty)} / {numberText(requiredQty)}</span>
-                  </div>
-                  <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted">
-                    <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${progress}%` }} />
-                  </div>
+        </section>
+      ) : pickLists.length === 0 ? (
+        <div className={`${CARD} flex flex-col items-center justify-center gap-gutter-sm border-dashed p-8 text-center`}>
+          <Package className="h-10 w-10 text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true" />
+          <p className="font-warm-headline text-warm-title-lg">لا توجد قائمة التقاط مرتبطة بهذا التوصيل.</p>
+          <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            يمكن إكمال التوصيل القديم من زر الإتمام، بينما التوصيلات الجديدة تنشئ قائمة الالتقاط تلقائياً.
+          </p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-gutter-lg">
+          {/* Pick-list selector & progress bar */}
+          <section className={`${CARD} flex flex-wrap items-center justify-between gap-gutter-md p-gutter-md`}>
+            <div className="flex min-w-0 flex-1 items-center gap-gutter-sm">
+              {pickLists.length > 1 ? (
+                <SelectField
+                  label="قائمة الالتقاط"
+                  options={pickOptions}
+                  value={activePickId}
+                  onChange={(event) => setSelectedPickId(event.target.value)}
+                  className="w-full sm:w-[280px]"
+                />
+              ) : (
+                <div className="flex min-w-0 flex-col">
+                  <span className="font-warm-label text-warm-label-md whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    قائمة الالتقاط:
+                  </span>
+                  <span className="truncate font-warm-mono text-warm-mono-md text-light-on-surface dark:text-dark-on-surface" dir="ltr">
+                    {activePick?.pickNumber ?? '—'}
+                  </span>
                 </div>
+              )}
+            </div>
+
+            <div className="flex w-full max-w-md min-w-[260px] flex-1 flex-col gap-1">
+              <div className="flex items-center justify-between font-warm-label text-warm-label-sm">
+                <span>نسبة إنجاز الالتقاط</span>
+                <bdi className="font-warm-mono tabular-nums text-light-on-surface dark:text-dark-on-surface" dir="ltr">
+                  {`${numberText(pickedQty)} / ${numberText(requiredQty)} (${numberText(progress)}%)`}
+                </bdi>
               </div>
-              <div className="mt-4 flex flex-wrap items-center gap-2">
-                <span className="text-xs text-muted-foreground">حالة القائمة:</span>
-                {activePick && <StatusBadge status={activePick.status} />}
-                {!pickListsReady && <span className="text-xs font-medium text-amber-700">توجد قائمة مفتوحة تمنع إتمام التوصيل.</span>}
+              <div
+                role="progressbar"
+                aria-label="نسبة إنجاز الالتقاط"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={progress}
+                className="h-2.5 w-full overflow-hidden rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high"
+              >
+                <div
+                  className="h-full rounded-full bg-light-secondary transition-all duration-300 dark:bg-dark-secondary"
+                  style={{ width: `${progress}%` }}
+                />
               </div>
             </div>
 
-            {pickListQuery.error instanceof Error && (
-              <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-                <span>{toUserMessage(pickListQuery.error, { context: 'deliveryPickList' })}</span>
-                <button
-                  type="button"
-                  onClick={() => void pickListQuery.refetch()}
-                  disabled={pickListQuery.isFetching}
-                  className="rounded-md border bg-card px-3 py-1.5 text-xs font-medium hover:bg-accent disabled:opacity-50"
-                >
-                  {pickListQuery.isFetching ? 'جارٍ إعادة المحاولة…' : 'أعد المحاولة'}
-                </button>
-              </div>
+            {!pickListsReady && (
+              <p className="flex items-center gap-gutter-xs font-warm-label text-warm-label-sm text-light-warning dark:text-dark-warning">
+                <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                توجد قائمة مفتوحة تمنع إتمام التوصيل.
+              </p>
             )}
+          </section>
 
-            {/*
-              B41 — the `min-w-[900px]` table is inside an `overflow-x-auto`
-              wrapper, so the horizontal scroller (and not the PAGE) owns the
-              sideways overflow. The minimum width is what makes the wrapper
-              scroll at all: with only `w-full` the browser compresses eight
-              columns into a 272px content area instead of overflowing.
-            */}
-            <div className="overflow-x-auto rounded-lg border bg-card">
-              <table className="w-full min-w-[900px] text-sm">
-                <thead>
-                  {/* D3: `whitespace-nowrap` keeps every Arabic header on one
-                      line so the header band matches the rows beneath it. */}
-                  <tr className="border-b bg-muted/50 text-xs text-muted-foreground">
-                    <th className="whitespace-nowrap px-3 py-3 text-start font-medium">الصنف</th>
-                    <th className="whitespace-nowrap px-3 py-3 text-end font-medium">المطلوب</th>
-                    <th className="whitespace-nowrap px-3 py-3 text-end font-medium">الملتقط</th>
-                    <th className="whitespace-nowrap px-3 py-3 text-end font-medium">المتبقي</th>
-                    <th className="whitespace-nowrap px-3 py-3 text-start font-medium">الموقع</th>
-                    <th className="whitespace-nowrap px-3 py-3 text-start font-medium">الدفعة / التسلسل</th>
-                    <th className="whitespace-nowrap px-3 py-3 text-end font-medium">المتاح</th>
-                    <th className="whitespace-nowrap px-3 py-3 text-start font-medium">الإجراء</th>
+          {pickListQuery.error instanceof Error && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-warm-md border border-light-error/40 bg-light-error-container/30 p-gutter-md font-warm-body text-warm-body-sm text-light-on-error-container dark:border-dark-error/40 dark:bg-dark-error-container/30 dark:text-dark-on-error-container"
+            >
+              <span>{toUserMessage(pickListQuery.error, { context: 'deliveryPickList' })}</span>
+              <button
+                type="button"
+                onClick={() => void pickListQuery.refetch()}
+                disabled={pickListQuery.isFetching}
+                className="inline-flex min-h-[44px] items-center justify-center rounded-warm border border-light-error/50 px-gutter-md font-warm-label text-warm-label-sm transition-colors hover:bg-light-error-container/50 disabled:opacity-50 dark:border-dark-error/50 dark:hover:bg-dark-error-container/50"
+              >
+                {pickListQuery.isFetching ? 'جارٍ إعادة المحاولة…' : 'أعد المحاولة'}
+              </button>
+            </div>
+          )}
+
+          {/* Picking table */}
+          <section className={`${CARD} overflow-hidden`}>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[900px] border-collapse text-start">
+                <caption className="sr-only">أصناف قائمة الالتقاط</caption>
+                <thead className="border-b border-light-outline-variant bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container">
+                  <tr>
+                    {['الصنف', 'المطلوب', 'الملتقط', 'المتبقي', 'الموقع', 'الدفعة / التسلسل', 'المتاح', 'الإجراء'].map((label) => (
+                      <th
+                        key={label}
+                        scope="col"
+                        className="whitespace-nowrap px-4 py-3 text-start font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                      >
+                        {label}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="divide-y divide-light-outline-variant/60 dark:divide-dark-outline-variant/60">
                   {(pickDetail?.lines ?? []).map((line) => {
                     const remaining = Math.max(0, line.line.requiredQty - (line.line.pickedQty ?? 0));
                     const lotLabel = line.selectedLots
@@ -431,42 +542,62 @@ export default function DeliveryPickListPage() {
                       && (activePick?.status === 'draft' || activePick?.status === 'picking')
                       && remaining > 0;
                     return (
-                      <tr key={`${line.line.productId}-${line.line.productCode}`} className="border-b last:border-0">
-                        <td className="px-3 py-3">
-                          <p title={line.line.productName} className="max-w-[200px] truncate font-medium">{line.line.productName}</p>
-                          <p className="text-xs text-muted-foreground">{line.line.productCode}</p>
+                      <tr
+                        key={`${line.line.productId}-${line.line.productCode}`}
+                        className="transition-colors hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container"
+                      >
+                        <td className="px-4 py-3">
+                          <p title={line.line.productName} className="max-w-[200px] truncate font-warm-body text-warm-body-sm font-semibold">
+                            {line.line.productName}
+                          </p>
+                          <p className="font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">
+                            {line.line.productCode}
+                          </p>
                           {unavailable.length > 0 && (
-                            <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">{unavailable.join('، ')}</p>
+                            <p className="mt-1 font-warm-label text-warm-label-sm text-light-warning dark:text-dark-warning">
+                              {unavailable.join('، ')}
+                            </p>
                           )}
                         </td>
-                        <td className="whitespace-nowrap px-3 py-3 text-end font-mono"><bdi>{`${numberText(line.line.requiredQty)} ${line.line.unit}`}</bdi></td>
-                        <td className="whitespace-nowrap px-3 py-3 text-end font-mono"><bdi>{`${numberText(line.line.pickedQty ?? 0)} ${line.line.unit}`}</bdi></td>
-                        <td className="whitespace-nowrap px-3 py-3 text-end font-mono"><bdi>{`${numberText(remaining)} ${line.line.unit}`}</bdi></td>
-                        <td className="whitespace-nowrap px-3 py-3 text-xs">{line.line.binId ?? line.bins[0]?.binId ?? '—'}</td>
-                        <td className="px-3 py-3 text-xs">
+                        <td className="whitespace-nowrap px-4 py-3 text-start font-warm-mono text-warm-mono-sm tabular-nums">
+                          <bdi>{`${numberText(line.line.requiredQty)} ${line.line.unit}`}</bdi>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-start font-warm-mono text-warm-mono-sm tabular-nums text-light-secondary dark:text-dark-secondary">
+                          <bdi>{`${numberText(line.line.pickedQty ?? 0)} ${line.line.unit}`}</bdi>
+                        </td>
+                        <td
+                          className={`whitespace-nowrap px-4 py-3 text-start font-warm-mono text-warm-mono-sm tabular-nums ${remaining > 0 ? 'text-light-warning dark:text-dark-warning' : 'text-light-success dark:text-dark-success'}`}
+                        >
+                          <bdi>{`${numberText(remaining)} ${line.line.unit}`}</bdi>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 font-warm-mono text-warm-mono-sm" dir="ltr">
+                          {line.line.binId ?? line.bins[0]?.binId ?? '—'}
+                        </td>
+                        <td className="px-4 py-3 font-warm-mono text-warm-mono-sm">
                           {lotLabel}
-                          {selectedSerials && <p className="text-muted-foreground">{selectedSerials}</p>}
+                          {selectedSerials && (
+                            <p className="text-light-on-surface-variant dark:text-dark-on-surface-variant">{selectedSerials}</p>
+                          )}
                         </td>
                         {/* The unknown figure must not render as "0", and must not
                             read as "unavailable" either: an em dash plus
                             "غير متحقَّق منه" names the epistemic state, matching how
                             `InventorySummaryCards` presents
                             `negativeStockCount === null`. */}
-                        <td
-                          className="whitespace-nowrap px-3 py-3 text-end font-mono"
-                          title={onHand.title}
-                        >
+                        <td className="whitespace-nowrap px-4 py-3 text-start font-warm-mono text-warm-mono-sm tabular-nums" title={onHand.title}>
                           <bdi>{onHand.value}</bdi>
                           {onHand.note && (
-                            <span className="block text-xs font-medium text-amber-700 dark:text-amber-400">{onHand.note}</span>
+                            <span className="block font-warm-label text-warm-label-sm text-light-warning dark:text-dark-warning">
+                              {onHand.note}
+                            </span>
                           )}
                         </td>
-                        <td className="px-3 py-3">
+                        <td className="px-4 py-3">
                           <button
                             type="button"
                             onClick={() => openPickLine(line)}
                             disabled={!canRecordPick}
-                            className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-md px-2 text-xs font-medium text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-muted-foreground sm:min-h-0"
+                            className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm bg-light-primary px-gutter-md font-warm-label text-warm-label-sm text-light-on-primary transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:cursor-not-allowed disabled:bg-light-surface-container-high disabled:text-light-on-surface-variant dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary dark:disabled:bg-dark-surface-container-high dark:disabled:text-dark-on-surface-variant"
                           >
                             تسجيل الالتقاط
                           </button>
@@ -477,9 +608,9 @@ export default function DeliveryPickListPage() {
                 </tbody>
               </table>
             </div>
-          </div>
-        )}
-      </div>
+          </section>
+        </div>
+      )}
 
       <FormDialog
         open={!!pickingLine}
@@ -493,17 +624,30 @@ export default function DeliveryPickListPage() {
       >
         {pickingLine && (
           <>
+            <div className="rounded-warm border p-3 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <strong>{pickingLine.line.productName}</strong>
+                <span className="font-mono text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">{pickingLine.line.productCode}</span>
+              </div>
+              <p className="mt-1 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                المتبقي:{' '}
+                <bdi className="font-mono font-semibold">
+                  {numberText(Math.max(0, pickingLine.line.requiredQty - (pickingLine.line.pickedQty ?? 0)))}
+                </bdi>{' '}
+                {pickingLine.line.unit}
+              </p>
+            </div>
             {/* The dialog states the failure before any control it governs. Without
                 this the lot/bin/serial selectors simply do not appear, which
                 reads as "this product has none of them". The wording is about
                 VERIFICATION, not about stock being absent. */}
             {availabilityOf(pickingLine.stockAvailable) === 'unknown' && (
-              <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
+              <p className="rounded-warm border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
                 {STOCK_UNVERIFIED}. لن يتم احتساب أي كمية مرجعية من هذا السجل.
               </p>
             )}
             {unavailableReasons(pickingLine).map((reason) => (
-              <p key={reason} className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
+              <p key={reason} className="rounded-warm border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
                 {reason} — أعد المحاولة قبل تسجيل الالتقاط.
               </p>
             ))}
@@ -533,7 +677,7 @@ export default function DeliveryPickListPage() {
             )}
             {pickingLine.fefoLots.length > 0 && (
               <SelectField
-                label="الدفعة"
+                label="الدفعة (مرتبة حسب الأقرب انتهاءً — FEFO)"
                 options={pickingLine.fefoLots.map((lot) => ({
                   value: lot.lotId,
                   label: lot.lotNumber,
@@ -557,7 +701,7 @@ export default function DeliveryPickListPage() {
               />
             )}
             {pickingLine.serials.length > 0 && pickingLine.serials.every((serial) => !serial.available || (pickingLine.line.serialNumberIds ?? []).includes(serial.serialNumberId)) && (
-              <p className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+              <p className="rounded-warm border border-destructive/30 bg-light-error-container dark:bg-dark-error-container p-3 text-sm text-light-error dark:text-dark-error">
                 لا توجد أرقام تسلسلية متاحة لهذا الصنف. راجع المخزون قبل إتمام الالتقاط.
               </p>
             )}
@@ -575,12 +719,27 @@ export default function DeliveryPickListPage() {
         isLoading={packMutation.isPending}
         confirmDisabled={pickedQty <= 0}
       >
-        <div className="rounded-md border p-3 text-sm">
+        <div className="rounded-warm border p-3 text-sm">
           <div className="flex items-center justify-between gap-3">
             <span>الكمية الملتقطة</span>
-            <span className="font-mono">{numberText(pickedQty)} / {numberText(requiredQty)}</span>
+            <bdi className="font-mono">{numberText(pickedQty)} / {numberText(requiredQty)}</bdi>
           </div>
-          {pickedQty < requiredQty && <p className="mt-2 text-xs font-medium text-amber-700">يوجد نقص {numberText(requiredQty - pickedQty)} قبل التغليف.</p>}
+          <div className="mt-2 flex items-center justify-between gap-3">
+            <span>حالة القائمة</span>
+            {activePick && <StatusBadge status={activePick.status} />}
+          </div>
+          {pickedQty < requiredQty && (
+            <p className="mt-2 flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+              <CircleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              يوجد نقص {numberText(requiredQty - pickedQty)} قبل التغليف.
+            </p>
+          )}
+          {pickedQty >= requiredQty && (
+            <p className="mt-2 flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              تم التقاط جميع الكميات المطلوبة بالكامل وجاهزة للتغليف.
+            </p>
+          )}
         </div>
       </ConfirmDialog>
 
@@ -589,14 +748,49 @@ export default function DeliveryPickListPage() {
         onOpenChange={setCompleteOpen}
         title="إتمام التوصيل"
         description={deliveryQuery.data ? `سيتم خصم المخزون وإكمال التوصيل ${deliveryQuery.data.deliveryNumber}.` : ''}
-        confirmLabel="إتمام التوصيل"
+        confirmLabel="إتمام وترحيل التوصيل"
         variant="destructive"
         onConfirm={handleComplete}
         isLoading={completeMutation.isPending}
         confirmDisabled={!canOpenComplete}
       >
-        <PostingGateAlert issues={completeGate.issues} loading={completeGate.loading} onRetry={completeGate.retryPeriodCheck} />
+        <div className="flex flex-col gap-3">
+          <p className="text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            التحقق من شروط بوابة الترحيل قبل خصم المخزون وإصدار سند التسليم:
+          </p>
+          <ul className="flex flex-col gap-2">
+            {postingGateChecks.map((check) => (
+              <li
+                key={check.label}
+                className={`flex items-center justify-between gap-3 rounded-warm border p-3 text-sm ${
+                  check.ok
+                    ? 'border-emerald-500/40 bg-emerald-500/10'
+                    : 'border-amber-500/40 bg-amber-500/10'
+                }`}
+              >
+                <span>{check.label}</span>
+                {check.ok ? (
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-label="مستوفى" />
+                ) : (
+                  <Clock className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" aria-label="قيد الانتظار" />
+                )}
+              </li>
+            ))}
+          </ul>
+          <PostingGateAlert issues={completeGate.issues} loading={completeGate.loading} onRetry={completeGate.retryPeriodCheck} />
+          {postingGateReady ? (
+            <p className="flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              جميع شروط بوابة الترحيل مستوفاة.
+            </p>
+          ) : (
+            <p className="flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+              <CircleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              لا يمكن الإتمام قبل استيفاء جميع الشروط.
+            </p>
+          )}
+        </div>
       </ConfirmDialog>
-    </EntityPageLayout>
+    </div>
   );
 }

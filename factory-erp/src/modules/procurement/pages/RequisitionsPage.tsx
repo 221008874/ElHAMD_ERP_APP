@@ -1,14 +1,26 @@
-import { useCallback, useState, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  ChevronDown,
+  ChevronUp,
+  ChevronsUpDown,
+  ClipboardList,
+  Plus,
+  RefreshCw,
+  Search,
+  TriangleAlert,
+  X,
+} from 'lucide-react';
+import { flexRender, useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
 import { useRequisitionList, usePurchaseOrderList, useCreateRequisition, useSubmitRequisition, useApproveRequisition, useRejectRequisition, useCancelRequisition, useCreatePurchaseOrderFromRequisition } from '../hooks/useProcurement';
 import { useSupplierList } from '../../../hooks/useSuppliers';
 import { useProductList } from '../../../hooks/useProducts';
-import { PageTemplate } from '../../../components/page/PageTemplate';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { RequisitionForm } from '../components/RequisitionForm';
+import { FormDialog } from '../../../components/feedback/FormDialog';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { useToast } from '../../../components/feedback/toast/Toast';
-import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import type { PurchaseRequisition } from '../../../types/firebase/purchase_requisitions';
 import type { RequisitionFormData } from '../../../schemas/requisitionSchema';
 import { productOption, supplierOption } from '../../../lib/selectLabels';
@@ -16,8 +28,70 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { useDialogDismiss } from '../../../lib/useDialogDismiss';
 import { arDate } from '../../../lib/arLocale';
 import { toUserMessage } from '../../../lib/errorMessages';
+import { cn } from '../../../lib/utils';
 
 const columnHelper = createColumnHelper<PurchaseRequisition>();
+
+/** One source of truth for the status vocabulary: filter options + row badges. */
+const REQUISITION_STATUS_OPTIONS = [
+  { value: 'draft', label: 'مسودة' },
+  { value: 'submitted', label: 'مُرسل' },
+  { value: 'approved', label: 'موافق عليه' },
+  { value: 'rejected', label: 'مرفوض' },
+  { value: 'cancelled', label: 'ملغي' },
+] as const;
+
+const REQUISITION_STATUS_LABEL: Record<string, string> = Object.fromEntries(
+  REQUISITION_STATUS_OPTIONS.map((o) => [o.value, o.label]),
+);
+
+/** Warm status pill. The Arabic label is always rendered (never color alone). */
+function requisitionStatusClass(status: string): string {
+  switch (status) {
+    case 'submitted':
+      return 'bg-light-info-container text-light-on-info-container dark:bg-dark-info-container dark:text-dark-on-info-container';
+    case 'approved':
+      return 'bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container';
+    case 'rejected':
+      return 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container';
+    case 'cancelled':
+    case 'draft':
+    default:
+      return 'bg-light-surface-container-high text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant';
+  }
+}
+
+function RequisitionStatusBadge({ status }: { status: string }) {
+  const label = REQUISITION_STATUS_LABEL[status];
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 font-warm-label text-warm-label-sm',
+        requisitionStatusClass(status),
+      )}
+    >
+      {label ?? <bdi dir="ltr">{status}</bdi>}
+    </span>
+  );
+}
+
+/** Sort direction caret for the sortable header (kept out of the JSX so the
+ *  header markup stays a flat expression). */
+function SortCaret({ direction }: { direction: 'asc' | 'desc' | false }) {
+  if (direction === 'asc') return <ChevronUp className="h-4 w-4" aria-hidden />;
+  if (direction === 'desc') return <ChevronDown className="h-4 w-4" aria-hidden />;
+  return <ChevronsUpDown className="h-4 w-4 opacity-60" aria-hidden />;
+}
+
+// ── Warm control shells (page-local; no shared component is modified) ────────
+const PRIMARY_BTN =
+  'inline-flex min-h-[44px] items-center justify-center gap-gutter-xs whitespace-nowrap rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 focus-visible:ring-offset-light-surface disabled:cursor-not-allowed disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary dark:focus-visible:ring-offset-dark-surface';
+const OUTLINE_BTN =
+  'inline-flex min-h-[44px] items-center justify-center gap-gutter-xs whitespace-nowrap rounded-warm border border-light-outline-variant px-gutter-md font-warm-label text-warm-label-md text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 focus-visible:ring-offset-light-surface disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-outline-variant dark:text-dark-on-surface dark:hover:bg-dark-surface-container dark:focus-visible:ring-dark-primary dark:focus-visible:ring-offset-dark-surface';
+const ROW_ACTION_BTN =
+  'inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm px-gutter-md font-warm-label text-warm-label-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
+const INPUT_CLASS =
+  'min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface px-gutter-md font-warm-body text-warm-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus:border-dark-primary dark:focus-visible:ring-dark-primary';
 
 export default function RequisitionsPage() {
   const { user, hasPermission } = useAuthStore();
@@ -25,7 +99,7 @@ export default function RequisitionsPage() {
   const canApprove = hasPermission('procurement:approve');
   const navigate = useNavigate();
   const { toast } = useToast();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -76,6 +150,23 @@ export default function RequisitionsPage() {
       setPage(0);
     }
   }, [searchParams]);
+
+  // Deep link (quick-create FAB, dashboard): ?create=1 opens the same create
+  // dialog as the page's own create button, then the param is consumed.
+  const createRequested = searchParams.get('create') === '1';
+  useEffect(() => {
+    if (!createRequested || !canWrite || formOpen) return;
+    setFormOpen(true);
+    setSearchParams(
+      (prev) => {
+        if (!prev.has('create')) return prev;
+        const cleaned = new URLSearchParams(prev);
+        cleaned.delete('create');
+        return cleaned;
+      },
+      { replace: true },
+    );
+  }, [createRequested, canWrite, formOpen, setSearchParams]);
 
   useEffect(() => {
     if (listData?.lastCursor && !isLoading) {
@@ -169,10 +260,27 @@ export default function RequisitionsPage() {
 
   const reqSummary = (r: PurchaseRequisition | null) =>
     r ? (
-      <div className="rounded-md border bg-muted/30 p-3 text-sm">
-        <div><span className="text-muted-foreground">رقم الطلب: </span><span className="font-medium">{r.prNumber}</span></div>
-        <div><span className="text-muted-foreground">مقدم الطلب: </span>{r.requestedBy || '—'}<span className="text-muted-foreground"> · القسم: </span>{r.department || '—'}</div>
-        <div><span className="text-muted-foreground">البنود: </span>{r.items?.length ?? 0}<span className="text-muted-foreground"> · الإجمالي التقديري: </span><bdi dir="ltr" className="tabular-nums whitespace-nowrap">{reqTotal(r)}</bdi></div>
+      <div className="flex flex-col gap-1 rounded-warm-md border border-light-outline-variant bg-light-surface-container-low p-gutter-md font-warm-body text-warm-body-sm text-light-on-surface dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface">
+        <div className="flex justify-between gap-2">
+          <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">رقم الطلب:</span>
+          <span className="font-warm-mono font-semibold"><bdi dir="ltr">{r.prNumber}</bdi></span>
+        </div>
+        <div className="flex flex-wrap justify-between gap-2">
+          <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">مقدم الطلب:</span>
+          <span className="min-w-0 truncate" title={r.requestedBy || '—'}>{r.requestedBy || '—'}</span>
+        </div>
+        <div className="flex flex-wrap justify-between gap-2">
+          <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">القسم:</span>
+          <span>{r.department || '—'}</span>
+        </div>
+        <div className="flex flex-wrap justify-between gap-2">
+          <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">البنود:</span>
+          <span className="font-warm-mono tabular-nums"><bdi dir="ltr">{r.items?.length ?? 0}</bdi></span>
+        </div>
+        <div className="flex flex-wrap justify-between gap-2">
+          <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">الإجمالي التقديري:</span>
+          <span className="font-warm-mono font-semibold tabular-nums"><bdi dir="ltr">{reqTotal(r)}</bdi></span>
+        </div>
       </div>
     ) : null;
 
@@ -195,10 +303,8 @@ export default function RequisitionsPage() {
 
   /**
    * Escape-to-dismiss for the hand-rolled "create PO from requisition" overlay.
-   * Its two sibling overlays in `GoodsReceiptsPage` both had one; this one had
-   * none, so the only exit was a small footer button that the F9 fix below used
-   * to push off-screen. Registered with the shared modal stack so one Escape
-   * press closes the topmost layer only.
+   * Registered with the shared modal stack so one Escape press closes the
+   * topmost layer only.
    */
   const closeCreatePO = useCallback(() => {
     setCreatePORequisitionId(null);
@@ -210,13 +316,21 @@ export default function RequisitionsPage() {
 
   const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
 
-  // Secondary columns are removed below `lg` (`meta.className` lands on both the
+  // Secondary columns are removed below `lg` (the className lands on both the
   // `th` and the `td`); رقم الطلب (identity), الحالة (status) and إجراءات
   // (actions) always stay. Audit E2/E12.
   const SECONDARY = 'hidden lg:table-cell' as const;
 
   const columns = [
-    columnHelper.accessor('prNumber', { header: 'رقم الطلب', enableSorting: true }),
+    columnHelper.accessor('prNumber', {
+      header: 'رقم الطلب',
+      enableSorting: true,
+      cell: (info) => (
+        <span className="font-warm-mono text-warm-mono-md font-semibold text-light-primary dark:text-dark-primary">
+          <bdi dir="ltr">{info.getValue()}</bdi>
+        </span>
+      ),
+    }),
     columnHelper.accessor('requestedBy', {
       header: 'مقدم الطلب',
       meta: { className: 'max-w-[10rem]' },
@@ -224,50 +338,63 @@ export default function RequisitionsPage() {
         const v = info.getValue();
         // `truncate` + `title`: a raw uid/email is a Latin token with no natural
         // width, and without a cap one long value set the width of the column.
-        return <span className="block truncate text-xs" title={v || 'مقدم الطلب'}>{v || '—'}</span>;
+        return (
+          <span className="block truncate font-warm-body text-warm-body-md" title={v || 'مقدم الطلب'}>
+            {v || '—'}
+          </span>
+        );
       },
     }),
-    columnHelper.accessor('department', { header: 'القسم', meta: { className: SECONDARY } }),
+    columnHelper.accessor('department', {
+      header: 'القسم',
+      meta: { className: SECONDARY },
+      cell: (info) => <span className="font-warm-body text-warm-body-md">{info.getValue() || '—'}</span>,
+    }),
     columnHelper.display({
       id: 'itemsSummary',
       header: 'البنود',
       meta: { className: SECONDARY },
       cell: (info) => {
         const items = info.row.original.items ?? [];
-        if (items.length === 0) return <span className="text-xs text-muted-foreground">لا بنود</span>;
+        if (items.length === 0) {
+          return <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">لا بنود</span>;
+        }
         const total = items.reduce((s, it) => s + (it.totalPrice ?? 0), 0);
         const first = items.slice(0, 2).map((it) => it.productName || it.productCode).join('، ');
         return (
           // `truncate` on BOTH lines with a `title` on each: the first line
           // (count + money total) previously had no cap at all, so a long
-          // formatted total ran past the `max-w-48` wrapper (which itself had no
-          // `overflow-hidden`) and widened the whole column. Audit E7/D5.
-          <div className="max-w-[12rem] text-xs">
+          // formatted total ran past the wrapper and widened the whole column.
+          <div className="max-w-[12rem] font-warm-body text-warm-body-sm">
             <div className="truncate" title={`${items.length} بنود · الإجمالي ${total}`}>
-              {items.length} بنود · الإجمالي <bdi dir="ltr" className="tabular-nums">{total}</bdi>
+              {items.length} بنود · <span className="font-warm-mono tabular-nums"><bdi dir="ltr">{total}</bdi></span>
             </div>
-            <div className="truncate text-muted-foreground" title={first}>{first}{items.length > 2 ? '…' : ''}</div>
+            <div className="truncate text-light-on-surface-variant dark:text-dark-on-surface-variant" title={first}>
+              {first}
+              {items.length > 2 ? '…' : ''}
+            </div>
           </div>
         );
       },
     }),
     columnHelper.accessor('status', {
       header: 'الحالة',
-      cell: (info) => <StatusBadge status={info.getValue()} />,
+      cell: (info) => <RequisitionStatusBadge status={info.getValue()} />,
     }),
     columnHelper.display({
       id: 'resultPO',
       header: 'أمر الشراء الناتج',
       cell: (info) => {
         const po = poByRequisition.get(info.row.original.id);
-        if (!po) return <span className="text-xs text-muted-foreground">—</span>;
+        if (!po) return <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>;
         return (
           <Link
             to="/procurement/purchase-orders"
-            className="text-primary hover:underline text-xs"
+            className="inline-flex flex-wrap items-center gap-1 font-warm-mono text-warm-mono-sm text-light-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:text-dark-primary dark:focus-visible:ring-dark-primary"
             title={`أمر الشراء ${po.poNumber}`}
           >
-            {po.poNumber} · <StatusBadge status={po.status} />
+            <bdi dir="ltr">{po.poNumber}</bdi>
+            <StatusBadge status={po.status} />
           </Link>
         );
       },
@@ -275,29 +402,72 @@ export default function RequisitionsPage() {
     columnHelper.accessor('createdAt', {
       header: 'أنشئ في',
       meta: { className: 'whitespace-nowrap tabular-nums' },
-      cell: (info) => arDate(info.getValue(), ''),
+      cell: (info) => (
+        <span className="font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          {arDate(info.getValue(), '')}
+        </span>
+      ),
     }),
     columnHelper.display({
       id: 'actions',
       header: 'إجراءات',
       cell: (info) => {
         const row = info.row.original;
+        const hasActions =
+          (row.status === 'draft' && canWrite) ||
+          (row.status === 'submitted' && canApprove) ||
+          (row.status === 'approved' && canWrite);
         return (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {row.status === 'draft' && canWrite && (
               <>
-                <button onClick={() => setSubmitId(row.id)} className="text-xs text-blue-600 hover:underline">إرسال</button>
-                <button onClick={() => setCancelId(row.id)} className="text-xs text-red-600 hover:underline">إلغاء</button>
+                <button
+                  type="button"
+                  onClick={() => setSubmitId(row.id)}
+                  className={cn(ROW_ACTION_BTN, 'bg-light-primary text-light-on-primary hover:bg-light-primary-container focus-visible:ring-light-primary dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary')}
+                >
+                  إرسال
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCancelId(row.id)}
+                  className={cn(ROW_ACTION_BTN, 'border border-light-error/40 text-light-error hover:bg-light-error-container/40 focus-visible:ring-light-error dark:border-dark-error/40 dark:text-dark-error dark:hover:bg-dark-error-container/40 dark:focus-visible:ring-dark-error')}
+                >
+                  إلغاء
+                </button>
               </>
             )}
             {row.status === 'submitted' && canApprove && (
               <>
-                <button onClick={() => setApproveId(row.id)} className="text-xs text-green-700 dark:text-green-400 hover:underline">موافقة</button>
-                <button onClick={() => { setRejectId(row.id); setRejectReason(''); }} className="text-xs text-red-600 hover:underline">رفض</button>
+                <button
+                  type="button"
+                  onClick={() => setApproveId(row.id)}
+                  className={cn(ROW_ACTION_BTN, 'bg-light-secondary text-light-on-secondary hover:opacity-90 focus-visible:ring-light-secondary dark:bg-dark-secondary dark:text-dark-on-secondary dark:focus-visible:ring-dark-secondary')}
+                >
+                  موافقة
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setRejectId(row.id); setRejectReason(''); }}
+                  className={cn(ROW_ACTION_BTN, 'border border-light-error/40 text-light-error hover:bg-light-error-container/40 focus-visible:ring-light-error dark:border-dark-error/40 dark:text-dark-error dark:hover:bg-dark-error-container/40 dark:focus-visible:ring-dark-error')}
+                >
+                  رفض
+                </button>
               </>
             )}
             {row.status === 'approved' && canWrite && (
-              <button onClick={() => setCreatePORequisitionId(row.id)} className="text-xs text-blue-600 hover:underline">إنشاء أمر شراء</button>
+              <button
+                type="button"
+                onClick={() => setCreatePORequisitionId(row.id)}
+                className={cn(ROW_ACTION_BTN, 'bg-light-primary text-light-on-primary hover:bg-light-primary-container focus-visible:ring-light-primary dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary')}
+              >
+                إنشاء أمر شراء
+              </button>
+            )}
+            {!hasActions && (
+              <span className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {row.status === 'rejected' || row.status === 'cancelled' ? 'مغلق' : '—'}
+              </span>
             )}
           </div>
         );
@@ -317,173 +487,409 @@ export default function RequisitionsPage() {
     manualPagination: true,
   });
 
-  const pageCount = listData?.hasMore ? page + 2 : page + 1;
+  const rows = table.getRowModel().rows;
+  const hasActiveFilters = search !== '' || statusFilter !== '';
+
+  // Confirmation dialogs, same entries/behavior as the previous PageTemplate wiring.
+  const confirmations = [
+    {
+      open: !!submitId,
+      title: 'إرسال طلب الشراء',
+      description: submitReq
+        ? `سيتم إرسال الطلب ${submitReq.prNumber} إلى الاعتماد. لن يمكن تعديله بعد الإرسال.`
+        : 'هل أنت متأكد من إرسال هذا الطلب؟',
+      onConfirm: handleSubmit,
+      onClose: () => setSubmitId(null),
+      isLoading: submitMutation.isPending,
+      children: reqSummary(submitReq),
+    },
+    {
+      open: !!approveId,
+      title: 'موافقة على طلب الشراء',
+      description: approveReq
+        ? `الموافقة على الطلب ${approveReq.prNumber} تعني اعتماد هذا الإنفاق ويمكن بعدها إنشاء أمر شراء.`
+        : 'هل أنت متأكد من الموافقة على هذا الطلب؟',
+      onConfirm: handleApprove,
+      onClose: () => setApproveId(null),
+      isLoading: approveMutation.isPending,
+      children: reqSummary(approveReq),
+    },
+    {
+      open: !!rejectId,
+      title: 'رفض طلب الشراء',
+      description: rejectReq
+        ? `سيتم رفض الطلب ${rejectReq.prNumber} وإعادته لمقدم الطلب مع السبب أدناه.`
+        : 'أدخل سبب الرفض (اختياري)',
+      variant: 'destructive' as const,
+      onConfirm: handleReject,
+      onClose: () => { setRejectId(null); setRejectReason(''); },
+      isLoading: rejectMutation.isPending,
+      children: (
+        <>
+          {reqSummary(rejectReq)}
+          <label className="mt-3 flex flex-col gap-1.5">
+            <span className="font-warm-label text-warm-label-md text-light-on-surface dark:text-dark-on-surface">
+              سبب الرفض
+            </span>
+            <textarea
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="سبب الرفض..."
+              rows={3}
+              aria-label="سبب الرفض"
+              className={INPUT_CLASS}
+            />
+          </label>
+        </>
+      ),
+    },
+    {
+      open: !!cancelId,
+      title: 'إلغاء طلب الشراء',
+      description: cancelReq
+        ? `سيتم إلغاء الطلب ${cancelReq.prNumber} نهائياً ولن يمكن إرساله للاعتماد بعد ذلك.`
+        : 'هل أنت متأكد من إلغاء هذا الطلب؟',
+      variant: 'destructive' as const,
+      onConfirm: handleCancel,
+      onClose: () => setCancelId(null),
+      isLoading: cancelMutation.isPending,
+      children: reqSummary(cancelReq),
+    },
+  ];
 
   return (
-    <PageTemplate<PurchaseRequisition>
-      title="طلبات الشراء"
-      description="إنشاء وإدارة طلبات الشراء"
-      createLabel="طلب شراء جديد"
-      canCreate={canWrite}
-      createOpen={formOpen}
-      onOpenChange={setFormOpen}
-      createLoading={isMutationLoading}
-      createChildren={
-        <RequisitionForm onSave={handleCreate} isLoading={isMutationLoading} productOptions={productOptions} products={productsData?.data ?? []} />
-      }
-      confirmations={[
-        {
-          open: !!submitId,
-          title: 'إرسال طلب الشراء',
-          description: submitReq
-            ? `سيتم إرسال الطلب ${submitReq.prNumber} إلى الاعتماد. لن يمكن تعديله بعد الإرسال.`
-            : 'هل أنت متأكد من إرسال هذا الطلب؟',
-          onConfirm: handleSubmit,
-          onClose: () => setSubmitId(null),
-          isLoading: submitMutation.isPending,
-          children: reqSummary(submitReq),
-        },
-        {
-          open: !!approveId,
-          title: 'موافقة على طلب الشراء',
-          description: approveReq
-            ? `الموافقة على الطلب ${approveReq.prNumber} تعني اعتماد هذا الإنفاق ويمكن بعدها إنشاء أمر شراء.`
-            : 'هل أنت متأكد من الموافقة على هذا الطلب؟',
-          onConfirm: handleApprove,
-          onClose: () => setApproveId(null),
-          isLoading: approveMutation.isPending,
-          children: reqSummary(approveReq),
-        },
-        {
-          open: !!rejectId,
-          title: 'رفض طلب الشراء',
-          description: rejectReq
-            ? `سيتم رفض الطلب ${rejectReq.prNumber} وإعادته لمقدم الطلب مع السبب أدناه.`
-            : 'أدخل سبب الرفض (اختياري)',
-          variant: 'destructive',
-          onConfirm: handleReject,
-          onClose: () => { setRejectId(null); setRejectReason(''); },
-          isLoading: rejectMutation.isPending,
-          children: (
-            <>
-              {reqSummary(rejectReq)}
-              <textarea
-                value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
-                placeholder="سبب الرفض..."
-                rows={3}
-                className="mt-3 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-              />
-            </>
-          ),
-        },
-        {
-          open: !!cancelId,
-          title: 'إلغاء طلب الشراء',
-          description: cancelReq
-            ? `سيتم إلغاء الطلب ${cancelReq.prNumber} نهائياً ولن يمكن إرساله للاعتماد بعد ذلك.`
-            : 'هل أنت متأكد من إلغاء هذا الطلب؟',
-          variant: 'destructive',
-          onConfirm: handleCancel,
-          onClose: () => setCancelId(null),
-          isLoading: cancelMutation.isPending,
-          children: reqSummary(cancelReq),
-        },
-      ]}
-      searchValue={search}
-      onSearchChange={handleSearch}
-      statusFilter={statusFilter}
-      onStatusChange={(value) => { setStatusFilter(value); setPage(0); }}
-      statusOptions={[
-        { value: 'draft', label: 'مسودة' },
-        { value: 'submitted', label: 'مُرسل' },
-        { value: 'approved', label: 'موافق عليه' },
-        { value: 'rejected', label: 'مرفوض' },
-        { value: 'cancelled', label: 'ملغي' },
-      ]}
-      table={table}
-      isLoading={isLoading}
-      error={error as Error | null}
-      onRefresh={refetch}
-      pageIndex={page}
-      pageCount={pageCount}
-      pageSize={20}
-      onPageChange={setPage}
-      extra={
-        createPORequisitionId && (
-          // F9 — the fix was applied to the WRONG element. `max-h-[85dvh]` +
-          // `overflow-y-auto` was on the whole panel, so the primary action
-          // ("إنشاء أمر شراء") scrolled out of view with a 40-line requisition:
-          // the cap existed, but the footer travelled with the content. The panel
-          // is now a flex column like every shared dialog — `shrink-0` header,
-          // `min-h-0 flex-1 overflow-y-auto` body, `shrink-0` footer — so the
-          // action is reachable at any line count. Overlay inset is
-          // `p-2 sm:p-4` to match FormDialog, and Escape now closes it
-          // (`useDialogDismiss`, wired above).
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
-            <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={closeCreatePO} />
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label="إنشاء أمر شراء من الطلب"
-              className="relative z-50 flex max-h-[85dvh] w-full max-w-md flex-col rounded-lg border bg-card shadow-xl"
+    <div className="stitch-warm flex flex-col gap-gutter-lg bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+      {/* Page header */}
+      <header className="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div className="min-w-0">
+          <h1 className="font-warm-headline text-warm-headline-lg text-light-on-surface dark:text-dark-on-surface">
+            طلبات الشراء
+          </h1>
+          <p className="mt-gutter-xs font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            إدارة طلبات الشراء الداخلية واعتمادها وتحويلها إلى أوامر شراء للموردين
+          </p>
+        </div>
+        {canWrite && (
+          <button type="button" onClick={() => setFormOpen(true)} className={PRIMARY_BTN}>
+            <Plus className="h-5 w-5" aria-hidden />
+            <span>طلب شراء جديد</span>
+          </button>
+        )}
+      </header>
+
+      {/* Search & status filter toolbar */}
+      <section
+        aria-label="أدوات البحث والتصفية"
+        className="flex flex-wrap items-center justify-between gap-gutter-md rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container-low"
+      >
+        <div className="relative min-w-[240px] flex-1">
+          <Search
+            className="pointer-events-none absolute end-3 top-1/2 h-5 w-5 -translate-y-1/2 text-light-on-surface-variant dark:text-dark-on-surface-variant"
+            aria-hidden
+          />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => handleSearch(e.target.value)}
+            placeholder="بحث برقم الطلب أو مقدم الطلب أو القسم..."
+            aria-label="بحث في طلبات الشراء"
+            className={cn(INPUT_CLASS, 'pe-10 [&::-webkit-search-cancel-button]:appearance-none')}
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-gutter-sm">
+          <select
+            value={statusFilter}
+            onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
+            aria-label="تصفية حسب الحالة"
+            className={cn(INPUT_CLASS, 'min-w-[10rem] whitespace-nowrap')}
+          >
+            <option value="">جميع الحالات</option>
+            {REQUISITION_STATUS_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
+          <button type="button" onClick={() => refetch()} aria-label="تحديث" className={OUTLINE_BTN}>
+            <RefreshCw className="h-[18px] w-[18px]" aria-hidden />
+            <span className="hidden sm:inline">تحديث</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Requisitions card: table + footer */}
+      <section
+        aria-label="جدول طلبات الشراء"
+        className="overflow-hidden rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-low"
+      >
+        {isLoading && !listData ? (
+          <div aria-busy="true" aria-label="جارٍ تحميل طلبات الشراء" className="flex flex-col gap-gutter-md p-gutter-lg">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-gutter-md">
+                <div className="h-4 w-24 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+                <div className="h-4 flex-1 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+                <div className="hidden h-4 w-32 animate-pulse rounded-warm-sm bg-light-surface-container-high sm:block dark:bg-dark-surface-container-high" />
+                <div className="h-6 w-20 animate-pulse rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+              </div>
+            ))}
+          </div>
+        ) : error ? (
+          <div
+            role="alert"
+            className="flex flex-col items-center justify-center gap-gutter-md p-section text-center"
+          >
+            <TriangleAlert className="h-8 w-8 text-light-error dark:text-dark-error" aria-hidden />
+            <div>
+              <h2 className="font-warm-headline text-warm-headline-sm text-light-on-surface dark:text-dark-on-surface">
+                تعذّر تحميل طلبات الشراء
+              </h2>
+              <p className="mt-1 max-w-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {toUserMessage(error, { fallback: 'تعذّر تحميل طلبات الشراء.' })}
+              </p>
+            </div>
+            <button type="button" onClick={() => refetch()} className={PRIMARY_BTN}>
+              إعادة المحاولة
+            </button>
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-gutter-md p-section text-center">
+            <ClipboardList className="h-10 w-10 text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden />
+            <div>
+              <h2 className="font-warm-headline text-warm-headline-sm text-light-on-surface dark:text-dark-on-surface">
+                لا توجد طلبات شراء مطابقة
+              </h2>
+              <p className="mt-1 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {hasActiveFilters ? 'جرّب مسح المرشحات أو البحث برقم طلب آخر.' : 'لم يتم إنشاء أي طلب شراء بعد.'}
+              </p>
+            </div>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => { setSearch(''); setStatusFilter(''); setPage(0); }}
+                className={PRIMARY_BTN}
+              >
+                إعادة تعيين البحث
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1040px] border-collapse text-start" aria-label="جدول طلبات الشراء">
+              <caption className="sr-only">جدول طلبات الشراء</caption>
+              <thead className="border-b border-light-outline-variant bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container">
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <tr key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => {
+                      const canSort = header.column.getCanSort();
+                      const sorted = header.column.getIsSorted();
+                      const metaClass = (header.column.columnDef.meta as Record<string, unknown> | undefined)?.className as string | undefined;
+                      const sticky = header.column.id === 'actions';
+                      const content = (
+                        <span className="flex items-center gap-1">
+                          {flexRender(header.column.columnDef.header, header.getContext())}
+                          {canSort && <SortCaret direction={sorted} />}
+                        </span>
+                      );
+                      return (
+                        <th
+                          key={header.id}
+                          scope="col"
+                          aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : canSort ? 'none' : undefined}
+                          className={cn(
+                            'whitespace-nowrap px-gutter-md py-gutter-md text-start align-middle font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant',
+                            metaClass,
+                            sticky && 'sticky end-0 z-20 border-s border-light-outline-variant bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container',
+                          )}
+                        >
+                          {canSort ? (
+                            <button
+                              type="button"
+                              onClick={header.column.getToggleSortingHandler()}
+                              className="cursor-pointer select-none rounded-warm-sm hover:text-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:hover:text-dark-primary dark:focus-visible:ring-dark-primary"
+                            >
+                              {content}
+                            </button>
+                          ) : content}
+                        </th>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                {rows.map((row) => (
+                  <tr
+                    key={row.id}
+                    className="group bg-light-surface-container-lowest transition-colors hover:bg-light-surface-container-low dark:bg-dark-surface-container-lowest dark:hover:bg-dark-surface-container"
+                  >
+                    {row.getVisibleCells().map((cell) => {
+                      const metaClass = (cell.column.columnDef.meta as Record<string, unknown> | undefined)?.className as string | undefined;
+                      const sticky = cell.column.id === 'actions';
+                      return (
+                        <td
+                          key={cell.id}
+                          className={cn(
+                            'px-gutter-md py-gutter-md align-middle',
+                            metaClass,
+                            sticky && 'sticky end-0 z-10 border-s border-light-outline-variant bg-light-surface-container-lowest group-hover:bg-light-surface-container-low dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:group-hover:bg-dark-surface-container',
+                          )}
+                        >
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Footer: honest count (no fabricated total) + cursor pager */}
+        <div className="flex flex-wrap items-center justify-between gap-gutter-sm border-t border-light-outline-variant bg-light-surface-container-low px-gutter-md py-gutter-sm dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+          <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            عرض <span className="font-warm-mono tabular-nums"><bdi dir="ltr">{rows.length}</bdi></span> طلبات
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={page === 0}
+              aria-label="الصفحة السابقة"
+              className={cn(OUTLINE_BTN, 'min-h-[36px] px-gutter-md font-warm-label text-warm-label-sm')}
             >
-              <div className="shrink-0 border-b px-4 py-3 sm:px-6 sm:py-4">
-                <h2 className="mb-1 text-lg font-semibold">إنشاء أمر شراء من الطلب</h2>
-                <p className="text-sm text-muted-foreground">
+              السابق
+            </button>
+            <span
+              role="status"
+              className="inline-flex min-h-[36px] items-center rounded-warm bg-light-primary px-gutter-md font-warm-mono text-warm-mono-sm text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary"
+              dir="ltr"
+            >
+              {page + 1}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPage((p) => p + 1)}
+              disabled={!listData?.hasMore}
+              aria-label="الصفحة التالية"
+              className={cn(OUTLINE_BTN, 'min-h-[36px] px-gutter-md font-warm-label text-warm-label-sm')}
+            >
+              التالي
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Create requisition dialog hosting the existing form */}
+      <FormDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        title="طلب شراء جديد"
+        isLoading={isMutationLoading}
+        size="lg"
+      >
+        <RequisitionForm
+          onSave={handleCreate}
+          isLoading={isMutationLoading}
+          productOptions={productOptions}
+          products={productsData?.data ?? []}
+        />
+      </FormDialog>
+
+      {/* Send / approve / reject / cancel confirmations */}
+      {confirmations.map((c, i) => (
+        <ConfirmDialog
+          key={`${c.title}-${i}`}
+          open={c.open}
+          onOpenChange={c.onClose}
+          title={c.title}
+          description={c.description}
+          variant={c.variant}
+          onConfirm={c.onConfirm}
+          isLoading={c.isLoading}
+        >
+          {c.children}
+        </ConfirmDialog>
+      ))}
+
+      {/* Create PO from requisition overlay */}
+      {createPORequisitionId && (
+        <div className="stitch-warm fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
+          <div className="fixed inset-0 bg-black/50" aria-hidden="true" onClick={closeCreatePO} />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-po-title"
+            className="relative z-50 flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest font-warm-body text-light-on-surface shadow-xl dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface"
+          >
+            <div className="flex shrink-0 items-start justify-between gap-gutter-md border-b border-light-outline-variant px-gutter-lg py-gutter-md dark:border-dark-outline-variant">
+              <div className="min-w-0">
+                <h2 id="create-po-title" className="font-warm-headline text-warm-title-lg">إنشاء أمر شراء من الطلب</h2>
+                <p className="mt-1 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   سيتم نقل بنود الطلب المعتمد إلى أمر شراء جديد. اختر المورد أولاً.
                 </p>
               </div>
-              <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
-                {createPOReq && (
-                  <div className="rounded-md border bg-muted/30 p-3 text-sm">
-                    <div><span className="text-muted-foreground">الطلب المصدر: </span><span className="font-medium">{createPOReq.prNumber}</span></div>
-                    <div className="mt-1"><span className="text-muted-foreground">البنود ({createPOReq.items?.length ?? 0}) · الإجمالي التقديري: </span><bdi dir="ltr" className="tabular-nums whitespace-nowrap">{reqTotal(createPOReq)}</bdi></div>
-                    <ul className="mt-1 list-disc space-y-0.5 pe-5 text-xs">
-                      {(createPOReq.items ?? []).map((it) => (
-                        <li key={it.productId}>
-                          <span className="break-words">{it.productName || it.productCode}</span>
-                          {' — الكمية '}
-                          <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{it.quantity} {it.unit}</bdi>
-                        </li>
-                      ))}
-                    </ul>
+              <button
+                type="button"
+                onClick={closeCreatePO}
+                aria-label="إغلاق"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-warm text-light-on-surface-variant transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container dark:focus-visible:ring-dark-primary"
+              >
+                <X className="h-5 w-5" aria-hidden />
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto p-gutter-lg">
+              {createPOReq && (
+                <div className="flex flex-col gap-1 rounded-warm-md border border-light-outline-variant bg-light-surface-container-low p-gutter-md font-warm-body text-warm-body-sm dark:border-dark-outline-variant dark:bg-dark-surface-container">
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">الطلب المصدر:</span>
+                    <span className="font-warm-mono font-semibold"><bdi dir="ltr">{createPOReq.prNumber}</bdi></span>
                   </div>
-                )}
-                <div className="mt-4">
-                  <label className="text-sm font-medium">المورد</label>
-                  <SelectField
-                    value={supplierId}
-                    onChange={(e) => setSupplierId(e.target.value)}
-                    options={supplierOptions}
-                    placeholder="اختر المورد..."
-                    className="mt-1 w-full"
-                  />
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      البنود ({createPOReq.items?.length ?? 0}) · الإجمالي التقديري:
+                    </span>
+                    <span className="font-warm-mono tabular-nums"><bdi dir="ltr">{reqTotal(createPOReq)}</bdi></span>
+                  </div>
+                  <ul className="mt-1 list-disc space-y-0.5 pe-5 text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    {(createPOReq.items ?? []).map((it) => (
+                      <li key={it.productId}>
+                        <span className="break-words">{it.productName || it.productCode}</span>
+                        {' — الكمية '}
+                        <bdi dir="ltr" className="whitespace-nowrap tabular-nums">{it.quantity} {it.unit}</bdi>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-              </div>
-              {/* `shrink-0` + `flex-wrap`: the primary action must never be the
-                  element that scrolls away, and at 320px the pair stacks. */}
-              <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-4 py-3 sm:px-6 sm:py-4">
-                <button
-                  type="button"
-                  onClick={closeCreatePO}
-                  className="rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="button"
-                  disabled={!supplierId || createPOMutation.isPending}
-                  onClick={handleCreatePO}
-                  className="flex-1 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 sm:flex-none"
-                >
-                  {createPOMutation.isPending ? 'جاري الإنشاء...' : 'إنشاء أمر شراء'}
-                </button>
+              )}
+              <div className="mt-gutter-lg">
+                <span className="font-warm-label text-warm-label-md text-light-on-surface dark:text-dark-on-surface">المورد</span>
+                <SelectField
+                  value={supplierId}
+                  onChange={(e) => setSupplierId(e.target.value)}
+                  options={supplierOptions}
+                  placeholder="اختر المورد..."
+                  ariaLabel="المورد"
+                  className="mt-1 w-full"
+                />
               </div>
             </div>
+
+            <div className="flex shrink-0 flex-wrap justify-end gap-gutter-sm border-t border-light-outline-variant px-gutter-lg py-gutter-md dark:border-dark-outline-variant">
+              <button type="button" onClick={closeCreatePO} className={OUTLINE_BTN}>
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={!supplierId || createPOMutation.isPending}
+                onClick={handleCreatePO}
+                className={cn(PRIMARY_BTN, 'flex-1 sm:flex-none')}
+              >
+                {createPOMutation.isPending ? 'جاري الإنشاء...' : 'إصدار أمر الشراء'}
+              </button>
+            </div>
           </div>
-        )
-      }
-    />
+        </div>
+      )}
+    </div>
   );
 }

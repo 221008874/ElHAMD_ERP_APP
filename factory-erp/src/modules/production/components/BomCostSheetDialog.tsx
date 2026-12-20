@@ -76,32 +76,32 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
         `max-h-[90dvh]` rather than `90vh` so the mobile dynamic toolbar cannot
         cover the footer.
       */}
-      <div className="relative z-50 flex max-h-[90dvh] w-full max-w-5xl flex-col rounded-lg border bg-card p-4 shadow-xl sm:p-6">
+      <div className="stitch-warm relative z-50 flex max-h-[90dvh] w-full max-w-5xl flex-col rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest p-4 font-warm-body text-light-on-surface shadow-xl sm:p-6 dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface">
         <div className="mb-1 flex shrink-0 items-start justify-between gap-4">
           <div className="min-w-0">
-            <h2 className="truncate text-lg font-semibold leading-snug" title={`ورقة تكلفة الخلطة — ${bom.name}`}>ورقة تكلفة الخلطة — {bom.name}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <h2 className="truncate font-warm-headline text-warm-headline-sm" title={`ورقة تكلفة الخلطة — ${bom.name}`}>ورقة تكلفة الخلطة — {bom.name}</h2>
+            <p className="mt-1 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
               {source.label}
               {source.note ? ` — ${source.note}` : ''}
               {finished ? ` — المنتج: ${finished.name}` : ''}
             </p>
           </div>
-          <button onClick={onClose} className="shrink-0 whitespace-nowrap rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent">
+          <button onClick={onClose} className="inline-flex min-h-[44px] shrink-0 items-center justify-center whitespace-nowrap rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-4 font-warm-label text-warm-label-md text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high dark:focus-visible:ring-dark-primary">
             إغلاق
           </button>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mb-4 flex flex-wrap items-center gap-3">
+        <div className="mb-4 flex flex-wrap items-center gap-gutter-sm">
           {/* The visible label is a bare `<label>` with no `htmlFor`, so the
               control's accessible name came only from its selected option —
               which is replaced the moment a revision is chosen. */}
-          <label htmlFor="bom-cost-sheet-source" className="text-sm font-medium">المصدر</label>
+          <label htmlFor="bom-cost-sheet-source" className="font-warm-label text-warm-label-md">المصدر</label>
           <select
             id="bom-cost-sheet-source"
             value={sourceId}
             onChange={(e) => setSourceId(e.target.value)}
-            className="h-10 min-w-0 max-w-full rounded-md border bg-background px-3 py-1.5 text-sm"
+            className="min-h-[44px] min-w-0 max-w-full rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-3 font-warm-body text-warm-body-sm text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:focus-visible:ring-dark-primary"
             disabled={revisionsLoading}
           >
             <option value="live">الحالية (إصدار {bom.version}) — {fmtMoney(bom.totalCost)}</option>
@@ -127,24 +127,24 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
         </div>
 
         {sheet.rows.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">لا توجد بنود في هذه الخلطة</p>
+          <p className="py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">لا توجد بنود في هذه الخلطة</p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border">
+          <div className="overflow-x-auto rounded-warm-md border border-light-outline-variant dark:border-dark-outline-variant">
             {/* E4: `min-w` — with only `w-full` the browser compresses the
                 columns instead of scrolling the wrapper. */}
             <table className="w-full min-w-[820px] text-sm">
               <caption className="sr-only">ورقة تكلفة الخلطة</caption>
               <thead>
-                <tr className="border-b bg-muted/50">
-                  <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">#</th>
-                  <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">المواد الخام</th>
-                  <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">الكمية</th>
-                  <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">السعر</th>
-                  <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">النسبة %</th>
-                  <th scope="col" className="hidden px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground sm:table-cell">الهالك %</th>
-                  <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">سعر الخلطة (البند)</th>
+                <tr className="border-b border-light-outline-variant bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container">
+                  <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">#</th>
+                  <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">المواد الخام</th>
+                  <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">الكمية</th>
+                  <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">السعر</th>
+                  <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">النسبة %</th>
+                  <th scope="col" className="hidden px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant sm:table-cell">الهالك %</th>
+                  <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">سعر الخلطة (البند)</th>
                   {packageSize != null && (
-                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">
+                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">
                       مساهمة العبوة{finished?.packageUnit ? ` (${finished.packageUnit})` : ''}
                     </th>
                   )}
@@ -167,17 +167,17 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
                   return (
                     <tr
                       key={r.productId || i}
-                      className={`border-b hover:bg-muted/30 ${r.isTopShare ? 'bg-green-500/10 font-medium' : ''}`}
+                      className={`border-b border-light-outline-variant transition-colors hover:bg-light-surface-container-low dark:border-dark-outline-variant dark:hover:bg-dark-surface-container ${r.isTopShare ? 'bg-light-secondary-container/40 font-medium dark:bg-dark-secondary-container/30' : ''}`}
                     >
-                      <td className="px-3 py-2 text-muted-foreground">{i + 1}</td>
+                      <td className="px-3 py-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">{i + 1}</td>
                       <td className="px-3 py-2">
                         <span className="font-medium">{r.name || r.productId}</span>
-                        {r.code && <span className="ms-2 font-mono text-xs text-muted-foreground">{r.code}</span>}
+                        {r.code && <span className="ms-2 font-warm-mono text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{r.code}</span>}
                       </td>
-                      <td className="px-3 py-2 text-end font-mono">
-                        {fmtQty(r.quantity)} <span className="text-xs text-muted-foreground">{r.unit}</span>
+                      <td className="px-3 py-2 text-end font-warm-mono">
+                        {fmtQty(r.quantity)} <span className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{r.unit}</span>
                       </td>
-                      <td className="px-3 py-2 text-end font-mono">
+                      <td className="px-3 py-2 text-end font-warm-mono">
                         {fmtMoney(r.unitPrice)}
                         {stale && (
                           <span className="block text-[11px] font-normal text-amber-700 dark:text-amber-400" title="تكلفة المنتج في سجل المنتج تختلف عن التكلفة المحفوظة في البند، والتكلفة المستخدمة في الاحتساب هي تكلفة المنتج">
@@ -185,31 +185,31 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
                           </span>
                         )}
                         {!stale && (rawCurrent == null || rawCurrent <= 0) && (
-                          <span className="block text-[11px] font-normal text-muted-foreground" title="لا يوجد تكلفة مسجلة في سجل المنتج — تُستخدم التكلفة المحفوظة في البند">
+                          <span className="block text-[11px] font-normal text-light-on-surface-variant dark:text-dark-on-surface-variant" title="لا يوجد تكلفة مسجلة في سجل المنتج — تُستخدم التكلفة المحفوظة في البند">
                             بلا تكلفة مسجلة بالمنتج — تُستخدم تكلفة البند
                           </span>
                         )}
                       </td>
-                      <td className="px-3 py-2 text-end font-mono tabular-nums">{fmtPct(r.sharePct)}</td>
-                      <td className="hidden px-3 py-2 text-end font-mono tabular-nums sm:table-cell">{r.wastePercentage > 0 ? fmtPct(r.wastePercentage) : '—'}</td>
-                      <td className="px-3 py-2 text-end font-mono font-medium">{fmtMoney(r.lineTotal)}</td>
+                      <td className="px-3 py-2 text-end font-warm-mono tabular-nums">{fmtPct(r.sharePct)}</td>
+                      <td className="hidden px-3 py-2 text-end font-warm-mono tabular-nums sm:table-cell">{r.wastePercentage > 0 ? fmtPct(r.wastePercentage) : '—'}</td>
+                      <td className="px-3 py-2 text-end font-warm-mono font-medium">{fmtMoney(r.lineTotal)}</td>
                       {packageSize != null && (
-                        <td className="px-3 py-2 text-end font-mono">{r.packShare == null ? '—' : fmtMoney(r.packShare)}</td>
+                        <td className="px-3 py-2 text-end font-warm-mono">{r.packShare == null ? '—' : fmtMoney(r.packShare)}</td>
                       )}
                     </tr>
                   );
                 })}
               </tbody>
               <tfoot>
-                <tr className="border-t-2 bg-muted/50 font-semibold">
+                <tr className="border-t-2 border-light-outline-variant bg-light-surface-container font-semibold dark:border-dark-outline-variant dark:bg-dark-surface-container">
                   <td colSpan={2} className="px-3 py-2">الإجمالي</td>
-                  <td className="px-3 py-2 text-end font-mono">{fmtQty(sheet.totals.totalQty)}</td>
+                  <td className="px-3 py-2 text-end font-warm-mono">{fmtQty(sheet.totals.totalQty)}</td>
                   <td className="px-3 py-2" />
-                  <td className="px-3 py-2 text-end font-mono tabular-nums">100%</td>
+                  <td className="px-3 py-2 text-end font-warm-mono tabular-nums">100%</td>
                   <td className="hidden px-3 py-2 sm:table-cell" />
-                  <td className="px-3 py-2 text-end font-mono">{fmtMoney(sheet.totals.totalCost)}</td>
+                  <td className="px-3 py-2 text-end font-warm-mono">{fmtMoney(sheet.totals.totalCost)}</td>
                   {packageSize != null && (
-                    <td className="px-3 py-2 text-end font-mono">{sheet.totals.costPerPack == null ? '—' : fmtMoney(sheet.totals.costPerPack)}</td>
+                    <td className="px-3 py-2 text-end font-warm-mono">{sheet.totals.costPerPack == null ? '—' : fmtMoney(sheet.totals.costPerPack)}</td>
                   )}
                 </tr>
               </tfoot>
@@ -218,31 +218,31 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
         )}
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-lg border bg-card p-3">
-            <p className="text-xs text-muted-foreground">إجمالي الدفعة</p>
-            <p className="font-mono text-lg font-semibold tabular-nums break-words">{fmtMoney(sheet.totals.totalCost)}</p>
+          <div className="rounded-warm-md border border-light-outline-variant bg-light-surface-container-low p-3 dark:border-dark-outline-variant dark:bg-dark-surface-container">
+            <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">إجمالي الدفعة</p>
+            <p className="font-warm-mono text-lg font-semibold tabular-nums break-words">{fmtMoney(sheet.totals.totalCost)}</p>
           </div>
-          <div className="rounded-lg border bg-card p-3">
-            <p className="text-xs text-muted-foreground">التكلفة لكل وحدة</p>
-            <p className="font-mono text-lg font-semibold tabular-nums break-words">
+          <div className="rounded-warm-md border border-light-outline-variant bg-light-surface-container-low p-3 dark:border-dark-outline-variant dark:bg-dark-surface-container">
+            <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">التكلفة لكل وحدة</p>
+            <p className="font-warm-mono text-lg font-semibold tabular-nums break-words">
               {sheet.totals.costPerUnit == null ? '—' : fmtMoney(sheet.totals.costPerUnit)}
             </p>
           </div>
-          <div className="rounded-lg border bg-card p-3">
-            <p className="text-xs text-muted-foreground">
+          <div className="rounded-warm-md border border-light-outline-variant bg-light-surface-container-low p-3 dark:border-dark-outline-variant dark:bg-dark-surface-container">
+            <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
               تكلفة العبوة{finished?.packageUnit ? ` (${finished.packageUnit})` : ''}
             </p>
-            <p className="font-mono text-lg font-semibold tabular-nums break-words">
+            <p className="font-warm-mono text-lg font-semibold tabular-nums break-words">
               {sheet.totals.costPerPack == null ? (
-                <span className="text-sm font-normal text-muted-foreground">اضبط حجم العبوة على المنتج</span>
+                <span className="text-sm font-normal text-light-on-surface-variant dark:text-dark-on-surface-variant">اضبط حجم العبوة على المنتج</span>
               ) : (
                 fmtMoney(sheet.totals.costPerPack)
               )}
             </p>
           </div>
-          <div className="rounded-lg border bg-card p-3">
-            <p className="text-xs text-muted-foreground">شامل الهالك</p>
-            <p className="font-mono text-lg font-semibold tabular-nums break-words">{fmtMoney(sheet.totals.effectiveTotalCost)}</p>
+          <div className="rounded-warm-md border border-light-outline-variant bg-light-surface-container-low p-3 dark:border-dark-outline-variant dark:bg-dark-surface-container">
+            <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">شامل الهالك</p>
+            <p className="font-warm-mono text-lg font-semibold tabular-nums break-words">{fmtMoney(sheet.totals.effectiveTotalCost)}</p>
           </div>
         </div>
         </div>

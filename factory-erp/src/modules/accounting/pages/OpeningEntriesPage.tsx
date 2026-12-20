@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -46,6 +45,80 @@ let rowKeySequence = 0;
 function newRow(): GridRow {
   rowKeySequence += 1;
   return { key: rowKeySequence, accountId: '', amount: '' };
+}
+
+/**
+ * Warm palette per journal status, applied as a `className` override on
+ * `StatusBadge` so the canonical Arabic label keeps carrying the meaning and
+ * the colours stay decoration on top of it.
+ */
+const ENTRY_STATUS_PILL: Record<string, string> = {
+  posted:
+    'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container',
+  draft:
+    'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container',
+  reversed:
+    'bg-light-surface-container-high text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant',
+};
+
+const primaryButton =
+  'inline-flex min-h-[44px] items-center justify-center gap-gutter-xs whitespace-nowrap rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary';
+
+const rowActionBase =
+  'inline-flex min-h-[36px] items-center justify-center whitespace-nowrap rounded-warm px-gutter-sm font-warm-label text-warm-label-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:pointer-events-none disabled:opacity-50 dark:focus-visible:ring-dark-primary';
+
+const iconProps = {
+  xmlns: 'http://www.w3.org/2000/svg',
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 2,
+  strokeLinecap: 'round',
+  strokeLinejoin: 'round',
+  'aria-hidden': true,
+} as const;
+
+function PlusIcon({ className = '' }: { className?: string }) {
+  return (
+    <svg {...iconProps} className={className}>
+      <path d="M12 5v14" />
+      <path d="M5 12h14" />
+    </svg>
+  );
+}
+
+function PostAddIcon({ className = '' }: { className?: string }) {
+  return (
+    <svg {...iconProps} className={className}>
+      <path d="M16 3h5v5" />
+      <path d="M21 3 12 12" />
+      <path d="M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6" />
+      <path d="M8 14h8" />
+      <path d="M8 18h5" />
+    </svg>
+  );
+}
+
+function AlertIcon({ className = '' }: { className?: string }) {
+  return (
+    <svg {...iconProps} className={className}>
+      <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+      <path d="M12 9v4" />
+      <path d="M12 17h.01" />
+    </svg>
+  );
+}
+
+function TrashIcon({ className = '' }: { className?: string }) {
+  return (
+    <svg {...iconProps} className={className}>
+      <path d="M3 6h18" />
+      <path d="M8 6V4h8v2" />
+      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+      <path d="M10 11v6" />
+      <path d="M14 11v6" />
+    </svg>
+  );
 }
 
 export default function OpeningEntriesPage() {
@@ -168,96 +241,151 @@ export default function OpeningEntriesPage() {
   };
 
   const entryToReverse = reverseId ? entries?.find((e) => e.id === reverseId) : undefined;
+  const isEmpty = !entries || entries.length === 0;
 
   return (
-    <EntityPageLayout
-      title="قيود افتتاحية"
-      description="رصيد ما تملكه وما عليك وما يخص المالك في أول يوم عمل — يرحل إلى قائمة المركز المالي فور الترحيل"
-      actions={
-        <button
-          onClick={() => setFormOpen(true)}
-          className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-        >
-          قيد افتتاحي جديد
-        </button>
-      }
-    >
-      {isLoading ? (
-        <p className="text-sm text-muted-foreground">جاري التحميل...</p>
-      ) : !entries || entries.length === 0 ? (
-        <div className="rounded-lg border border-dashed p-8 text-center">
-          <p className="text-sm font-medium">لم تُسجَّل قيود افتتاحية بعد</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            ابدأ بقيد افتتاحي واحد بأرصدة بداية النشاط (نقدية، بنوك، مخزون، موردون، رأس المال). بعد ترحيله تظهر
-            أرصدته في قائمة المركز المالي وميزان المراجعة.
+    <div className="stitch-warm flex flex-col gap-gutter-lg bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+      {/* Page header */}
+      <header className="flex flex-wrap items-start justify-between gap-gutter-md">
+        <div className="min-w-0">
+          <h1 className="font-warm-headline text-warm-headline-lg text-light-on-surface dark:text-dark-on-surface">
+            قيود افتتاحية
+          </h1>
+          <p className="mt-gutter-xs font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            رصيد ما تملكه وما عليك وما يخص المالك في أول يوم عمل — يرحل إلى قائمة المركز المالي فور الترحيل
           </p>
         </div>
-      ) : (
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full min-w-[760px] text-sm">
-            <thead>
-              <tr className="border-b bg-muted/50">
-                <th className="px-3 py-2 text-start">رقم القيد</th>
-                <th className="px-3 py-2 text-start">التاريخ</th>
-                <th className="px-3 py-2 text-start">البيان</th>
-                <th className="px-3 py-2 text-end whitespace-nowrap">إجمالي المدين</th>
-                <th className="px-3 py-2 text-end whitespace-nowrap">إجمالي الدائن</th>
-                <th className="px-3 py-2 text-start">الحالة</th>
-                <th className="px-3 py-2 text-start">إجراءات</th>
-              </tr>
-            </thead>
-            <tbody>
-              {entries.map((entry) => (
-                <tr key={entry.id} className="border-b hover:bg-muted/30">
-                  <td className="px-3 py-2">
-                    <Link
-                      to={`/accounting/journal-entries/${entry.id}`}
-                      className="font-mono text-xs text-primary hover:underline"
-                    >
-                      <bdi dir="ltr">{entry.entryNumber}</bdi>
-                    </Link>
-                  </td>
-                  <td className="px-3 py-2 text-xs whitespace-nowrap">
-                    <bdi dir="ltr">{toInputDate(entry.entryDate)}</bdi>
-                  </td>
-                  <td className="max-w-[16rem] truncate px-3 py-2" title={entry.description}>{entry.description || '-'}</td>
-                  <td className="px-3 py-2 text-end font-mono tabular-nums whitespace-nowrap">
-                    <bdi dir="ltr">{fmtCurrency(entry.totalDebit)}</bdi>
-                  </td>
-                  <td className="px-3 py-2 text-end font-mono tabular-nums whitespace-nowrap">
-                    <bdi dir="ltr">{fmtCurrency(entry.totalCredit)}</bdi>
-                  </td>
-                  <td className="px-3 py-2"><StatusBadge status={entry.status} /></td>
-                  <td className="px-3 py-2">
-                    <div className="flex flex-wrap items-center gap-3">
-                      {entry.status === 'draft' && (
-                        <button
-                          onClick={() => handlePost(entry.id)}
-                          disabled={busyId === entry.id}
-                          className="text-xs text-green-600 hover:underline disabled:pointer-events-none disabled:opacity-50"
-                        >
-                          ترحيل
-                        </button>
-                      )}
-                      {entry.status === 'posted' && (
-                        <button
-                          onClick={() => { setReverseId(entry.id); setReverseDate(todayInput()); }}
-                          disabled={busyId === entry.id}
-                          className="text-xs text-orange-600 hover:underline disabled:pointer-events-none disabled:opacity-50"
-                        >
-                          عكس
-                        </button>
-                      )}
-                      <Link to={`/accounting/journal-entries/${entry.id}`} className="text-xs text-primary hover:underline">
-                        عرض
-                      </Link>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <button
+          type="button"
+          onClick={() => setFormOpen(true)}
+          className={primaryButton}
+        >
+          <PlusIcon className="h-5 w-5" />
+          <span>قيد افتتاحي جديد</span>
+        </button>
+      </header>
+
+      {isLoading ? (
+        <div className="flex items-center justify-center py-section">
+          <div
+            role="status"
+            aria-label="جارٍ تحميل القيود الافتتاحية"
+            className="h-8 w-8 animate-spin rounded-full border-4 border-light-primary border-t-transparent dark:border-dark-primary"
+          />
         </div>
+      ) : isEmpty ? (
+        /* Empty guidance card */
+        <section className="flex flex-col items-center gap-gutter-md rounded-warm-md border-2 border-dashed border-light-outline-variant bg-light-surface-container-low p-gutter-xl text-center dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+          <span
+            aria-hidden="true"
+            className="flex h-12 w-12 items-center justify-center rounded-warm bg-light-primary/10 text-light-primary dark:bg-dark-primary/15 dark:text-dark-primary"
+          >
+            <PostAddIcon className="h-6 w-6" />
+          </span>
+          <div className="flex max-w-lg flex-col gap-1">
+            <h2 className="font-warm-headline text-warm-title-lg text-light-on-surface dark:text-dark-on-surface">
+              لم تُسجَّل قيود افتتاحية بعد
+            </h2>
+            <p className="font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              ابدأ بقيد افتتاحي واحد بأرصدة بداية النشاط (نقدية، بنوك، مخزون، موردون، رأس المال). بعد ترحيله تظهر
+              أرصدته في قائمة المركز المالي وميزان المراجعة.
+            </p>
+          </div>
+          <button type="button" onClick={() => setFormOpen(true)} className={primaryButton}>
+            <PlusIcon className="h-5 w-5" />
+            <span>إنشاء أول قيد افتتاحي</span>
+          </button>
+        </section>
+      ) : (
+        /* Entries table */
+        <section
+          aria-label="جدول القيود الافتتاحية"
+          className="overflow-hidden rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-low"
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] border-collapse" aria-label="جدول القيود الافتتاحية">
+              <caption className="sr-only">جدول القيود الافتتاحية</caption>
+              <thead className="border-b border-light-outline-variant bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container">
+                <tr className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  <th scope="col" className="whitespace-nowrap px-gutter-md py-gutter-md text-start">رقم القيد</th>
+                  <th scope="col" className="whitespace-nowrap px-gutter-md py-gutter-md text-start">التاريخ</th>
+                  <th scope="col" className="whitespace-nowrap px-gutter-md py-gutter-md text-start">البيان</th>
+                  <th scope="col" className="whitespace-nowrap px-gutter-md py-gutter-md text-end">إجمالي المدين</th>
+                  <th scope="col" className="whitespace-nowrap px-gutter-md py-gutter-md text-end">إجمالي الدائن</th>
+                  <th scope="col" className="whitespace-nowrap px-gutter-md py-gutter-md text-start">الحالة</th>
+                  <th
+                    scope="col"
+                    className="sticky end-0 z-20 whitespace-nowrap border-s border-light-outline-variant bg-light-surface-container px-gutter-md py-gutter-md text-start dark:border-dark-outline-variant dark:bg-dark-surface-container"
+                  >
+                    إجراءات
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                {entries.map((entry) => (
+                  <tr
+                    key={entry.id}
+                    className="group transition-colors hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container"
+                  >
+                    <td className="whitespace-nowrap px-gutter-md py-gutter-md">
+                      <Link
+                        to={`/accounting/journal-entries/${entry.id}`}
+                        className="font-warm-mono text-warm-mono-md text-light-primary hover:underline dark:text-dark-primary"
+                      >
+                        <bdi dir="ltr">{entry.entryNumber}</bdi>
+                      </Link>
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-md py-gutter-md font-warm-mono text-warm-mono-sm">
+                      <bdi dir="ltr">{toInputDate(entry.entryDate)}</bdi>
+                    </td>
+                    <td className="max-w-[16rem] truncate px-gutter-md py-gutter-md font-warm-body text-warm-body-md" title={entry.description}>
+                      {entry.description || '-'}
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-md py-gutter-md text-end font-warm-mono text-warm-mono-md tabular-nums">
+                      <bdi dir="ltr">{fmtCurrency(entry.totalDebit)}</bdi>
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-md py-gutter-md text-end font-warm-mono text-warm-mono-md tabular-nums">
+                      <bdi dir="ltr">{fmtCurrency(entry.totalCredit)}</bdi>
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-md py-gutter-md">
+                      <StatusBadge status={entry.status} className={ENTRY_STATUS_PILL[entry.status] ?? ''} />
+                    </td>
+                    <td className="sticky end-0 z-10 border-s border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-md group-hover:bg-light-surface-container-low dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:group-hover:bg-dark-surface-container">
+                      <div className="flex flex-wrap items-center gap-1">
+                        {entry.status === 'draft' && (
+                          <button
+                            type="button"
+                            onClick={() => handlePost(entry.id)}
+                            disabled={busyId === entry.id}
+                            className={`${rowActionBase} text-light-success hover:bg-light-success-container/40 dark:text-dark-success dark:hover:bg-dark-success-container/40`}
+                          >
+                            ترحيل
+                          </button>
+                        )}
+                        {entry.status === 'posted' && (
+                          <button
+                            type="button"
+                            onClick={() => { setReverseId(entry.id); setReverseDate(todayInput()); }}
+                            disabled={busyId === entry.id}
+                            className={`${rowActionBase} text-light-warning hover:bg-light-warning-container/40 dark:text-dark-warning dark:hover:bg-dark-warning-container/40`}
+                          >
+                            عكس
+                          </button>
+                        )}
+                        <Link
+                          to={`/accounting/journal-entries/${entry.id}`}
+                          className={`${rowActionBase} text-light-primary hover:bg-light-primary/10 dark:text-dark-primary dark:hover:bg-dark-primary/15`}
+                        >
+                          عرض
+                        </Link>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
 
       <FormDialog
@@ -269,29 +397,41 @@ export default function OpeningEntriesPage() {
         isLoading={createMutation.isPending}
         size="lg"
       >
-        <div className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-gutter-md">
+          <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-3">
             <TextField label="تاريخ القيد *" type="date" value={entryDate} onChange={(e) => setEntryDate(e.target.value)} />
-            <TextAreaField label="البيان" value={description} onChange={(e) => setDescription(e.target.value)} />
+            <div className="sm:col-span-2">
+              <TextAreaField label="البيان" value={description} onChange={(e) => setDescription(e.target.value)} />
+            </div>
+          </div>
+
+          <div className="rounded-warm bg-light-surface-container-low p-gutter-md font-warm-body text-warm-body-sm text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">
+            أدخل المبلغ بقيمة <strong>موجبة</strong> للمدين (+) وقيمة <strong>سالبة</strong> للدائن (−).
           </div>
 
           {eligibleAccounts.length === 0 ? (
-            <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
-              لا توجد حسابات ترحيل من مراكز المركز المالي في دليل الحسابات. أضف حسابات أصول أو خصوم أو حقوق ملكية
-              قابلة للترحيل أولاً.
+            <p
+              role="alert"
+              className="flex items-start gap-2 rounded-warm border border-light-warning/40 bg-light-warning-container/60 p-gutter-md font-warm-body text-warm-body-sm text-light-on-warning-container dark:border-dark-warning/40 dark:bg-dark-warning-container/60 dark:text-dark-on-warning-container"
+            >
+              <AlertIcon className="mt-0.5 h-5 w-5 shrink-0" />
+              <span>
+                لا توجد حسابات ترحيل من مراكز المركز المالي في دليل الحسابات. أضف حسابات أصول أو خصوم أو حقوق ملكية
+                قابلة للترحيل أولاً.
+              </span>
             </p>
           ) : (
             <>
-              <div className="overflow-x-auto rounded-md border">
-                <table className="w-full min-w-[520px] text-sm">
-                  <thead>
-                    <tr className="border-b bg-muted/50">
-                      <th className="px-3 py-2 text-start">الحساب</th>
-                      <th className="px-3 py-2 text-end whitespace-nowrap">الرصيد (مدين موجب / دائن سالب)</th>
-                      <th className="w-10 px-3 py-2"><span className="sr-only">إزالة</span></th>
+              <div className="overflow-x-auto rounded-warm border border-light-outline-variant dark:border-dark-outline-variant">
+                <table className="w-full min-w-[520px] border-collapse" aria-label="بنود القيد الافتتاحي">
+                  <thead className="bg-light-surface-container font-warm-label text-warm-label-sm dark:bg-dark-surface-container">
+                    <tr>
+                      <th scope="col" className="px-gutter-sm py-2 text-start">الحساب</th>
+                      <th scope="col" className="whitespace-nowrap px-gutter-sm py-2 text-end">الرصيد (مدين موجب / دائن سالب)</th>
+                      <th scope="col" className="w-10 px-gutter-sm py-2"><span className="sr-only">إزالة</span></th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
                     {rows.map((row, index) => {
                       // An account may appear on only one row (the service enforces
                       // this too), so used accounts are hidden from the other rows.
@@ -299,8 +439,8 @@ export default function OpeningEntriesPage() {
                         .filter((a) => a.id === row.accountId || !usedAccountIds.has(a.id))
                         .map(accountOption);
                       return (
-                        <tr key={row.key} className="border-b last:border-b-0">
-                          <td className="px-3 py-2">
+                        <tr key={row.key}>
+                          <td className="px-gutter-sm py-2">
                             <SelectField
                               ariaLabel={`الحساب — سطر ${index + 1}`}
                               options={options}
@@ -310,7 +450,7 @@ export default function OpeningEntriesPage() {
                               triggerClassName="w-full"
                             />
                           </td>
-                          <td className="px-3 py-2">
+                          <td className="px-gutter-sm py-2">
                             <TextField
                               aria-label={`الرصيد — سطر ${index + 1}`}
                               type="number"
@@ -321,51 +461,83 @@ export default function OpeningEntriesPage() {
                               placeholder="0.00"
                             />
                           </td>
-                          <td className="px-3 py-2 text-center">
+                          <td className="px-gutter-sm py-2 text-center">
                             <button
+                              type="button"
                               onClick={() => setRows((prev) => (prev.length === 1 ? [newRow()] : prev.filter((r) => r.key !== row.key)))}
                               disabled={rows.length === 1}
                               aria-label={`إزالة السطر ${index + 1}`}
-                              className="text-xs text-red-600 hover:underline disabled:pointer-events-none disabled:opacity-40"
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-warm text-light-error transition-colors hover:bg-light-error-container/40 disabled:pointer-events-none disabled:opacity-40 dark:text-dark-error dark:hover:bg-dark-error-container/40"
                             >
-                              إزالة
+                              <TrashIcon className="h-5 w-5" />
                             </button>
                           </td>
                         </tr>
                       );
                     })}
                   </tbody>
-                  <tfoot className="border-t bg-muted/40">
-                    <tr>
-                      <td className="px-3 py-2 text-start">الإجمالي</td>
-                      <td className="px-3 py-2 text-end font-mono text-xs tabular-nums whitespace-nowrap">
-                        <div className="flex justify-between"><span>مدين</span><bdi dir="ltr">{fmtCurrency(totalDebit)}</bdi></div>
-                        <div className="flex justify-between"><span>دائن</span><bdi dir="ltr">{fmtCurrency(totalCredit)}</bdi></div>
-                        <div className={`mt-1 flex justify-between border-t pt-1 ${isBalanced ? 'text-green-600' : 'text-red-600'}`}>
-                          <span>الفرق</span>
-                          <bdi dir="ltr">{fmtCurrency(difference)}</bdi>
-                        </div>
-                      </td>
-                      <td />
-                    </tr>
-                  </tfoot>
                 </table>
               </div>
 
-              <button
-                onClick={() => setRows((prev) => [...prev, newRow()])}
-                className="text-sm text-primary hover:underline"
-              >
-                + إضافة سطر
-              </button>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setRows((prev) => [...prev, newRow()])}
+                  className="inline-flex min-h-[40px] items-center gap-1 rounded-warm border border-light-outline-variant px-gutter-md font-warm-label text-warm-label-sm text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:text-dark-on-surface dark:hover:bg-dark-surface-container dark:focus-visible:ring-dark-primary"
+                >
+                  <PlusIcon className="h-4 w-4" />
+                  <span>إضافة سطر</span>
+                </button>
+              </div>
+
+              {/* Live totals strip */}
+              <div className="grid grid-cols-1 gap-gutter-md rounded-warm border border-light-outline-variant bg-light-surface-container-low p-gutter-md sm:grid-cols-3 dark:border-dark-outline-variant dark:bg-dark-surface-container">
+                <div>
+                  <div className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    إجمالي المدين
+                  </div>
+                  <div className="font-warm-mono text-warm-title-md tabular-nums" dir="ltr">
+                    {fmtCurrency(totalDebit)}
+                  </div>
+                </div>
+                <div>
+                  <div className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    إجمالي الدائن
+                  </div>
+                  <div className="font-warm-mono text-warm-title-md tabular-nums" dir="ltr">
+                    {fmtCurrency(totalCredit)}
+                  </div>
+                </div>
+                <div>
+                  <div className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    الفرق
+                  </div>
+                  <div
+                    className={`font-warm-mono text-warm-title-md tabular-nums ${
+                      isBalanced
+                        ? 'text-light-success dark:text-dark-success'
+                        : 'text-light-error dark:text-dark-error'
+                    }`}
+                    dir="ltr"
+                  >
+                    {fmtCurrency(difference)}
+                  </div>
+                </div>
+              </div>
 
               {!isBalanced && rowsWithAmount.length > 0 && (
-                <p className="text-xs text-red-600">
-                  القيد غير متوازن — يجب أن يتساوى إجمالي المدين مع إجمالي الدائن قبل الحفظ.
-                </p>
+                <div
+                  role="alert"
+                  className="flex items-center gap-2 rounded-warm border border-light-error/40 bg-light-error-container p-3 font-warm-body text-warm-body-sm text-light-on-error-container dark:border-dark-error/40 dark:bg-dark-error-container dark:text-dark-on-error-container"
+                >
+                  <AlertIcon className="h-5 w-5 shrink-0" />
+                  <span>القيد غير متوازن! يجب أن يتساوى إجمالي المدين مع إجمالي الدائن (الفرق = 0.00) قبل الحفظ.</span>
+                </div>
               )}
               {!canSave && rowsWithAmount.length > 0 && isBalanced && entryDate === '' && (
-                <p className="text-xs text-red-600">تاريخ القيد مطلوب.</p>
+                <p role="alert" className="font-warm-body text-warm-body-sm text-light-error dark:text-dark-error">
+                  تاريخ القيد مطلوب.
+                </p>
               )}
             </>
           )}
@@ -384,13 +556,14 @@ export default function OpeningEntriesPage() {
         onConfirm={handleReverse}
         isLoading={reverseMutation.isPending}
       >
-        <div className="space-y-1 text-sm">
-          <p className="text-muted-foreground">
-            تاريخ العكس يجب أن يقع داخل فترة محاسبية مفتوحة.
-          </p>
+        <div className="flex flex-col gap-gutter-md">
+          <div className="flex items-start gap-2 rounded-warm border border-light-warning/40 bg-light-warning-container/60 p-gutter-md font-warm-body text-warm-body-sm text-light-on-warning-container dark:border-dark-warning/40 dark:bg-dark-warning-container/60 dark:text-dark-on-warning-container">
+            <AlertIcon className="mt-0.5 h-5 w-5 shrink-0" />
+            <span>تاريخ العكس يجب أن يقع داخل فترة محاسبية مفتوحة.</span>
+          </div>
           <TextField label="تاريخ العكس" type="date" value={reverseDate} onChange={(e) => setReverseDate(e.target.value)} />
         </div>
       </ConfirmDialog>
-    </EntityPageLayout>
+    </div>
   );
 }

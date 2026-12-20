@@ -156,13 +156,13 @@ describe('DataTable wide-table behaviour', () => {
     expect(actionsTh!.className).toContain('end-0');
     // Opaque: the row band is `bg-muted/50` over the card, so a translucent
     // pinned cell would let the columns scrolling underneath show through.
-    expect(actionsTh!.className).toContain('bg-muted');
+    expect(actionsTh!.className).toContain('bg-light-surface-container');
 
     const tds = Array.from(container.querySelectorAll('tbody tr:first-child td'));
     const actionsTd = tds[tds.length - 1];
     expect(actionsTd!.className).toContain('sticky');
     expect(actionsTd!.className).toContain('end-0');
-    expect(actionsTd!.className).toContain('bg-card');
+    expect(actionsTd!.className).toContain('bg-light-surface-container-lowest');
     // A divider separates the pinned cell from the scrolling content.
     expect(actionsTd!.className).toContain('border-s');
   });
@@ -231,13 +231,13 @@ describe('DataTable wide-table behaviour', () => {
     const { container: filled } = render(<Harness data={rows} />);
     const { container: empty } = render(<Harness data={[]} />);
 
-    const filledFrame = filled.querySelector('div.rounded-xl');
-    const emptyFrame = empty.querySelector('div.rounded-xl');
+    const filledFrame = filled.querySelector('div.rounded-warm-lg');
+    const emptyFrame = empty.querySelector('div.rounded-warm-lg');
     expect(filledFrame).not.toBeNull();
     // Deleting the last row must not swap a bordered card for a bare dashed box
     // and shift the whole page.
     expect(emptyFrame).not.toBeNull();
-    expect(emptyFrame!.className).toContain('bg-card');
+    expect(emptyFrame!.className).toContain('bg-light-surface-container-lowest');
     expect(emptyFrame!.className).toContain('border');
 
     // ...and the empty state's own dashed box is suppressed, so the card does

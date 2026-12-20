@@ -156,4 +156,23 @@ describe('NcrsPage DataTable migration', () => {
     renderPage();
     expect(screen.getByText(/من 2/)).toBeInTheDocument();
   });
+
+  test('client-side search narrows the rendered rows', () => {
+    renderPage();
+    fireEvent.change(screen.getByLabelText('بحث في تقارير عدم المطابقة'), { target: { value: 'NCR-002' } });
+    expect(screen.queryByText('NCR-001')).not.toBeInTheDocument();
+    expect(screen.getByText('NCR-002')).toBeInTheDocument();
+  });
+
+  test('production-order deep link shows a clearable active filter chip', () => {
+    render(
+      <MemoryRouter initialEntries={['/quality/ncrs?productionOrderId=po1']}>
+        <NcrsPage />
+      </MemoryRouter>,
+    );
+    const clear = screen.getByRole('button', { name: 'إزالة تصفية أمر الإنتاج' });
+    expect(clear).toBeInTheDocument();
+    fireEvent.click(clear);
+    expect(screen.queryByRole('button', { name: 'إزالة تصفية أمر الإنتاج' })).not.toBeInTheDocument();
+  });
 });

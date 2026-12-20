@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
 import { useToast } from '../../../components/feedback/toast/Toast';
@@ -13,12 +13,98 @@ import { computeStageTimeVariance } from '../../../services/ProductionStageServi
 import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { useUserList } from '../../../hooks/useUsers';
 import { warehouseOption } from '../../../lib/selectLabels';
-import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { TextField } from '../../../components/forms';
 import { toUserMessage } from '../../../lib/errorMessages';
+import { cn } from '../../../lib/utils';
+
+/* ── Warm control classes (mirrors the other redesigned screens) ─────────── */
+const cardShell =
+  'rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-low';
+
+const sectionTitle = 'font-warm-headline text-warm-title-md';
+
+const metaLabel = 'font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant';
+
+const actionPrimary =
+  'inline-flex min-h-[44px] items-center justify-center gap-gutter-xs whitespace-nowrap rounded-warm bg-light-primary px-gutter-md font-warm-label text-warm-label-md text-light-on-primary transition-colors duration-100 hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:opacity-60 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary';
+
+const actionOutline =
+  'inline-flex min-h-[44px] items-center justify-center gap-gutter-xs whitespace-nowrap rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md font-warm-label text-warm-label-md text-light-on-surface transition-colors duration-100 hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high dark:focus-visible:ring-dark-primary';
+
+const actionSecondary =
+  'inline-flex min-h-[44px] items-center justify-center gap-gutter-xs whitespace-nowrap rounded-warm bg-light-secondary px-gutter-md font-warm-label text-warm-label-md text-light-on-secondary transition-colors duration-100 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary dark:bg-dark-secondary dark:text-dark-on-secondary dark:focus-visible:ring-dark-secondary';
+
+const actionWarning =
+  'inline-flex min-h-[44px] items-center justify-center gap-gutter-xs whitespace-nowrap rounded-warm bg-light-warning-container px-gutter-md font-warm-label text-warm-label-md text-light-on-warning-container transition-colors duration-100 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-warning dark:bg-dark-warning-container dark:text-dark-on-warning-container dark:focus-visible:ring-dark-warning';
+
+const actionDanger =
+  'inline-flex min-h-[44px] items-center justify-center gap-gutter-xs whitespace-nowrap rounded-warm border border-light-error/40 px-gutter-md font-warm-label text-warm-label-md text-light-error transition-colors duration-100 hover:bg-light-error-container/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error dark:border-dark-error/40 dark:text-dark-error dark:hover:bg-dark-error-container/20 dark:focus-visible:ring-dark-error';
+
+const tableHead = 'border-b border-light-outline-variant bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container';
+const thClass =
+  'whitespace-nowrap px-3 py-2.5 text-start font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant';
+const thNumeric =
+  'whitespace-nowrap px-3 py-2.5 text-end font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant';
+const tableBody = 'divide-y divide-light-outline-variant dark:divide-dark-outline-variant';
+const tableRow = 'transition-colors hover:bg-light-surface-container-low/70 dark:hover:bg-dark-surface-container/50';
+const numericCell = 'whitespace-nowrap px-3 py-2 text-end font-warm-mono text-warm-mono-md tabular-nums';
+
+const favourableText = 'text-light-success dark:text-dark-success';
+const unfavourableText = 'text-light-error dark:text-dark-error';
+
+/* ── Warm status pill tones ────────────────────────────────────────────────
+ * `StatusBadge` keeps the canonical Arabic label (status is never conveyed by
+ * colour alone); these classes only re-tone it into the warm palette.
+ */
+const ORDER_STATUS_PILL: Record<string, string> = {
+  pending:
+    'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container',
+  approved:
+    'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container',
+  processing:
+    'bg-light-info-container text-light-on-info-container dark:bg-dark-info-container dark:text-dark-on-info-container',
+  partially_completed:
+    'bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container',
+  completed:
+    'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container',
+  cancelled:
+    'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container',
+};
+
+/* ── Inline icon set (lucide-style strokes; no icon font) ────────────────── */
+const iconProps = {
+  xmlns: 'http://www.w3.org/2000/svg',
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 2,
+  strokeLinecap: 'round',
+  strokeLinejoin: 'round',
+  'aria-hidden': true,
+} as const;
+
+function AlertIcon({ className = '' }: { className?: string }) {
+  return (
+    <svg {...iconProps} className={className}>
+      <circle cx="12" cy="12" r="10" />
+      <line x1="12" y1="8" x2="12" y2="12" />
+      <line x1="12" y1="16" x2="12.01" y2="16" />
+    </svg>
+  );
+}
+
+function PackageIcon({ className = '' }: { className?: string }) {
+  return (
+    <svg {...iconProps} className={className}>
+      <path d="m7.5 4.27 9 5.15" />
+      <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+      <path d="m3.3 7 8.7 5 8.7-5" />
+      <path d="M12 22V12" />
+    </svg>
+  );
+}
 
 const fmtDateTime = (d: unknown) => {
   if (!d) return '-';
@@ -31,11 +117,17 @@ const fmtDateTime = (d: unknown) => {
 const fmt = (v: number) => v.toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function JournalEntryLink({ entryId, label }: { entryId?: string; label: string }) {
-  if (!entryId) return <span className="text-muted-foreground">-</span>;
+  if (!entryId) {
+    return (
+      <span className="font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        -
+      </span>
+    );
+  }
   return (
     <Link
       to={`/accounting/journal-entries/${entryId}`}
-      className="font-mono text-xs text-primary hover:underline"
+      className="font-warm-mono text-warm-mono-sm text-light-primary hover:underline dark:text-dark-primary"
     >
       {/* C12: the trailing `←` is a bidi-neutral arrow, so in RTL it renders
           pointing the wrong way. An explicit chevron flipped with
@@ -44,16 +136,9 @@ function JournalEntryLink({ entryId, label }: { entryId?: string; label: string 
         <span>{label}:</span>
         <bdi dir="ltr">{entryId.slice(0, 8)}</bdi>
         <svg
-          xmlns="http://www.w3.org/2000/svg"
+          {...iconProps}
           width="12"
           height="12"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
           className="inline-block shrink-0 rtl:scale-x-[-1]"
         >
           <polyline points="9 18 15 12 9 6" />
@@ -64,11 +149,29 @@ function JournalEntryLink({ entryId, label }: { entryId?: string; label: string 
 }
 
 function CostRow({ label, actual, expected }: { label: string; actual: number; expected?: number }) {
+  const hasVariance = expected !== undefined;
+  const variance = hasVariance ? actual - expected : 0;
   return (
-    <tr className="border-b hover:bg-muted/30">
-      <td className="px-3 py-2 font-medium">{label}</td>
-      <td className="px-3 py-2 text-end font-mono">{fmt(actual)}</td>
-      {expected !== undefined && <td className="px-3 py-2 text-end font-mono">{fmt(expected)}</td>}
+    <tr className={tableRow}>
+      <th scope="row" className="px-3 py-2 text-start font-warm-label text-warm-label-md">
+        {label}
+      </th>
+      <td className={numericCell}>
+        <bdi dir="ltr">{fmt(actual)}</bdi>
+      </td>
+      {hasVariance && (
+        <td className={numericCell}>
+          <bdi dir="ltr">{fmt(expected)}</bdi>
+        </td>
+      )}
+      {hasVariance && (
+        <td className={cn(numericCell, 'font-semibold', variance < 0 ? favourableText : variance > 0 ? unfavourableText : '')}>
+          <bdi dir="ltr">
+            {variance < 0 ? '-' : ''}
+            {fmt(Math.abs(variance))}
+          </bdi>
+        </td>
+      )}
     </tr>
   );
 }
@@ -80,19 +183,50 @@ function VarianceBar({ variance }: { variance: number }) {
 
   return (
     <div className="flex items-center gap-2">
-      <div className="h-3 w-24 overflow-hidden rounded-full bg-muted">
+      <div className="h-3 w-24 overflow-hidden rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high">
         <div
-          className={`h-full rounded-full ${variance < 0 ? 'bg-green-500' : 'bg-red-500'}`}
+          className={cn('h-full rounded-full', variance < 0 ? 'bg-light-success dark:bg-dark-success' : 'bg-light-error dark:bg-dark-error')}
           style={{ width: `${widthPct}%` }}
         />
       </div>
       {/* C3: the sign now lives INSIDE the `<bdi>` with the figure, so the UBA
-          can no longer strand it on the far side of the number in an RTL run.
-          D: the unfavourable branch gained the `dark:` pair the favourable
-          branch already had. */}
-      <bdi dir="ltr" className={`font-mono text-sm font-semibold ${variance < 0 ? 'text-green-700 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
-        {variance < 0 ? '-' : '+'}{fmt(absV)}
+          can no longer strand it on the far side of the number in an RTL run. */}
+      <bdi
+        dir="ltr"
+        className={cn(
+          'font-warm-mono text-warm-mono-md font-semibold tabular-nums',
+          variance < 0 ? favourableText : unfavourableText,
+        )}
+      >
+        {variance < 0 ? '-' : '+'}
+        {fmt(absV)}
       </bdi>
+    </div>
+  );
+}
+
+function InfoItem({
+  label,
+  children,
+  mono = false,
+  className,
+}: {
+  label: string;
+  children: ReactNode;
+  mono?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className={cn('min-w-0', className)}>
+      <dt className={metaLabel}>{label}</dt>
+      <dd
+        className={cn(
+          'mt-0.5 min-w-0 break-words font-warm-body text-warm-body-md',
+          mono && 'font-warm-mono text-warm-mono-md tabular-nums',
+        )}
+      >
+        {children}
+      </dd>
     </div>
   );
 }
@@ -132,33 +266,48 @@ export default function ProductionOrderDetailPage() {
   const [shortCloseOpen, setShortCloseOpen] = useState(false);
   const [shortCloseReason, setShortCloseReason] = useState('');
 
-  if (orderLoading || stagesLoading) return <LoadingState />;
+  if (orderLoading || stagesLoading) {
+    return (
+      <div className="stitch-warm flex flex-col gap-gutter-lg bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+        <div role="status" aria-live="polite" className="flex flex-col gap-gutter-lg">
+          <span className="sr-only">جاري تحميل أمر الإنتاج...</span>
+          <div className="h-10 w-72 animate-pulse rounded-warm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+          <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2 xl:grid-cols-4">
+            {[0, 1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="h-28 animate-pulse rounded-warm-md bg-light-surface-container-high dark:bg-dark-surface-container-high"
+              />
+            ))}
+          </div>
+          <div className="h-24 animate-pulse rounded-warm-md bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+          <div className="h-72 animate-pulse rounded-warm-md bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+        </div>
+      </div>
+    );
+  }
 
-  // A FAILED read is not a MISSING order. These used to render the identical
-  // "أمر الإنتاج غير موجود", so a `permission-denied` read told the user their
-  // order had been deleted — while the global query floor simultaneously toasted
-  // "تعذّر تحميل البيانات". Two contradictory statements, no retry, and the back
-  // button lived inside the loaded view, so this branch was also a dead end.
+  // A FAILED read is not a MISSING order. Rendering "أمر الإنتاج غير موجود" for
+  // a `permission-denied` read told the user their order had been deleted.
   if (orderError) {
     return (
-      <div className="p-8">
-        <div role="alert" className="mx-auto max-w-md rounded-md border border-destructive/40 px-4 py-6 text-center">
-          <p className="text-sm font-medium text-destructive">تعذّر تحميل أمر الإنتاج</p>
-          <p className="mt-2 text-sm text-muted-foreground">
+      <div className="stitch-warm flex flex-col bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+        <div
+          role="alert"
+          className="mx-auto flex w-full max-w-xl flex-col items-center gap-gutter-md rounded-warm-md border border-light-error bg-light-error-container/35 p-section text-center dark:border-dark-error dark:bg-dark-error-container/35"
+        >
+          <AlertIcon className="h-8 w-8 text-light-error dark:text-dark-error" />
+          <h1 className="font-warm-headline text-warm-headline-sm text-light-error dark:text-dark-error">
+            تعذّر تحميل أمر الإنتاج
+          </h1>
+          <p className="font-warm-body text-warm-body-md text-light-on-surface dark:text-dark-on-surface">
             {toUserMessage(orderError, { fallback: 'حدث خطأ أثناء القراءة.' })}
           </p>
-          <div className="mt-4 flex justify-center gap-2">
-            <button
-              type="button"
-              onClick={() => { void refetchOrder(); }}
-              className="rounded-md border px-3 py-1.5 text-sm font-medium"
-            >
+          <div className="flex flex-wrap justify-center gap-gutter-sm">
+            <button type="button" onClick={() => { void refetchOrder(); }} className={actionOutline}>
               إعادة المحاولة
             </button>
-            <Link
-              to="/production/orders"
-              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-            >
+            <Link to="/production/orders" className={actionPrimary}>
               العودة للأوامر
             </Link>
           </div>
@@ -169,14 +318,17 @@ export default function ProductionOrderDetailPage() {
 
   if (!order) {
     return (
-      <div className="p-8 text-center">
-        <p className="text-muted-foreground">أمر الإنتاج غير موجود</p>
-        <Link
-          to="/production/orders"
-          className="mt-4 inline-block rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-        >
-          العودة للأوامر
-        </Link>
+      <div className="stitch-warm flex flex-col bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+        <div className={cn(cardShell, 'mx-auto flex w-full max-w-xl flex-col items-center gap-gutter-md p-section text-center')}>
+          <PackageIcon className="h-10 w-10 text-light-on-surface-variant dark:text-dark-on-surface-variant" />
+          <h1 className="font-warm-headline text-warm-title-lg">أمر الإنتاج غير موجود</h1>
+          <p className="font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            تعذّر العثور على أمر الإنتاج المطلوب أو تم حذفه.
+          </p>
+          <Link to="/production/orders" className={actionPrimary}>
+            العودة لأوامر الإنتاج
+          </Link>
+        </div>
       </div>
     );
   }
@@ -190,6 +342,16 @@ export default function ProductionOrderDetailPage() {
   const productName = product?.name ?? 'غير معروف';
   const unit = product?.unit ?? '';
   const withUnit = (q: number) => (unit ? `${q} ${unit}` : `${q}`);
+  /* In RTL text the number is isolated LTR but the Arabic unit must stay in the
+     surrounding RTL flow, otherwise `dir="ltr"` puts the unit left of the number
+     and reverses the reading order. `withUnit` is only for plain-text contexts
+     (dialog descriptions); JSX cells use this. */
+  const qty = (q: number): ReactNode => (
+    <>
+      <bdi dir="ltr">{q}</bdi>
+      {unit ? ` ${unit}` : ''}
+    </>
+  );
   const bom = (activeBoms ?? []).find((b) => b.id === order.bomId) ?? null;
   const bomLabel = bom ? `${bom.name} (إصدار ${bom.version})` : '—';
   // Distinct stage work-center names for prefill-only list links (the service
@@ -212,8 +374,14 @@ export default function ProductionOrderDetailPage() {
   const warehouseOptions = (warehousesData?.data ?? []).map((w) => warehouseOption({ id: w.id, code: w.code, name: w.name, city: w.address?.city }));
   const hasCosts = order.totalProductionCost != null && order.totalProductionCost > 0;
   const hasExpected = order.expectedProductionCost != null;
+  const hasVariance = hasCosts && order.productionVariance != null;
   const remaining = Math.max(0, order.quantity - order.producedQuantity);
   const progressPct = order.quantity > 0 ? Math.min(100, Math.round((order.producedQuantity / order.quantity) * 100)) : null;
+
+  const expectedUnitCost =
+    order.expectedProductionCost != null && order.quantity > 0 ? order.expectedProductionCost / order.quantity : null;
+  const actualUnitCost =
+    order.unitCost ?? (hasCosts && order.producedQuantity > 0 ? (order.totalProductionCost ?? 0) / order.producedQuantity : null);
 
   const handleApprove = async () => {
     if (!user) return;
@@ -311,479 +479,523 @@ export default function ProductionOrderDetailPage() {
   };
 
   return (
-    <EntityPageLayout
-      title={`أمر الإنتاج ${order.orderNumber}`}
-      description={productName}
-      actions={
-        <div className="flex flex-wrap gap-2">
+    <div className="stitch-warm flex flex-col gap-gutter-lg bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+      {/* Header: order identity + status actions */}
+      <header className="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-gutter-sm">
+            <h1 className="font-warm-headline text-warm-headline-lg font-warm-mono">
+              <bdi dir="ltr">{order.orderNumber}</bdi>
+            </h1>
+            <StatusBadge status={order.status} className={ORDER_STATUS_PILL[order.status] ?? ''} />
+            {/* The short-close flag is the only thing distinguishing an order
+                abandoned mid-way from one that ran to completion. */}
+            {order.shortClosed && (
+              <span className="inline-flex items-center rounded-full bg-light-warning-container px-2.5 py-0.5 font-warm-label text-warm-label-sm text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container">
+                إغلاق مبكر
+              </span>
+            )}
+          </div>
+          <p className="mt-gutter-xs font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            {productName}
+            {product && (
+              <>
+                {' '}
+                · <bdi dir="ltr">{product.code}</bdi>
+              </>
+            )}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-gutter-xs">
           {order.status === 'pending' && canApprove && (
-            <button
-              onClick={() => setApproveOpen(true)}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-            >
+            <button type="button" onClick={() => setApproveOpen(true)} className={actionOutline}>
               موافقة
             </button>
           )}
           {order.status === 'approved' && canWrite && (
-            <button
-              onClick={() => setStartOpen(true)}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-            >
+            <button type="button" onClick={() => setStartOpen(true)} className={actionPrimary}>
               بدء
             </button>
           )}
           {(order.status === 'processing' || order.status === 'partially_completed') && canWrite && (
             <button
+              type="button"
               onClick={() => { setCompleteOpen(true); setCompleteQty(remaining); setCompleteWarehouse(''); setCompleteScrap(''); setCompleteScrapReason(''); setCompleteRework(''); setCompleteReworkNotes(''); }}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+              className={actionSecondary}
             >
               إكمال
             </button>
           )}
           {(order.status === 'processing' || order.status === 'partially_completed') && canWrite && (
             <button
+              type="button"
               onClick={() => { setShortCloseOpen(true); setShortCloseReason(''); }}
-              className="rounded-md border border-amber-500 px-4 py-2 text-sm font-medium text-amber-700 hover:bg-amber-500/10 dark:text-amber-400"
+              className={actionWarning}
             >
               إغلاق مبكر
             </button>
           )}
           {(order.status === 'pending' || order.status === 'approved' || order.status === 'processing' || order.status === 'partially_completed') && canWrite && (
-            <button
-              onClick={() => setCancelOpen(true)}
-              className="rounded-md border border-destructive px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/10"
-            >
+            <button type="button" onClick={() => setCancelOpen(true)} className={actionDanger}>
               إلغاء
             </button>
           )}
-          <button
-            onClick={() => navigate('/production/orders')}
-            className="rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent"
-          >
+          <button type="button" onClick={() => navigate('/production/orders')} className={actionOutline}>
             العودة للأوامر
           </button>
         </div>
-      }
-    >
-      <div className="flex flex-col gap-6">
-        {/* Key totals (Stitch: 4 stat cards under the identity band) */}
-        <section className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          <article className="rounded-md border border-outline-variant bg-surface-container-lowest p-4">
-            <span className="block text-label-md text-muted-foreground">الكمية المخططة</span>
-            <span className="text-headline-lg tabular-nums">{withUnit(order.quantity)}</span>
-          </article>
-          <article className="rounded-md border border-outline-variant bg-surface-container-lowest p-4">
-            <span className="block text-label-md text-muted-foreground">المنجز الفعلي</span>
-            <span className="text-headline-lg text-success tabular-nums">
-              {withUnit(order.producedQuantity)}{progressPct != null ? ` (${progressPct}%)` : ''}
-            </span>
-            {progressPct != null && (
-              <div className="mt-2 h-1.5 overflow-hidden rounded bg-surface-container" title={`${progressPct}% مكتمل`}>
-                <div className="h-full rounded bg-success" style={{ width: `${progressPct}%` }} />
-              </div>
-            )}
-          </article>
-          <article className="rounded-md border border-outline-variant bg-surface-container-lowest p-4">
-            <span className="block text-label-md text-muted-foreground">المتبقي</span>
-            <span className="text-headline-lg tabular-nums">{withUnit(remaining)}</span>
-          </article>
-          <article className="rounded-md border border-outline-variant bg-surface-container-lowest p-4">
-            <span className="block text-label-md text-muted-foreground">تاريخ النهاية</span>
-            <span className="text-headline-md tabular-nums">
-              {order.endDate ? order.endDate.toDate().toLocaleDateString('ar-EG') : '—'}
-            </span>
-          </article>
-        </section>
+      </header>
 
-        {/* Order Info */}
-        <div className="rounded-md border border-outline-variant bg-surface-container-lowest p-4">
-          <h3 className="mb-3 text-title-md">معلومات الأمر</h3>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <p className="text-xs text-muted-foreground">رقم الأمر</p>
-              <p className="font-medium">{order.orderNumber}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">الحالة</p>
-              <span className="flex flex-wrap items-center gap-1.5">
-                <StatusBadge status={order.status} />
-                {/* The short-close flag is the only thing distinguishing an order
-                    abandoned mid-way from one that ran to completion — both land on
-                    `completed`. The dialog promises this mark; it was stored and
-                    rendered nowhere. */}
-                {order.shortClosed && (
-                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
-                    إغلاق مبكر
-                  </span>
-                )}
-              </span>
-              {order.shortClosed && (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {order.shortCloseReason ? `سبب الإغلاق المبكر: ${order.shortCloseReason}` : 'أُغلق الأمر مبكراً قبل اكتمال الكمية.'}
-                </p>
-              )}
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">المنتج</p>
-              <p className="font-medium" title={order.productId}>{productName}</p>
-              {product && (
-                <p className="text-xs text-muted-foreground">{product.code} • {product.unit}</p>
-              )}
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">قائمة المواد</p>
-              <p className="font-medium" title={order.bomId}>{bomLabel}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">المسار</p>
-              <p className="font-medium" title={order.routingId ?? ''}>{routingLabel}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">مركز التكلفة</p>
-              <p className="font-medium" title={order.costCenterId ?? ''}>{costCenterName}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">الكمية المخططة</p>
-              <p className="font-mono">{withUnit(order.quantity)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">الكمية الفعلية</p>
-              <p className="font-mono">{withUnit(order.producedQuantity)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">المتبقي</p>
-              <p className="font-mono">{withUnit(remaining)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">الهالك</p>
-              <p className="font-mono">{withUnit(order.scrappedQuantity ?? 0)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">إعادة التشغيل</p>
-              <p className="font-mono" title={order.reworkNotes ?? ''}>{withUnit(order.reworkQuantity ?? 0)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">نسبة الإنجاز</p>
-              <p className="font-mono">{progressPct != null ? `${progressPct}%` : '-'}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">المسؤول</p>
-              <p>{order.assignedTo ?? '-'}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">تاريخ البداية</p>
-              <p>{order.startDate?.toDate().toLocaleDateString('ar-EG') ?? '-'}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">تاريخ النهاية</p>
-              <p>{order.endDate?.toDate().toLocaleDateString('ar-EG') ?? '-'}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">أنشئ بواسطة</p>
-              <p title={order.createdBy}>{creatorName}</p>
-            </div>
-            <div className="sm:col-span-3">
-              <p className="text-xs text-muted-foreground">ملاحظات</p>
-              <p>{order.notes ?? '—'}</p>
-            </div>
+      {/* Key totals with progress */}
+      <section aria-label="إحصائيات الكمية والإنجاز" className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2 xl:grid-cols-4">
+        <article className={cn(cardShell, 'p-gutter-md')}>
+          <div className={metaLabel}>الكمية المخططة</div>
+          <div className="mt-1 font-warm-mono text-warm-headline-md font-semibold tabular-nums">
+            {qty(order.quantity)}
           </div>
-        </div>
+        </article>
+        <article className={cn(cardShell, 'p-gutter-md')}>
+          <div className={metaLabel}>الكمية المنتجة</div>
+          <div className={cn('mt-1 font-warm-mono text-warm-headline-md font-semibold tabular-nums', favourableText)}>
+            {qty(order.producedQuantity)}
+          </div>
+        </article>
+        <article className={cn(cardShell, 'p-gutter-md')}>
+          <div className={metaLabel}>المتبقي</div>
+          <div className="mt-1 font-warm-mono text-warm-headline-md font-semibold tabular-nums text-light-warning dark:text-dark-warning">
+            {qty(remaining)}
+          </div>
+        </article>
+        <article className={cn(cardShell, 'flex flex-col justify-between p-gutter-md')}>
+          <div className="flex items-center justify-between gap-gutter-sm">
+            <span className={metaLabel}>نسبة الإنجاز</span>
+            <span className="font-warm-mono text-warm-title-md font-semibold tabular-nums">
+              <bdi dir="ltr">{progressPct != null ? `${progressPct}%` : '-'}</bdi>
+            </span>
+          </div>
+          <div
+            className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high"
+            title={progressPct != null ? `${progressPct}% مكتمل` : undefined}
+          >
+            <div className="h-full rounded-full bg-light-primary dark:bg-dark-primary" style={{ width: `${progressPct ?? 0}%` }} />
+          </div>
+          <p className="mt-2 font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <span className="font-warm-body">تاريخ النهاية: </span>
+            <bdi>{order.endDate ? order.endDate.toDate().toLocaleDateString('ar-EG') : '—'}</bdi>
+          </p>
+        </article>
+      </section>
 
-        {/* Cost Breakdown */}
-        {hasCosts && (
-          <div className="rounded-lg border bg-card p-4">
-            <h3 className="mb-3 text-sm font-semibold text-muted-foreground">تحليل التكاليف</h3>
-            <div className="overflow-x-auto rounded-lg border">
+      {/* Information grid */}
+      <section aria-label="البيانات الأساسية للأمر" className={cn(cardShell, 'p-gutter-lg')}>
+        <h2 className={cn(sectionTitle, 'mb-3')}>معلومات الأمر</h2>
+        <dl className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2 xl:grid-cols-4">
+          <InfoItem label="رقم الأمر" mono>
+            <bdi dir="ltr">{order.orderNumber}</bdi>
+          </InfoItem>
+          <InfoItem label="الحالة">
+            <span className="flex flex-wrap items-center gap-1.5">
+              <StatusBadge status={order.status} className={ORDER_STATUS_PILL[order.status] ?? ''} />
+              {order.shortClosed && (
+                <span className="rounded-warm-sm bg-light-warning-container px-1.5 py-0.5 font-warm-label text-warm-label-sm text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container">
+                  إغلاق مبكر
+                </span>
+              )}
+            </span>
+            {order.shortClosed && (
+              <p className="mt-1 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {order.shortCloseReason ? `سبب الإغلاق المبكر: ${order.shortCloseReason}` : 'أُغلق الأمر مبكراً قبل اكتمال الكمية.'}
+              </p>
+            )}
+          </InfoItem>
+          <InfoItem label="المنتج">
+            <span title={order.productId}>{productName}</span>
+            {product && (
+              <span className="block font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">
+                {product.code} • {product.unit}
+              </span>
+            )}
+          </InfoItem>
+          <InfoItem label="قائمة المواد">
+            <span title={order.bomId}>{bomLabel}</span>
+          </InfoItem>
+          <InfoItem label="المسار">
+            <span title={order.routingId ?? ''}>{routingLabel}</span>
+          </InfoItem>
+          <InfoItem label="مركز التكلفة">
+            <span title={order.costCenterId ?? ''}>{costCenterName}</span>
+          </InfoItem>
+          <InfoItem label="الكمية المخططة" mono>
+            {qty(order.quantity)}
+          </InfoItem>
+          <InfoItem label="الكمية الفعلية" mono>
+            {qty(order.producedQuantity)}
+          </InfoItem>
+          <InfoItem label="المتبقي" mono>
+            {qty(remaining)}
+          </InfoItem>
+          <InfoItem label="الهالك" mono>
+            {qty(order.scrappedQuantity ?? 0)}
+          </InfoItem>
+          <InfoItem label="إعادة التشغيل" mono>
+            <span title={order.reworkNotes ?? ''}>
+              {qty(order.reworkQuantity ?? 0)}
+            </span>
+          </InfoItem>
+          <InfoItem label="نسبة الإنجاز" mono>
+            <bdi dir="ltr">{progressPct != null ? `${progressPct}%` : '-'}</bdi>
+          </InfoItem>
+          <InfoItem label="المسؤول">{order.assignedTo ?? '-'}</InfoItem>
+          <InfoItem label="تاريخ البداية" mono>
+            <bdi>{order.startDate?.toDate().toLocaleDateString('ar-EG') ?? '-'}</bdi>
+          </InfoItem>
+          <InfoItem label="تاريخ النهاية" mono>
+            <bdi>{order.endDate?.toDate().toLocaleDateString('ar-EG') ?? '-'}</bdi>
+          </InfoItem>
+          <InfoItem label="أنشئ بواسطة">
+            <span title={order.createdBy}>{creatorName}</span>
+          </InfoItem>
+          <InfoItem label="ملاحظات" className="sm:col-span-2 xl:col-span-4">
+            {order.notes ?? '—'}
+          </InfoItem>
+        </dl>
+      </section>
+
+      {/* Cost analysis + expected costs + variance panel */}
+      {hasCosts ? (
+        <div className="grid grid-cols-1 gap-gutter-lg xl:grid-cols-3">
+          <section
+            aria-label="تحليل التكاليف"
+            className={cn(cardShell, 'overflow-hidden', hasVariance ? 'xl:col-span-2' : 'xl:col-span-3')}
+          >
+            <div className="border-b border-light-outline-variant px-4 py-3 font-warm-headline text-warm-title-md dark:border-dark-outline-variant">
+              تحليل التكاليف
+            </div>
+            <div className="overflow-x-auto">
               {/* E4: `min-w` — with only `w-full` the browser compresses the
                   columns to fit instead of engaging the horizontal scroller. */}
-              <table className="w-full min-w-[420px] text-sm">
+              <table className="w-full min-w-[420px] border-collapse text-start">
                 <caption className="sr-only">تحليل التكاليف</caption>
-                <thead>
-                  <tr className="border-b bg-muted/50">
-                    <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">البند</th>
-                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">الفعلي</th>
-                    {hasExpected && (
-                      <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">المتوقع</th>
-                    )}
+                <thead className={tableHead}>
+                  <tr>
+                    <th scope="col" className={thClass}>البند</th>
+                    <th scope="col" className={thNumeric}>الفعلي</th>
+                    {hasExpected && <th scope="col" className={thNumeric}>المتوقع</th>}
+                    {hasExpected && <th scope="col" className={thNumeric}>الانحراف</th>}
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className={tableBody}>
                   <CostRow label="المواد" actual={order.totalMaterialCost ?? 0} expected={order.expectedMaterialCost} />
                   <CostRow label="الأجور" actual={order.totalLaborCost ?? 0} expected={order.expectedLaborCost} />
                   <CostRow label="النفقات العامة" actual={order.totalOverheadCost ?? 0} expected={order.expectedOverheadCost} />
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 bg-muted/50 font-semibold">
-                    <td className="px-3 py-2">الإجمالي</td>
-                    <td className="px-3 py-2 text-end font-mono">{fmt(order.totalProductionCost ?? 0)}</td>
+                  <tr className="border-t-2 border-light-outline-variant bg-light-surface-container font-semibold dark:border-dark-outline-variant dark:bg-dark-surface-container">
+                    <th scope="row" className="px-3 py-2 text-start font-warm-label text-warm-label-md">الإجمالي</th>
+                    <td className={numericCell}>
+                      <bdi dir="ltr">{fmt(order.totalProductionCost ?? 0)}</bdi>
+                    </td>
                     {hasExpected && (
-                      <td className="px-3 py-2 text-end font-mono">{fmt(order.expectedProductionCost ?? 0)}</td>
+                      <td className={numericCell}>
+                        <bdi dir="ltr">{fmt(order.expectedProductionCost ?? 0)}</bdi>
+                      </td>
+                    )}
+                    {hasExpected && (
+                      <td
+                        className={cn(
+                          numericCell,
+                          'font-semibold',
+                          (order.productionVariance ?? 0) < 0 ? favourableText : unfavourableText,
+                        )}
+                      >
+                        <bdi dir="ltr">
+                          {(order.productionVariance ?? 0) < 0 ? '-' : ''}
+                          {fmt(Math.abs(order.productionVariance ?? 0))}
+                        </bdi>
+                      </td>
                     )}
                   </tr>
                   {order.unitCost != null && (
-                    <tr className="bg-muted/50 font-semibold">
-                      <td className="px-3 py-2">تكلفة الوحدة</td>
-                      <td className="px-3 py-2 text-end font-mono" colSpan={hasExpected ? 2 : 1}>{fmt(order.unitCost)}</td>
+                    <tr className="bg-light-surface-container dark:bg-dark-surface-container">
+                      <th scope="row" className="px-3 py-2 text-start font-warm-label text-warm-label-md">تكلفة الوحدة</th>
+                      <td className={cn(numericCell, 'font-semibold')} colSpan={hasExpected ? 3 : 1}>
+                        <bdi dir="ltr">{fmt(order.unitCost)}</bdi>
+                      </td>
                     </tr>
                   )}
                 </tfoot>
               </table>
             </div>
-          </div>
-        )}
+          </section>
 
-        {/* Planned Costs (visible before completion) */}
-        {!hasCosts && hasExpected && (
-          <div className="rounded-lg border bg-card p-4">
-            <h3 className="mb-3 text-sm font-semibold text-muted-foreground">التكاليف المتوقعة (قبل الإكمال)</h3>
-            <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full min-w-[420px] text-sm">
-                <caption className="sr-only">التكاليف المتوقعة</caption>
-                <thead>
-                  <tr className="border-b bg-muted/50">
-                    <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">البند</th>
-                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">المتوقع</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <CostRow label="المواد" actual={order.expectedMaterialCost ?? 0} />
-                  <CostRow label="الأجور" actual={order.expectedLaborCost ?? 0} />
-                  <CostRow label="النفقات العامة" actual={order.expectedOverheadCost ?? 0} />
-                </tbody>
-                <tfoot>
-                  <tr className="border-t-2 bg-muted/50 font-semibold">
-                    <td className="px-3 py-2">الإجمالي المتوقع</td>
-                    <td className="px-3 py-2 text-end font-mono">{fmt(order.expectedProductionCost ?? 0)}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* Variance Analysis */}
-        {hasCosts && order.productionVariance != null && (
-          <div className="rounded-lg border bg-card p-4">
-            <h3 className="mb-3 text-sm font-semibold text-muted-foreground">تحليل الانحرافات</h3>
-            <div className="grid gap-4 sm:grid-cols-2">
+          {hasVariance && (
+            <section
+              aria-label="التكاليف المتوقعة والانحراف"
+              className={cn(cardShell, 'flex flex-col justify-between gap-gutter-md p-gutter-lg')}
+            >
               <div>
-                <p className="text-xs text-muted-foreground">الانحراف الكلي</p>
-                <VarianceBar variance={order.productionVariance} />
+                <h2 className={sectionTitle}>التكاليف المتوقعة والانحراف</h2>
+                <dl className="mt-3 flex flex-col gap-2 font-warm-body text-warm-body-sm">
+                  <div className="flex items-center justify-between gap-gutter-sm">
+                    <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">التكلفة المتوقعة للوحدة:</dt>
+                    <dd className="font-warm-mono font-semibold tabular-nums">
+                      <bdi dir="ltr">{expectedUnitCost != null ? fmt(expectedUnitCost) : '—'}</bdi>
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-gutter-sm">
+                    <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">التكلفة الفعلية الحالية للوحدة:</dt>
+                    <dd className="font-warm-mono font-semibold tabular-nums">
+                      <bdi dir="ltr">{actualUnitCost != null ? fmt(actualUnitCost) : '—'}</bdi>
+                    </dd>
+                  </div>
+                </dl>
               </div>
-              <div>
-                <p className="text-xs text-muted-foreground">اتجاه الانحراف</p>
-                <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
-                  order.productionVariance < 0
-                    ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300'
-                    : 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300'
-                }`}>
+              <div
+                className={cn(
+                  'flex flex-col gap-gutter-sm rounded-warm border p-gutter-md',
+                  (order.productionVariance ?? 0) < 0
+                    ? 'border-light-success/40 bg-light-success-container/40 dark:border-dark-success/40 dark:bg-dark-success-container/40'
+                    : 'border-light-error/40 bg-light-error-container/40 dark:border-dark-error/40 dark:bg-dark-error-container/40',
+                )}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                  <span className="font-warm-label text-warm-label-sm">صافي الانحراف</span>
+                  <span
+                    className={cn(
+                      'inline-flex items-center rounded-full px-2.5 py-1 font-warm-label text-warm-label-sm',
+                      (order.productionVariance ?? 0) < 0
+                        ? 'bg-light-success text-light-on-success dark:bg-dark-success dark:text-dark-on-success'
+                        : 'bg-light-error text-light-on-error dark:bg-dark-error dark:text-dark-on-error',
+                    )}
+                  >
+                    {(order.productionVariance ?? 0) < 0 ? 'مواتي' : 'غير مواتي'}
+                  </span>
+                </div>
+                <VarianceBar variance={order.productionVariance ?? 0} />
+                <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   {/* Standard cost, not budget. `productionVariance` is measured
                       against `expectedProductionCost` — the BOM/routing standard
-                      snapshotted onto the order. There is no budget anywhere in
-                      the model, so "الميزانية" told a plant manager the order was
-                      being compared against a figure the system does not hold. */}
-                  {order.productionVariance < 0 ? 'مواتي (أقل من التكلفة القياسية)' : 'غير مواتي (أعلى من التكلفة القياسية)'}
-                </span>
+                      snapshotted onto the order. There is no budget in the model. */}
+                  {(order.productionVariance ?? 0) < 0
+                    ? 'مواتي (أقل من التكلفة القياسية)'
+                    : 'غير مواتي (أعلى من التكلفة القياسية)'}
+                </p>
               </div>
-            </div>
-            {hasExpected && (
-              <div className="mt-3 overflow-x-auto rounded-lg border">
-                <table className="w-full min-w-[480px] text-sm">
-                  <caption className="sr-only">تحليل الانحرافات</caption>
-                  <thead>
-                    <tr className="border-b bg-muted/50">
-                      <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">البند</th>
-                      <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">فعلي</th>
-                      <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">متوقع</th>
-                      <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">الانحراف</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[
-                      { label: 'المواد', actual: order.totalMaterialCost ?? 0, expected: order.expectedMaterialCost ?? 0 },
-                      { label: 'الأجور', actual: order.totalLaborCost ?? 0, expected: order.expectedLaborCost ?? 0 },
-                      { label: 'النفقات العامة', actual: order.totalOverheadCost ?? 0, expected: order.expectedOverheadCost ?? 0 },
-                    ].map((row) => {
-                      const variance = row.actual - row.expected;
-                      return (
-                        <tr key={row.label} className="border-b hover:bg-muted/30">
-                          <td className="px-3 py-2 font-medium">{row.label}</td>
-                          <td className="px-3 py-2 text-end font-mono">{fmt(row.actual)}</td>
-                          <td className="px-3 py-2 text-end font-mono">{fmt(row.expected)}</td>
-                          {/* C3: sign inside the `<bdi>` with the figure. D: the
-                              red branch gained its `dark:` pair. */}
-                          <td className="px-3 py-2 text-end font-mono font-medium">
-                            <bdi dir="ltr" className={`tabular-nums ${variance < 0 ? 'text-green-700 dark:text-green-400' : variance > 0 ? 'text-red-600 dark:text-red-400' : ''}`}>
-                              {variance < 0 ? '-' : ''}{fmt(Math.abs(variance))}
-                            </bdi>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Production Stages */}
-        {stagesFailed && (
-          <div role="alert" className="rounded-lg border border-destructive/40 bg-card p-4">
-            <p className="text-sm font-medium text-destructive">تعذّر تحميل مراحل الإنتاج</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              بقية بيانات الأمر معروضة بشكل صحيح، لكن جدول المراحل غير متاح.
-            </p>
-            <button
-              type="button"
-              onClick={() => { void refetchStages(); }}
-              className="mt-3 rounded-md border px-3 py-1.5 text-sm font-medium"
-            >
-              إعادة المحاولة
-            </button>
-          </div>
-        )}
-        {!stagesFailed && stages && stages.length > 0 && (
-          <div className="rounded-lg border bg-card p-4">
-            <h3 className="mb-3 text-sm font-semibold text-muted-foreground">مراحل الإنتاج</h3>
-            <div className="overflow-x-auto rounded-lg border">
-              {/* E4: 15 columns need a real minimum — with only `w-full` the
-                  browser compresses each to ~25px at 320px instead of
-                  scrolling. */}
-              <table className="w-full min-w-[1180px] text-sm">
-                <caption className="sr-only">مراحل الإنتاج</caption>
-                <thead>
-                  <tr className="border-b bg-muted/50">
-                    <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">الم رقم</th>
-                    <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">الاسم</th>
-                    <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">مركز العمل</th>
-                    <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">الحالة</th>
-                    <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">المشغّل</th>
-                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">وقت التجهيز الفعلي</th>
-                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">وقت التشغيل الفعلي</th>
-                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">وقت التجهيز المخطط</th>
-                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">وقت التشغيل المخطط</th>
-                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">الانحراف (فعلي − مخطط)</th>
-                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">كمية مبدوءة</th>
-                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">كمية مكتملة</th>
-                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">الهالك</th>
-                    <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">بدء المرحلة</th>
-                    <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">انتهاء المرحلة</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {stages.map((stage) => (
-                    <tr key={stage.id} className="border-b hover:bg-muted/30">
-                      <td className="px-3 py-2 font-mono">{stage.stepNumber}</td>
-                      <td className="px-3 py-2">{stage.name}</td>
-                      <td className="px-3 py-2">{stage.workCenterName ?? '—'}</td>
-                      <td className="px-3 py-2"><StatusBadge status={stage.status} /></td>
-                      <td className="px-3 py-2">{stage.assignedToName ?? userNameById(stage.assignedTo)}</td>
-                      <td className="px-3 py-2 text-end font-mono">{stage.actualSetupTimeMinutes != null ? `${stage.actualSetupTimeMinutes} د` : '-'}</td>
-                      <td className="px-3 py-2 text-end font-mono">{stage.actualRunTimeMinutes != null ? `${stage.actualRunTimeMinutes} د` : '-'}</td>
-                      <td className="px-3 py-2 text-end font-mono">{stage.plannedSetupTimeMinutes != null ? `${stage.plannedSetupTimeMinutes} د` : '-'}</td>
-                      <td className="px-3 py-2 text-end font-mono">{stage.plannedRunTimeMinutes != null ? `${stage.plannedRunTimeMinutes} د` : '-'}</td>
-                      {(() => {
-                        const variance = computeStageTimeVariance(stage);
-                        if (variance == null) return <td className="px-3 py-2 text-end font-mono">-</td>;
-                        return (
-                          // C3: sign inside the `<bdi>` with the figure.
-                          // D: the red branch gained its `dark:` pair.
-                          <td className="px-3 py-2 text-end font-mono font-medium">
-                            <bdi dir="ltr" className={`tabular-nums ${variance < 0 ? 'text-green-700 dark:text-green-400' : variance > 0 ? 'text-red-600 dark:text-red-400' : ''}`}>
-                              {variance < 0 ? '-' : variance > 0 ? '+' : ''}{variance === 0 ? '0 د' : `${Math.abs(variance)} د`}
-                            </bdi>
-                          </td>
-                        );
-                      })()}
-                      <td className="px-3 py-2 text-end font-mono">{stage.quantityStarted}</td>
-                      <td className="px-3 py-2 text-end font-mono">{stage.quantityCompleted}</td>
-                      <td className="px-3 py-2 text-end font-mono">{stage.quantityScrapped}</td>
-                      <td className="px-3 py-2 text-xs">{fmtDateTime(stage.startedAt)}</td>
-                      <td className="px-3 py-2 text-xs">{fmtDateTime(stage.completedAt)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* Related links */}
-        <div className="rounded-lg border bg-card p-4">
-          <h3 className="mb-3 text-sm font-semibold text-muted-foreground">روابط مرتبطة</h3>
-          <div className="flex flex-wrap gap-2 text-sm">
-            <Link to={bom ? `/production/boms?search=${encodeURIComponent(bom.name)}` : '/production/boms'} className="rounded-md border px-3 py-1.5 text-primary hover:bg-accent">
-              قائمة المواد: {bomLabel} — عرض في قوائم المواد
-            </Link>
-            {order.routingId && (
-              <Link to={routing?.name ? `/production/routings?search=${encodeURIComponent(routing.name)}` : '/production/routings'} className="rounded-md border px-3 py-1.5 text-primary hover:bg-accent">
-                المسار: {routingLabel} — عرض في المسارات
-              </Link>
-            )}
-            <Link
-              to={product ? `/inventory/stock-levels?productId=${order.productId}&search=${encodeURIComponent(product.name)}` : `/inventory/stock-levels?productId=${order.productId}`}
-              className="rounded-md border px-3 py-1.5 text-primary hover:bg-accent"
-            >
-              المخزون: {productName} — عرض مستويات المخزون
-            </Link>
-            <Link
-              to={`/quality/ncrs?productionOrderId=${order.id}`}
-              className="rounded-md border px-3 py-1.5 text-primary hover:bg-accent"
-            >
-              تقارير عدم المطابقة — عرض المرتبطة بهذا الأمر
-            </Link>
-            {distinctWorkCenterNames.map((wcName) => (
-              <Link
-                key={wcName}
-                to={`/production/work-centers?search=${encodeURIComponent(wcName)}`}
-                className="rounded-md border px-3 py-1.5 text-primary hover:bg-accent"
-              >
-                مركز العمل: {wcName} — عرض في مراكز العمل
-              </Link>
-            ))}
-          </div>
+            </section>
+          )}
         </div>
+      ) : hasExpected ? (
+        /* Planned costs (visible before completion) */
+        <section className={cn(cardShell, 'overflow-hidden')}>
+          <div className="border-b border-light-outline-variant px-4 py-3 font-warm-headline text-warm-title-md dark:border-dark-outline-variant">
+            التكاليف المتوقعة (قبل الإكمال)
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[420px] border-collapse text-start">
+              <caption className="sr-only">التكاليف المتوقعة</caption>
+              <thead className={tableHead}>
+                <tr>
+                  <th scope="col" className={thClass}>البند</th>
+                  <th scope="col" className={thNumeric}>المتوقع</th>
+                </tr>
+              </thead>
+              <tbody className={tableBody}>
+                <CostRow label="المواد" actual={order.expectedMaterialCost ?? 0} />
+                <CostRow label="الأجور" actual={order.expectedLaborCost ?? 0} />
+                <CostRow label="النفقات العامة" actual={order.expectedOverheadCost ?? 0} />
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-light-outline-variant bg-light-surface-container font-semibold dark:border-dark-outline-variant dark:bg-dark-surface-container">
+                  <th scope="row" className="px-3 py-2 text-start font-warm-label text-warm-label-md">الإجمالي المتوقع</th>
+                  <td className={numericCell}>
+                    <bdi dir="ltr">{fmt(order.expectedProductionCost ?? 0)}</bdi>
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </section>
+      ) : null}
 
-        {/* Journal Entries */}
-        {hasCosts && (
-          <div className="rounded-lg border bg-card p-4">
-            <h3 className="mb-3 text-sm font-semibold text-muted-foreground">قيود الدفتر اليومي</h3>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-md border p-3">
-                <p className="text-xs text-muted-foreground mb-1">إدخال المواد (WIP / المخزون)</p>
-                <JournalEntryLink entryId={order.materialIssueEntryId} label="أمر إنتاج" />
-              </div>
-              <div className="rounded-md border p-3">
-                <p className="text-xs text-muted-foreground mb-1">إدخال الأجور (WIP / تصفية التصنيع)</p>
-                <JournalEntryLink entryId={order.laborEntryId} label="تحميل أجور" />
-              </div>
-              <div className="rounded-md border p-3">
-                <p className="text-xs text-muted-foreground mb-1">إدخال النفقات العامة (WIP / التصنيع)</p>
-                <JournalEntryLink entryId={order.overheadEntryId} label="تحميل نفقات" />
-              </div>
-              <div className="rounded-md border p-3">
-                <p className="text-xs text-muted-foreground mb-1">إدخال التسليم (مصنع / WIP)</p>
-                <JournalEntryLink entryId={order.completionEntryId} label="تام الصنع" />
-              </div>
-              {order.varianceEntryId && (
-                <div className="rounded-md border p-3">
-                  <p className="text-xs text-muted-foreground mb-1">إدخال الانحراف (الانحرافات)</p>
-                  <JournalEntryLink entryId={order.varianceEntryId} label="انحراف" />
-                </div>
-              )}
+      {/* Production stages */}
+      {stagesFailed && (
+        <section role="alert" className={cn(cardShell, 'border-light-error/40 p-gutter-lg dark:border-dark-error/40')}>
+          <p className="font-warm-headline text-warm-title-sm text-light-error dark:text-dark-error">
+            تعذّر تحميل مراحل الإنتاج
+          </p>
+          <p className="mt-1 font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            بقية بيانات الأمر معروضة بشكل صحيح، لكن جدول المراحل غير متاح.
+          </p>
+          <button type="button" onClick={() => { void refetchStages(); }} className={cn(actionOutline, 'mt-3')}>
+            إعادة المحاولة
+          </button>
+        </section>
+      )}
+      {!stagesFailed && stages && stages.length > 0 && (
+        <section aria-label="مراحل الإنتاج" className={cn(cardShell, 'overflow-hidden')}>
+          <div className="border-b border-light-outline-variant px-4 py-3 font-warm-headline text-warm-title-md dark:border-dark-outline-variant">
+            مراحل الإنتاج
+          </div>
+          <div className="overflow-x-auto">
+            {/* E4: 15 columns need a real minimum — with only `w-full` the
+                browser compresses each to ~25px at 320px instead of scrolling. */}
+            <table className="w-full min-w-[1180px] border-collapse text-start">
+              <caption className="sr-only">مراحل الإنتاج</caption>
+              <thead className={tableHead}>
+                <tr>
+                  <th scope="col" className={thClass}>الم رقم</th>
+                  <th scope="col" className={thClass}>الاسم</th>
+                  <th scope="col" className={thClass}>مركز العمل</th>
+                  <th scope="col" className={thClass}>الحالة</th>
+                  <th scope="col" className={thClass}>المشغّل</th>
+                  <th scope="col" className={thNumeric}>وقت التجهيز الفعلي</th>
+                  <th scope="col" className={thNumeric}>وقت التشغيل الفعلي</th>
+                  <th scope="col" className={thNumeric}>وقت التجهيز المخطط</th>
+                  <th scope="col" className={thNumeric}>وقت التشغيل المخطط</th>
+                  <th scope="col" className={thNumeric}>الانحراف (فعلي − مخطط)</th>
+                  <th scope="col" className={thNumeric}>كمية مبدوءة</th>
+                  <th scope="col" className={thNumeric}>كمية مكتملة</th>
+                  <th scope="col" className={thNumeric}>الهالك</th>
+                  <th scope="col" className={thClass}>بدء المرحلة</th>
+                  <th scope="col" className={thClass}>انتهاء المرحلة</th>
+                </tr>
+              </thead>
+              <tbody className={tableBody}>
+                {stages.map((stage) => (
+                  <tr key={stage.id} className={tableRow}>
+                    <td className="px-3 py-2 font-warm-mono text-warm-mono-sm">
+                      <bdi dir="ltr">{stage.stepNumber}</bdi>
+                    </td>
+                    <td className="px-3 py-2 font-warm-label text-warm-label-md">{stage.name}</td>
+                    <td className="px-3 py-2">
+                      {stage.workCenterName ? <bdi>{stage.workCenterName}</bdi> : '—'}
+                    </td>
+                    <td className="px-3 py-2"><StatusBadge status={stage.status} /></td>
+                    <td className="px-3 py-2">{stage.assignedToName ?? userNameById(stage.assignedTo)}</td>
+                    <td className={numericCell}>
+                      <bdi dir="ltr">{stage.actualSetupTimeMinutes != null ? `${stage.actualSetupTimeMinutes} د` : '-'}</bdi>
+                    </td>
+                    <td className={numericCell}>
+                      <bdi dir="ltr">{stage.actualRunTimeMinutes != null ? `${stage.actualRunTimeMinutes} د` : '-'}</bdi>
+                    </td>
+                    <td className={numericCell}>
+                      <bdi dir="ltr">{stage.plannedSetupTimeMinutes != null ? `${stage.plannedSetupTimeMinutes} د` : '-'}</bdi>
+                    </td>
+                    <td className={numericCell}>
+                      <bdi dir="ltr">{stage.plannedRunTimeMinutes != null ? `${stage.plannedRunTimeMinutes} د` : '-'}</bdi>
+                    </td>
+                    {(() => {
+                      const variance = computeStageTimeVariance(stage);
+                      if (variance == null) return <td className={numericCell}>-</td>;
+                      return (
+                        <td className={cn(numericCell, 'font-semibold')}>
+                          <bdi
+                            dir="ltr"
+                            className={variance < 0 ? favourableText : variance > 0 ? unfavourableText : ''}
+                          >
+                            {variance < 0 ? '-' : variance > 0 ? '+' : ''}
+                            {variance === 0 ? '0 د' : `${Math.abs(variance)} د`}
+                          </bdi>
+                        </td>
+                      );
+                    })()}
+                    <td className={numericCell}><bdi dir="ltr">{stage.quantityStarted}</bdi></td>
+                    <td className={numericCell}><bdi dir="ltr">{stage.quantityCompleted}</bdi></td>
+                    <td className={numericCell}><bdi dir="ltr">{stage.quantityScrapped}</bdi></td>
+                    <td className="whitespace-nowrap px-3 py-2 font-warm-mono text-warm-mono-sm">
+                      <bdi>{fmtDateTime(stage.startedAt)}</bdi>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 font-warm-mono text-warm-mono-sm">
+                      <bdi>{fmtDateTime(stage.completedAt)}</bdi>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* Related links */}
+      <section className={cn(cardShell, 'flex flex-col gap-2 p-gutter-md')}>
+        <h2 className={cn(sectionTitle, 'text-warm-title-sm')}>روابط مرتبطة</h2>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            to={bom ? `/production/boms?search=${encodeURIComponent(bom.name)}` : '/production/boms'}
+            className="inline-flex min-h-[36px] items-center rounded-warm border border-light-outline-variant px-3 py-1.5 font-warm-label text-warm-label-sm text-light-primary transition-colors hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-primary dark:hover:bg-dark-surface-container"
+          >
+            قائمة المواد: {bomLabel} — عرض في قوائم المواد
+          </Link>
+          {order.routingId && (
+            <Link
+              to={routing?.name ? `/production/routings?search=${encodeURIComponent(routing.name)}` : '/production/routings'}
+              className="inline-flex min-h-[36px] items-center rounded-warm border border-light-outline-variant px-3 py-1.5 font-warm-label text-warm-label-sm text-light-primary transition-colors hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-primary dark:hover:bg-dark-surface-container"
+            >
+              المسار: {routingLabel} — عرض في المسارات
+            </Link>
+          )}
+          <Link
+            to={product ? `/inventory/stock-levels?productId=${order.productId}&search=${encodeURIComponent(product.name)}` : `/inventory/stock-levels?productId=${order.productId}`}
+            className="inline-flex min-h-[36px] items-center rounded-warm border border-light-outline-variant px-3 py-1.5 font-warm-label text-warm-label-sm text-light-primary transition-colors hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-primary dark:hover:bg-dark-surface-container"
+          >
+            المخزون: {productName} — عرض مستويات المخزون
+          </Link>
+          <Link
+            to={`/quality/ncrs?productionOrderId=${order.id}`}
+            className="inline-flex min-h-[36px] items-center rounded-warm border border-light-outline-variant px-3 py-1.5 font-warm-label text-warm-label-sm text-light-primary transition-colors hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-primary dark:hover:bg-dark-surface-container"
+          >
+            تقارير عدم المطابقة — عرض المرتبطة بهذا الأمر
+          </Link>
+          {distinctWorkCenterNames.map((wcName) => (
+            <Link
+              key={wcName}
+              to={`/production/work-centers?search=${encodeURIComponent(wcName)}`}
+              className="inline-flex min-h-[36px] items-center rounded-warm border border-light-outline-variant px-3 py-1.5 font-warm-label text-warm-label-sm text-light-primary transition-colors hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-primary dark:hover:bg-dark-surface-container"
+            >
+              مركز العمل: {wcName} — عرض في مراكز العمل
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      {/* Journal entries */}
+      {hasCosts && (
+        <section className={cn(cardShell, 'flex flex-col gap-2 p-gutter-md')}>
+          <h2 className={cn(sectionTitle, 'text-warm-title-sm')}>قيود الدفتر اليومي</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-warm border border-light-outline-variant p-3 dark:border-dark-outline-variant">
+              <p className={cn(metaLabel, 'mb-1')}>إدخال المواد (WIP / المخزون)</p>
+              <JournalEntryLink entryId={order.materialIssueEntryId} label="أمر إنتاج" />
             </div>
+            <div className="rounded-warm border border-light-outline-variant p-3 dark:border-dark-outline-variant">
+              <p className={cn(metaLabel, 'mb-1')}>إدخال الأجور (WIP / تصفية التصنيع)</p>
+              <JournalEntryLink entryId={order.laborEntryId} label="تحميل أجور" />
+            </div>
+            <div className="rounded-warm border border-light-outline-variant p-3 dark:border-dark-outline-variant">
+              <p className={cn(metaLabel, 'mb-1')}>إدخال النفقات العامة (WIP / التصنيع)</p>
+              <JournalEntryLink entryId={order.overheadEntryId} label="تحميل نفقات" />
+            </div>
+            <div className="rounded-warm border border-light-outline-variant p-3 dark:border-dark-outline-variant">
+              <p className={cn(metaLabel, 'mb-1')}>إدخال التسليم (مصنع / WIP)</p>
+              <JournalEntryLink entryId={order.completionEntryId} label="تام الصنع" />
+            </div>
+            {order.varianceEntryId && (
+              <div className="rounded-warm border border-light-outline-variant p-3 dark:border-dark-outline-variant">
+                <p className={cn(metaLabel, 'mb-1')}>إدخال الانحراف (الانحرافات)</p>
+                <JournalEntryLink entryId={order.varianceEntryId} label="انحراف" />
+              </div>
+            )}
           </div>
-        )}
+        </section>
+      )}
 
-        {!hasCosts && (
-          <div className="rounded-lg border bg-card p-4">
-            <p className="text-sm text-muted-foreground text-center">
-              لا توجد بيانات تكاليف متاحة. يتم حساب التكاليف عند إكمال أمر الإنتاج.
-            </p>
-          </div>
-        )}
-      </div>
+      {!hasCosts && (
+        <section className={cn(cardShell, 'p-gutter-md')}>
+          <p className="text-center font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            لا توجد بيانات تكاليف متاحة. يتم حساب التكاليف عند إكمال أمر الإنتاج.
+          </p>
+        </section>
+      )}
 
       <ConfirmDialog
         open={approveOpen}
@@ -796,12 +1008,12 @@ export default function ProductionOrderDetailPage() {
         {/* A5: the facts and the consequence moved out of the non-scrolling
             header into the scrolling body. No clause was dropped. */}
         <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
-          <dt className="text-muted-foreground">قائمة المواد</dt>
+          <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">قائمة المواد</dt>
           <dd className="min-w-0 break-words">{bomLabel}</dd>
-          <dt className="text-muted-foreground">المسار</dt>
+          <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">المسار</dt>
           <dd className="min-w-0 break-words">{routingLabel}</dd>
-          <dt className="text-muted-foreground">النتيجة</dt>
-          <dd className="min-w-0 break-words text-muted-foreground">
+          <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">النتيجة</dt>
+          <dd className="min-w-0 break-words text-light-on-surface-variant dark:text-dark-on-surface-variant">
             بعد الموافقة ستصبح الحالة «موافق عليه» ولن يبدأ التنفيذ إلا بزر «بدء» منفصل.
           </dd>
         </dl>
@@ -816,12 +1028,12 @@ export default function ProductionOrderDetailPage() {
         isLoading={startMutation.isPending}
       >
         <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
-          <dt className="text-muted-foreground">قائمة المواد</dt>
+          <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">قائمة المواد</dt>
           <dd className="min-w-0 break-words">{bomLabel}</dd>
-          <dt className="text-muted-foreground">المسار</dt>
+          <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">المسار</dt>
           <dd className="min-w-0 break-words">{routingLabel}</dd>
-          <dt className="text-muted-foreground">النتيجة</dt>
-          <dd className="min-w-0 break-words text-muted-foreground">
+          <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">النتيجة</dt>
+          <dd className="min-w-0 break-words text-light-on-surface-variant dark:text-dark-on-surface-variant">
             ستتغير الحالة إلى «قيد التنفيذ» وتبدأ مراحل الإنتاج.
           </dd>
         </dl>
@@ -838,16 +1050,16 @@ export default function ProductionOrderDetailPage() {
       >
         <div className="mb-4 space-y-3">
           <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
-            <dt className="text-muted-foreground">المخطط</dt>
+            <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">المخطط</dt>
             <dd className="min-w-0 break-words">{withUnit(order.quantity)}</dd>
-            <dt className="text-muted-foreground">المنتج حتى الآن</dt>
+            <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">المنتج حتى الآن</dt>
             <dd className="min-w-0 break-words">{withUnit(order.producedQuantity)}</dd>
-            <dt className="text-muted-foreground">المتبقي</dt>
+            <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">المتبقي</dt>
             <dd className="min-w-0 break-words">{withUnit(remaining)}</dd>
-            <dt className="text-muted-foreground">قائمة المواد المستخدمة</dt>
+            <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">قائمة المواد المستخدمة</dt>
             <dd className="min-w-0 break-words">{bomLabel}</dd>
-            <dt className="text-muted-foreground">النتيجة</dt>
-            <dd className="min-w-0 break-words text-muted-foreground">
+            <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">النتيجة</dt>
+            <dd className="min-w-0 break-words text-light-on-surface-variant dark:text-dark-on-surface-variant">
               عند الإكمال ستُحتسب التكاليف الفعلية وتُرحّل قيود المخزون والتكلفة.
             </dd>
           </dl>
@@ -862,7 +1074,7 @@ export default function ProductionOrderDetailPage() {
             value={completeWarehouse}
             onChange={(e) => setCompleteWarehouse(e.target.value)}
             aria-label="مستودع استلام المنتجات النهائية"
-            className="flex h-10 w-full rounded-md border bg-background px-3 py-2 text-sm leading-snug ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-10 w-full rounded-warm border bg-light-surface-container-lowest dark:bg-dark-surface-container px-3 py-2 text-sm leading-snug ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="">اختر المستودع...</option>
             {warehouseOptions.map((w) => (
@@ -910,7 +1122,7 @@ export default function ProductionOrderDetailPage() {
         confirmDisabled={!shortCloseReason.trim()}
       >
         <div className="mb-4 space-y-3">
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
             المواد المنصرفة والمنتجات النهائية المسجلة تبقى كما هي، ويصبح الأمر «مكتمل» مع علامة إغلاق مبكر.
           </p>
           <TextField
@@ -931,14 +1143,14 @@ export default function ProductionOrderDetailPage() {
         variant="destructive"
       >
         <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
-          <dt className="text-muted-foreground">المنتج حتى الآن</dt>
+          <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">المنتج حتى الآن</dt>
           <dd className="min-w-0 break-words">{withUnit(order.producedQuantity)}</dd>
-          <dt className="text-muted-foreground">تنبيه</dt>
-          <dd className="min-w-0 break-words text-muted-foreground">
+          <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">تنبيه</dt>
+          <dd className="min-w-0 break-words text-light-on-surface-variant dark:text-dark-on-surface-variant">
             الإلغاء مسموح فقط لأمر لم يستهلك أي مواد. إذا كان الأمر قد أنتج أو استهلك مواد فاستخدم «إغلاق مبكر» بدلاً منه للحفاظ على المواد المنصرفة والمنتجات المسجلة.
           </dd>
         </dl>
       </ConfirmDialog>
-    </EntityPageLayout>
+    </div>
   );
 }

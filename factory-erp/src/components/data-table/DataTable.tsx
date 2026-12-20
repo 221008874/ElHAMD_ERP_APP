@@ -129,7 +129,7 @@ export function DataTable<TData>({
           strokeLinecap="round"
           strokeLinejoin="round"
           aria-hidden="true"
-          className="mb-4 text-destructive"
+          className="mb-4 text-light-error dark:text-dark-error"
         >
           <circle cx="12" cy="12" r="10" />
           <line x1="12" y1="8" x2="12" y2="12" />
@@ -143,13 +143,13 @@ export function DataTable<TData>({
             recognises to Arabic and degrades to Arabic `fallback` otherwise, so
             the branch can never leak. It passes already-Arabic text (including
             the synthetic stall error above) through untouched. */}
-        <p className="mt-1 text-sm text-muted-foreground max-w-sm">
+        <p className="mt-1 max-w-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
           {toUserMessage(effectiveError, { fallback: 'تعذّر تحميل البيانات.' })}
         </p>
         {onRefresh && (
           <button
             onClick={onRefresh}
-            className="mt-4 inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="mt-4 inline-flex items-center justify-center rounded-warm bg-light-primary px-4 py-2 font-warm-label text-warm-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary"
           >
             حاول مرة أخرى
           </button>
@@ -162,14 +162,14 @@ export function DataTable<TData>({
 
   if (rows.length === 0) {
     return (
-      // Rendered INSIDE the same `rounded-xl border bg-card` frame as the
+      // Rendered INSIDE the same `rounded-warm-lg border bg-light-surface-container-lowest dark:bg-dark-surface-container` frame as the
       // populated table. It used to return the bare `EmptyState` before the
       // wrapper, so deleting the last row swapped a bordered card for an
       // inset dashed box and the whole page visibly jumped — an empty state
       // should not move the content around it. `border-0 bg-transparent my-0
       // rounded-none` strips EmptyState's own dashed box, which would otherwise
       // draw a second, nested border inside the card.
-      <div className="rounded-xl border bg-card shadow-sm">
+      <div className="rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest font-warm-body shadow-sm dark:border-dark-outline-variant dark:bg-dark-surface-container">
         <EmptyState
           className="my-0 rounded-none border-0 bg-transparent"
           icon={
@@ -194,7 +194,7 @@ export function DataTable<TData>({
   }
 
   return (
-    <div className="rounded-xl border bg-card shadow-sm">
+    <div className="rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest font-warm-body shadow-sm dark:border-dark-outline-variant dark:bg-dark-surface-container">
       <div className="overflow-x-auto">
         {/* `min-w-[720px]`: with only `w-full` the browser COMPRESSES columns to
             fit a 272px viewport instead of engaging the horizontal scroller — a
@@ -209,7 +209,7 @@ export function DataTable<TData>({
           <caption className="sr-only">{ariaLabel}</caption>
           <thead>
             {table.getHeaderGroups().map((headerGroup) => (
-              <tr key={headerGroup.id} className="border-b bg-muted/50 transition-colors">
+              <tr key={headerGroup.id} className="border-b border-light-outline-variant bg-light-surface-container transition-colors dark:border-dark-outline-variant dark:bg-dark-surface-container-high">
                 {headerGroup.headers.map((header) => {
                   const canSort = header.column.getCanSort();
                   const sorted = header.column.getIsSorted();
@@ -276,7 +276,7 @@ export function DataTable<TData>({
                           // beneath it on every table in the app and the two no
                           // longer read as one grid. Same vertical padding on
                           // both now means they match at any font size.
-                          'px-4 py-4 text-start align-middle font-semibold text-muted-foreground relative',
+                          'px-4 py-4 text-start align-middle font-warm-label text-warm-label-md text-light-on-surface-variant relative dark:text-dark-on-surface-variant',
                           // `whitespace-nowrap` on the header band. A long Arabic
                           // header ("اسم المورّد") used to wrap onto two or three
                           // lines while the body rows beneath stayed one line
@@ -301,9 +301,9 @@ export function DataTable<TData>({
                           // needs its OWN opaque background: the row's `bg-muted/50`
                           // is a translucent tint over the card, so a semi-transparent
                           // pinned cell would let the columns sliding underneath show
-                          // through it. `bg-muted` is the opaque equivalent, and
+                          // through it. `bg-light-surface-container dark:bg-dark-surface-container-high` is the opaque equivalent, and
                           // `z-20` keeps it above the pinned body cells (`z-10`).
-                          sticky && 'sticky end-0 z-20 bg-muted border-s border-border',
+                          sticky && 'sticky end-0 z-20 bg-light-surface-container border-s border-light-outline-variant dark:bg-dark-surface-container-high dark:border-dark-outline-variant',
                         )}
                       >
                       {canSort ? (
@@ -333,7 +333,7 @@ export function DataTable<TData>({
               // row changed, and the seam read as a rendering bug.
               <tr
                 key={row.id}
-                className="group border-b transition-colors hover:bg-primary/5 data-[state=selected]:bg-muted last:border-b-0"
+                className="group border-b border-light-outline-variant transition-colors hover:bg-light-surface-container data-[state=selected]:bg-light-surface-container-high last:border-b-0 dark:border-dark-outline-variant dark:hover:bg-dark-surface-container-high dark:data-[state=selected]:bg-dark-surface-container-highest"
               >
                 {row.getVisibleCells().map((cell) => {
                   const metaClass = (cell.column.columnDef.meta as Record<string, unknown> | undefined)?.className as string | undefined;
@@ -347,10 +347,10 @@ export function DataTable<TData>({
                         // Pinned actions cell. `end-0` (NOT `end-4`) because the
                         // cell's own `p-4` supplies the visual inset — an extra
                         // 16px offset would leave the row's edges ragged against
-                        // the table border. `bg-card` must be OPAQUE (rows are
+                        // the table border. `bg-light-surface-container-lowest dark:bg-dark-surface-container` must be OPAQUE (rows are
                         // otherwise transparent over the card) or the columns
                         // scrolling underneath show through the actions.
-                        sticky && 'sticky end-0 z-10 bg-card border-s border-border group-hover:bg-primary/5 group-data-[state=selected]:bg-muted',
+                        sticky && 'sticky end-0 z-10 bg-light-surface-container-lowest border-s border-light-outline-variant group-hover:bg-light-surface-container group-data-[state=selected]:bg-light-surface-container-high dark:bg-dark-surface-container dark:border-dark-outline-variant dark:group-hover:bg-dark-surface-container-high dark:group-data-[state=selected]:bg-dark-surface-container-highest',
                       )}
                     >
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}

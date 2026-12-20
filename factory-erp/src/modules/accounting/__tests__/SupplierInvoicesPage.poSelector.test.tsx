@@ -270,7 +270,7 @@ async function choosePo(dialog: HTMLElement, poNumber: string) {
 
 /** Line rows, located by the wrapper class `InvoiceLineRow` documents. */
 function lineRows(dialog: HTMLElement): HTMLElement[] {
-  return Array.from(dialog.querySelectorAll('div.flex.flex-col.gap-2.p-3.border.rounded-lg')) as HTMLElement[];
+  return Array.from(dialog.querySelectorAll('div.flex.flex-col.gap-2.p-3.border.rounded-warm-lg')) as HTMLElement[];
 }
 
 /**

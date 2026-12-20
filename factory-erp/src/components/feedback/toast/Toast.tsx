@@ -111,12 +111,12 @@ function ToastItem({
       // positive X moved the toast AWAY from its anchor and across the screen
       // instead of dismissing it off the near edge. AppLayout's sidebar handles
       // the same class correctly with an explicit `rtl:` variant.
-      className={`pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-lg border p-4 shadow-lg transition-all duration-300 ${removing ? 'translate-x-4 opacity-0 rtl:-translate-x-4' : 'translate-x-0 opacity-100'} ${bgMap[t.type]}`}
+      className={`pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-warm-lg border p-4 shadow-lg transition-all duration-300 ${removing ? 'translate-x-4 opacity-0 rtl:-translate-x-4' : 'translate-x-0 opacity-100'} ${bgMap[t.type]}`}
     >
       <div className="shrink-0 pt-0.5">{iconMap[t.type]}</div>
       <div className="flex-1 space-y-1">
         <p className="text-sm font-semibold">{t.title}</p>
-        {t.description && <p className="text-sm text-muted-foreground">{t.description}</p>}
+        {t.description && <p className="text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{t.description}</p>}
       </div>
       {(t.count ?? 1) > 1 && (
         // The count is what turns "six identical toasts" into "one condition,
@@ -125,7 +125,7 @@ function ToastItem({
         // or connectivity failure.
         <span
           aria-label={`تكرر ${t.count} مرات`}
-          className="shrink-0 rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-destructive"
+          className="shrink-0 rounded-full bg-light-error-container dark:bg-dark-error-container px-2 py-0.5 text-xs font-semibold tabular-nums text-light-error dark:text-dark-error"
         >
           {t.count}×
         </span>
@@ -133,7 +133,7 @@ function ToastItem({
       <button
         onClick={beginExit}
         aria-label="إغلاق التنبيه"
-        className="shrink-0 rounded-md p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="shrink-0 rounded-warm p-1 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />

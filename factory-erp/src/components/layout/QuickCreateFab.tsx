@@ -108,9 +108,9 @@ export function QuickCreateFab() {
             // fixed `min-w-[180px]` overflowed a 320px screen once the inline
             // inset was counted (audit F4). The menu keeps its `position: fixed`
             // parent, so it already escapes any table scroller.
-            className="absolute bottom-16 end-0 z-50 flex max-h-[70dvh] w-max min-w-[180px] max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto rounded-lg border bg-background p-2 shadow-xl animate-in fade-in slide-in-from-bottom-2"
+            className="absolute bottom-16 end-0 z-50 flex max-h-[70dvh] w-max min-w-[180px] max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest p-2 font-warm-body shadow-xl animate-in fade-in slide-in-from-bottom-2 dark:border-dark-outline-variant dark:bg-dark-surface-container"
           >
-            <span className="px-3 py-1 text-xs font-semibold text-muted-foreground">{t('quickCreate.title')}</span>
+            <span className="px-3 py-1 font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{t('quickCreate.title')}</span>
             {allowedActions.map((action) => (
               <button
                 key={action.to}
@@ -122,7 +122,7 @@ export function QuickCreateFab() {
                 }}
                 // `whitespace-nowrap` (audit F4): "أمر شراء جديد" used to wrap to
                 // two lines inside the narrow panel.
-                className="flex items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-start text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                className="flex items-center gap-2 whitespace-nowrap rounded-warm px-3 py-2 text-start font-warm-body text-warm-body-md font-medium text-light-on-surface transition-colors hover:bg-light-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
               >
                 <span className="flex-1">{t(action.labelKey)}</span>
               </button>
@@ -134,7 +134,7 @@ export function QuickCreateFab() {
       <button
         ref={triggerRef}
         onClick={() => setOpen((prev) => !prev)}
-        className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex h-12 w-12 items-center justify-center rounded-full bg-light-primary text-light-on-primary shadow-lg transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40 dark:bg-dark-primary dark:text-dark-on-primary dark:focus-visible:ring-dark-primary/40"
         title={t('quickCreate.title')}
         aria-label={t('quickCreate.title')}
         aria-expanded={open}

@@ -30,6 +30,12 @@ vi.mock('firebase/firestore', () => ({
 
 vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
+// The release path is an inventory write; the service now checks the permission
+// locally as well as in firestore.rules.
+vi.mock('../AuthorizationService', () => ({
+  AuthorizationService: { requirePermission: vi.fn(async () => ({ userId: 'u1', permissions: [] })) },
+}));
+
 vi.mock('../TransactionContext', () => ({
   runBusinessTransaction: async ({ operation, audit }: any) => {
     const ctx = {

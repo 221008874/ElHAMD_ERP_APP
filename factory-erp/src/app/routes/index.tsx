@@ -10,6 +10,7 @@ import { Permissions } from '../../constants/permissions';
 import type { Permission } from '../../types/firebase/roles';
 
 const DashboardPage = lazy(() => import('../pages/DashboardPage'));
+const ApprovalsPage = lazy(() => import('../pages/ApprovalsPage'));
 const NotFoundPage = lazy(() => import('../pages/NotFoundPage'));
 const LoginPage = lazy(() => import('../../modules/auth/pages/LoginPage'));
 const CategoriesPage = lazy(() => import('../../modules/master-data/pages/CategoriesPage'));
@@ -33,6 +34,7 @@ const StocktakesPage = lazy(() => import('../../modules/inventory/pages/Stocktak
 const ProcurementDashboardPage = lazy(() => import('../../modules/procurement/pages/ProcurementDashboardPage'));
 const RequisitionsPage = lazy(() => import('../../modules/procurement/pages/RequisitionsPage'));
 const PurchaseOrdersPage = lazy(() => import('../../modules/procurement/pages/PurchaseOrdersPage'));
+const PurchaseOrderDetailPage = lazy(() => import('../../modules/procurement/pages/PurchaseOrderDetailPage'));
 const GoodsReceiptsPage = lazy(() => import('../../modules/procurement/pages/GoodsReceiptsPage'));
 const ProductionDashboardPage = lazy(() => import('../../modules/production/pages/ProductionDashboardPage'));
 const BomsPage = lazy(() => import('../../modules/production/pages/BomsPage'));
@@ -159,6 +161,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to="/dashboard" replace /> },
       { path: 'dashboard', element: <DashboardPage /> },
+      { path: 'approvals', element: <ProtectedRouteConfig requiredPermissions={['procurement:read']}><ApprovalsPage /></ProtectedRouteConfig> },
       {
         path: 'master-data',
         children: [
@@ -211,6 +214,7 @@ export const router = createBrowserRouter([
           { path: 'dashboard', element: <ProcurementDashboardPage /> },
           { path: 'requisitions', element: <RequisitionsPage /> },
           { path: 'purchase-orders', element: <PurchaseOrdersPage /> },
+          { path: 'purchase-orders/:id', element: <PurchaseOrderDetailPage /> },
           { path: 'goods-receipts', element: <GoodsReceiptsPage /> },
         ],
       },

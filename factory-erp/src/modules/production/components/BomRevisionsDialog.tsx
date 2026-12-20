@@ -91,11 +91,11 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
       >
         {isLoading ? (
           <div className="flex items-center justify-center py-8">
-            <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+            <div className="h-8 w-8 animate-spin rounded-full border-4 border-light-primary border-t-transparent dark:border-dark-primary" />
           </div>
         ) : (
-          <div className="space-y-4">
-            <div className="rounded-md border">
+          <div className="flex flex-col gap-gutter-md font-warm-body">
+            <div className="rounded-warm-md border border-light-outline-variant dark:border-dark-outline-variant">
               {/* E2/E4: a 9-column table with `w-full` and no minimum — the
                   browser COMPRESSES the columns to fit the dialog body instead
                   of scrolling, so at 320px every cell wrapped mid-word. The
@@ -104,7 +104,7 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
               <table className="w-full min-w-[900px] text-sm">
                 <caption className="sr-only">مراجعات قائمة المواد</caption>
                 <thead>
-                  <tr className="border-b bg-muted/30 text-start text-muted-foreground">
+                  <tr className="border-b border-light-outline-variant bg-light-surface-container text-start font-warm-label text-warm-label-md text-light-on-surface-variant dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">
                     <th scope="col" className="px-4 py-2 whitespace-nowrap text-start">المراجعة</th>
                     <th scope="col" className="px-4 py-2 whitespace-nowrap text-start">الإصدار</th>
                     <th scope="col" className="px-4 py-2 whitespace-nowrap text-start">سبب التغيير</th>
@@ -116,34 +116,34 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
                     {canWrite && <th scope="col" className="px-4 py-2 whitespace-nowrap text-start">إجراءات</th>}
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
                   {revisions.length === 0 && (
                     <tr>
-                      <td colSpan={canWrite ? 9 : 8} className="px-4 py-6 text-center text-muted-foreground">
+                      <td colSpan={canWrite ? 9 : 8} className="px-4 py-6 text-center text-light-on-surface-variant dark:text-dark-on-surface-variant">
                         لا توجد مراجعات بعد.
                       </td>
                     </tr>
                   )}
                   {revisions.map((rev) => (
-                    <tr key={rev.id} className="border-b last:border-0">
-                      <td className="px-4 py-2 text-end tabular-nums"><bdi dir="ltr">v{rev.revisionNumber}</bdi></td>
-                      <td className="px-4 py-2"><bdi dir="ltr">{rev.version}</bdi></td>
+                    <tr key={rev.id} className="transition-colors hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container">
+                      <td className="px-4 py-2 text-end font-warm-mono text-warm-mono-sm tabular-nums"><bdi dir="ltr">v{rev.revisionNumber}</bdi></td>
+                      <td className="px-4 py-2 font-warm-mono text-warm-mono-sm"><bdi dir="ltr">{rev.version}</bdi></td>
                       {/* E7/D5: free text with no width bound — one long change
                           reason set the width of the whole table. `truncate`
                           is paired with `title` so the full text stays
                           reachable. */}
                       <td className="max-w-[220px] truncate px-4 py-2" title={rev.changeReason}>{rev.changeReason}</td>
                       <td className="hidden max-w-[160px] truncate px-4 py-2 md:table-cell" title={rev.changedByName ?? undefined}>{rev.changedByName ?? '—'}</td>
-                      <td className="hidden whitespace-nowrap px-4 py-2 lg:table-cell"><bdi dir="ltr">{fmtTimestamp(rev.createdAt)}</bdi></td>
-                      <td className="px-4 py-2 text-end tabular-nums"><bdi dir="ltr">{fmtNum(rev.items.length)}</bdi></td>
-                      <td className="px-4 py-2 text-end tabular-nums whitespace-nowrap">
-                        <bdi dir="ltr" className="font-mono">{fmtCurrency(rev.totalCost)}</bdi>
+                      <td className="hidden whitespace-nowrap px-4 py-2 font-warm-mono text-warm-mono-sm lg:table-cell"><bdi dir="ltr">{fmtTimestamp(rev.createdAt)}</bdi></td>
+                      <td className="px-4 py-2 text-end font-warm-mono text-warm-mono-sm tabular-nums"><bdi dir="ltr">{fmtNum(rev.items.length)}</bdi></td>
+                      <td className="px-4 py-2 text-end font-warm-mono text-warm-mono-sm tabular-nums whitespace-nowrap">
+                        <bdi dir="ltr">{fmtCurrency(rev.totalCost)}</bdi>
                         {bom && (
                           /* D: the `text-red-600` branch had no `dark:` pair, so
                              in dark theme it kept the light-theme red while the
                              green branch beside it switched — two different
                              dark-mode behaviours in one cell. */
-                          <span className={`me-2 text-xs ${costDiff(rev.totalCost) === 0 ? 'text-muted-foreground' : costDiff(rev.totalCost) > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-700 dark:text-green-400'}`}>
+                          <span className={`me-2 text-xs ${costDiff(rev.totalCost) === 0 ? 'text-light-on-surface-variant dark:text-dark-on-surface-variant' : costDiff(rev.totalCost) > 0 ? 'text-light-error dark:text-dark-error' : 'text-light-success dark:text-dark-success'}`}>
                             ({costDiff(rev.totalCost) === 0 ? 'بلا فرق' : <><bdi dir="ltr">{costDiff(rev.totalCost) > 0 ? '+' : ''}{fmtCurrency(costDiff(rev.totalCost))}</bdi> عن الحالي</>})
                           </span>
                         )}
@@ -155,18 +155,18 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
                         <td className="px-4 py-2">
                           {/* E11: `flex-wrap` so two inline text actions never
                               widen the cell; each is a 44px touch target. */}
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1">
                             {rev.status === 'draft' && (
                               <>
                                 <button
                                   onClick={() => setApproveId(rev.id)}
-                                  className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-green-700 hover:bg-green-500/10 hover:underline dark:text-green-400 dark:hover:bg-green-500/20 sm:min-h-8"
+                                  className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm px-2 font-warm-label text-warm-label-sm text-light-success transition-colors hover:bg-light-success-container/40 dark:text-dark-success dark:hover:bg-dark-success-container/40"
                                 >
                                   اعتماد
                                 </button>
                                 <button
                                   onClick={() => setSupersedeId(rev.id)}
-                                  className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:underline sm:min-h-8"
+                                  className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm px-2 font-warm-label text-warm-label-sm text-light-on-surface-variant transition-colors hover:bg-light-surface-container dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container"
                                 >
                                   إلغاء
                                 </button>
@@ -183,10 +183,10 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
             </div>
 
             {canWrite && (
-              <div className="space-y-3 rounded-md border border-dashed p-4">
-                <p className="text-sm font-medium">إنشاء مراجعة جديدة</p>
+              <div className="flex flex-col gap-gutter-sm rounded-warm-md border border-dashed border-light-outline-variant p-gutter-md dark:border-dark-outline-variant">
+                <p className="font-warm-label text-warm-label-lg text-light-on-surface dark:text-dark-on-surface">إنشاء مراجعة جديدة</p>
                 {bom && (
-                  <div className="space-y-1 rounded-md bg-muted/30 p-3 text-sm text-muted-foreground">
+                  <div className="flex flex-col gap-1 rounded-warm bg-light-surface-container-low p-gutter-md font-warm-body text-warm-body-sm text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">
                     <p>عدد البنود: <bdi dir="ltr">{fmtNum(bom.items.length)}</bdi></p>
                     <p>التكلفة الإجمالية المخزنة: <bdi dir="ltr">{fmtCurrency(bom.totalCost)}</bdi></p>
                     <p>
@@ -219,29 +219,31 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
                     <p>ستنسخ هذه المراجعة البنود الحالية كما هي دون تعديل.</p>
                   </div>
                 )}
-                <div className="grid gap-3 sm:grid-cols-[120px_1fr]">
+                <div className="grid gap-gutter-sm sm:grid-cols-[160px_1fr]">
                   <input
                     value={version}
                     onChange={(e) => setVersion(e.target.value)}
                     placeholder="الإصدار (مثال: 2.0)"
                     aria-label="الإصدار الجديد"
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm leading-snug ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="flex min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-warm-mono text-warm-mono-sm text-light-on-surface placeholder:text-light-on-surface-variant focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus-visible:ring-dark-primary"
                   />
                   <input
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                     placeholder="سبب التغيير"
                     aria-label="سبب التغيير"
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm leading-snug ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="flex min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-warm-body text-warm-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus-visible:ring-dark-primary"
                   />
                 </div>
-                <button
-                  onClick={handleCreate}
-                  disabled={createMutation.isPending || !version.trim() || !reason.trim()}
-                  className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-md shadow-primary/25 ring-offset-background transition-all hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
-                >
-                  {createMutation.isPending ? 'جاري الإنشاء...' : 'إنشاء المراجعة'}
-                </button>
+                <div className="flex justify-end">
+                  <button
+                    onClick={handleCreate}
+                    disabled={createMutation.isPending || !version.trim() || !reason.trim()}
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-warm bg-light-primary px-gutter-md font-warm-label text-warm-label-md text-light-on-primary transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:pointer-events-none disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary"
+                  >
+                    {createMutation.isPending ? 'جاري الإنشاء...' : 'إنشاء المراجعة'}
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -273,16 +275,16 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
             from the old sentence is below. */}
         {approveRev && bom && (
           <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
-            <dt className="text-muted-foreground">المراجعة</dt>
+            <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">المراجعة</dt>
             <dd className="min-w-0 break-words"><bdi dir="ltr">v{approveRev.revisionNumber}</bdi></dd>
-            <dt className="text-muted-foreground">الإصدار</dt>
+            <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">الإصدار</dt>
             <dd className="min-w-0 break-words"><bdi dir="ltr">{approveRev.version}</bdi></dd>
-            <dt className="text-muted-foreground">البنود</dt>
+            <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">البنود</dt>
             <dd className="min-w-0 break-words"><bdi dir="ltr">{fmtNum(approveRev.items.length)}</bdi></dd>
-            <dt className="text-muted-foreground">التكلفة</dt>
+            <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">التكلفة</dt>
             <dd className="min-w-0 break-words"><bdi dir="ltr">{fmtCurrency(approveRev.totalCost)}</bdi></dd>
-            <dt className="text-muted-foreground">النتيجة</dt>
-            <dd className="min-w-0 break-words text-muted-foreground">
+            <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">النتيجة</dt>
+            <dd className="min-w-0 break-words text-light-on-surface-variant dark:text-dark-on-surface-variant">
               سيرحَّل الإصدار والبنود والتكلفة إلى القائمة الحالية، وستُستبدل أي مراجعة معتمدة سابقة، وستستخدم أوامر الإنتاج الجديدة البنود الجديدة.
             </dd>
           </dl>
@@ -311,16 +313,16 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
       >
         {supersedeRev && bom && (
           <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
-            <dt className="text-muted-foreground">المراجعة</dt>
+            <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">المراجعة</dt>
             <dd className="min-w-0 break-words"><bdi dir="ltr">v{supersedeRev.revisionNumber}</bdi></dd>
-            <dt className="text-muted-foreground">الإصدار</dt>
+            <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">الإصدار</dt>
             <dd className="min-w-0 break-words"><bdi dir="ltr">{supersedeRev.version}</bdi></dd>
-            <dt className="text-muted-foreground">سبب التغيير</dt>
+            <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">سبب التغيير</dt>
             <dd className="min-w-0 break-words">{supersedeRev.changeReason}</dd>
-            <dt className="text-muted-foreground">الإصدار الحالي</dt>
+            <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">الإصدار الحالي</dt>
             <dd className="min-w-0 break-words"><bdi dir="ltr">{bom.version}</bdi></dd>
-            <dt className="text-muted-foreground">النتيجة</dt>
-            <dd className="min-w-0 break-words text-muted-foreground">
+            <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">النتيجة</dt>
+            <dd className="min-w-0 break-words text-light-on-surface-variant dark:text-dark-on-surface-variant">
               ستبقى مسودة ملغاة ولن تؤثر على القائمة الحالية أو أوامر الإنتاج.
             </dd>
           </dl>

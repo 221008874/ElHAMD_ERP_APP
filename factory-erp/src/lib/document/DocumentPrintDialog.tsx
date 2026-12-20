@@ -57,7 +57,7 @@ export function DocumentPrintDialog({
       aria-labelledby={titleId}
       dir="rtl"
     >
-      <div className="mx-auto my-6 w-[210mm] max-w-[95vw] rounded-lg bg-white shadow-xl print:m-0 print:w-auto print:max-w-none print:rounded-none print:shadow-none">
+      <div className="mx-auto my-6 w-[210mm] max-w-[95vw] rounded-warm-lg bg-white shadow-xl print:m-0 print:w-auto print:max-w-none print:rounded-none print:shadow-none">
         {/* flex-wrap + min-w-0: at 320px a non-wrapping heading pushed the
             print/close pair clean off the sheet -- the only controls it had. */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 print:hidden">
@@ -67,13 +67,13 @@ export function DocumentPrintDialog({
           <div className="flex shrink-0 items-center gap-2">
             <button
               onClick={() => window.print()}
-              className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+              className="inline-flex h-8 items-center rounded-warm bg-light-primary dark:bg-dark-primary px-3 text-sm font-medium text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container"
             >
               طباعة
             </button>
             <button
               onClick={onClose}
-              className="inline-flex h-8 items-center rounded-md border px-3 text-sm hover:bg-muted"
+              className="inline-flex h-8 items-center rounded-warm border px-3 text-sm hover:bg-muted"
             >
               إغلاق
             </button>

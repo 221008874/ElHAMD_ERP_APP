@@ -25,7 +25,7 @@ import { Permissions } from '../constants/permissions';
 import { accountingSettingsService } from './AccountingService';
 import { accountingEventHandler } from './AccountingEventHandler';
 import { assertDocumentCurrency, resolveConfiguredBaseCurrency } from '../lib/currency';
-import { assertNotInFuture, assertOnOrAfter, assertDateWindowSelfConsistent } from './dateCompatibility';
+import { assertNotInFuture, assertOnOrAfter, assertDateWindowSelfConsistent, tryToMillis } from './dateCompatibility';
 
 const CREDIT_RESERVATION_TTL_MS = 5 * 60 * 1000;
 
@@ -554,7 +554,13 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
       // (`createInvoice`), so no customer lookup is needed here — and using the
       // snapshot is the point: a rename after the invoice was raised must not
       // rewrite the description of a posted ledger entry.
-      const entryDate = invoice.invoiceDate instanceof Date ? invoice.invoiceDate : new Date();
+      // `CustomerInvoice.invoiceDate` is a Firestore `Timestamp` at runtime
+      // (see types/firebase/customer_invoices.ts), so `instanceof Date` was
+      // ALWAYS false and the journal entry was silently dated today instead of
+      // the invoice date -- which also put it in the wrong fiscal period.
+      // tryToMillis accepts Timestamp | Date | string | number.
+      const invoiceDateMs = tryToMillis(invoice.invoiceDate);
+      const entryDate = invoiceDateMs === null ? new Date() : new Date(invoiceDateMs);
       const entryId = await accountingEventHandler.emit({
         eventType: 'CUSTOMER_INVOICE',
         sourceDocumentId: id,
@@ -634,42 +640,6 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
       cancelledAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
     }, userId, userEmail);
-  }
-
-  /** Apply payment to invoice (updates paidAmount, balance, status). */
-  async applyPayment(
-    invoiceId: string,
-    amount: number,
-    _paymentId: string,
-    userId: string,
-    userEmail: string,
-  ): Promise<CustomerInvoice> {
-    const invoice = await this.getById(invoiceId);
-    if (!invoice) throw new Error('Invoice not found');
-    if (invoice.status === 'cancelled') throw new Error('Cannot apply payment to cancelled invoice');
-
-    const newPaidAmount = invoice.paidAmount + amount;
-    const newBalance = invoice.total - newPaidAmount;
-
-    let newStatus: CustomerInvoiceStatus;
-    if (newBalance <= 0.005) {
-      newStatus = 'paid';
-    } else if (newPaidAmount > 0) {
-      newStatus = 'partially_paid';
-    } else {
-      newStatus = invoice.status;
-    }
-
-    await this.updateWithAudit(invoiceId, {
-      paidAmount: newPaidAmount,
-      balance: Math.max(0, newBalance),
-      status: newStatus,
-      updatedAt: Timestamp.now(),
-    }, userId, userEmail);
-
-    const updatedInvoice = await this.getById(invoiceId);
-    if (!updatedInvoice) throw new Error('Invoice not found after update');
-    return updatedInvoice;
   }
 
   /** Get AR Aging report. */

@@ -120,7 +120,7 @@ function openDialog() {
 
 function addLine(dialog: HTMLElement) {
   fireEvent.click(within(dialog).getByRole('button', { name: 'إضافة بند' }));
-  const rows = dialog.querySelectorAll('div.flex.flex-col.gap-2.p-3.border.rounded-lg');
+  const rows = dialog.querySelectorAll('div.flex.flex-col.gap-2.p-3.border.rounded-warm-lg');
   const row = rows[rows.length - 1];
   if (!row) throw new Error('invoice line row not rendered');
   return row as HTMLElement;

@@ -3,6 +3,8 @@ import { BaseService, type PaginatedResult } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { runBusinessTransaction } from './TransactionContext';
+import { AuthorizationService } from './AuthorizationService';
+import { Permissions } from '../constants/permissions';
 import type { StockLot, StockLotCreate, StockLotUpdate, StockLotListParams } from '../types/firebase';
 
 /** Quantities are fractional; keep hold arithmetic exact to 6dp like the rest of the inventory module. */
@@ -55,7 +57,19 @@ export class LotService extends BaseService<StockLot> {
     super(COLLECTIONS.STOCK_LOTS);
   }
 
+  /**
+   * Every lot mutation is an inventory write, and `firestore.rules` already
+   * requires `inventory:write` for it. The service-layer check exists so a
+   * caller without the permission gets a clear, local refusal (and an Arabic
+   * message through the UI) instead of a raw PERMISSION_DENIED from the
+   * database -- the convention every other inventory service follows.
+   */
+  private async assertCanWrite(): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+  }
+
   async createLot(data: StockLotCreate): Promise<StockLot> {
+    await this.assertCanWrite();
     if (!Number.isFinite(data.quantity) || data.quantity < 0) {
       throw new Error('Lot quantity must be a non-negative number');
     }
@@ -91,6 +105,7 @@ export class LotService extends BaseService<StockLot> {
   }
 
   async updateLot(id: string, data: StockLotUpdate): Promise<void> {
+    await this.assertCanWrite();
     if ('quantity' in data || 'reservedQuantity' in data || 'quarantinedQuantity' in data || 'availableQuantity' in data) {
       throw new Error('Lot quantities cannot be edited directly; use inventory receive, consume, or transfer operations');
     }
@@ -291,6 +306,7 @@ export class LotService extends BaseService<StockLot> {
     userEmail: string,
     opts: { overrideReason?: string } = {},
   ): Promise<void> {
+    await this.assertCanWrite();
     const initial = await this.getById(lotId);
     if (!initial) throw new Error('Lot not found');
     const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(
@@ -359,6 +375,7 @@ export class LotService extends BaseService<StockLot> {
     userEmail: string,
     opts: { overrideReason?: string } = {},
   ): Promise<void> {
+    await this.assertCanWrite();
     if (!(quantity > 0)) throw new Error('Reserved quantity must be positive');
     const initial = await this.getById(lotId);
     if (!initial) throw new Error('Lot not found');
@@ -415,6 +432,7 @@ export class LotService extends BaseService<StockLot> {
     userId: string,
     userEmail: string,
   ): Promise<void> {
+    await this.assertCanWrite();
     if (!(quantity > 0)) throw new Error('Release quantity must be positive');
     const initial = await this.getById(lotId);
     if (!initial) throw new Error('Lot not found');
@@ -485,6 +503,7 @@ private async applyLotHold(
     hold: boolean,
     lotPatch: Partial<StockLot>,
   ): Promise<void> {
+    await this.assertCanWrite();
     await runBusinessTransaction({
       operation: async (ctx) => {
         const lotRef = ctx.docRef(COLLECTIONS.STOCK_LOTS, lotId);

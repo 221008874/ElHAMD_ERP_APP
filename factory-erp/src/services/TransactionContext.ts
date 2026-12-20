@@ -384,16 +384,20 @@ export async function runBusinessBatch<T>(
         action: entry.action,
         resource: entry.resource,
         resourceId: entry.resourceId,
-          userId,
-          userEmail,
-          details: redactAuditMetadata(entry.metadata, entry.resource),
-          timestamp: serverTimestamp(),
-        });
-      }
+        userId,
+        userEmail,
+        details: redactAuditMetadata(entry.metadata, entry.resource),
+        timestamp: serverTimestamp(),
+      });
+    }
 
-      ctx.flush();
+    ctx.flush();
 
-      await batch.commit();
+    // Exactly one commit, after every audit entry and every ctx.flush() write
+    // has been staged. It must stay outside the loop above: a per-iteration
+    // commit would both drop the later audit entries and throw on the second
+    // commit ("A write batch can no longer be used after commit()").
+    await batch.commit();
   } catch (error) {
     throw new TransactionError(
       error instanceof Error ? error.message : 'Batch write failed',

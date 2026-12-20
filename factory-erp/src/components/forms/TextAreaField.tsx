@@ -34,18 +34,18 @@ export const TextAreaField = forwardRef<HTMLTextAreaElement, TextAreaFieldProps>
             // would collapse it to a two-line 40px box and make long notes
             // unreadable. `leading-snug` on the box keeps Arabic line
             // breathing room, matching the label.
-            'flex min-h-[80px] w-full rounded-md border bg-background px-3 py-2 text-sm leading-snug ring-offset-background shadow-xs transition-colors',
+            'flex min-h-[80px] w-full rounded-warm border bg-light-surface-container-lowest dark:bg-dark-surface-container px-3 py-2 text-sm leading-snug ring-offset-background shadow-xs transition-colors',
             'placeholder:text-muted-foreground',
             'hover:border-ring/60',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:border-ring',
             'disabled:cursor-not-allowed disabled:opacity-50',
-            error ? 'border-destructive focus-visible:ring-destructive/40' : 'border-input',
+            error ? 'border-destructive focus-visible:ring-destructive/40' : 'border-light-outline-variant dark:border-dark-outline-variant',
             className,
           )}
           {...props}
         />
         {error && (
-          <p role="alert" className="text-sm text-destructive">{error}</p>
+          <p role="alert" className="text-sm text-light-error dark:text-dark-error">{error}</p>
         )}
       </div>
     );

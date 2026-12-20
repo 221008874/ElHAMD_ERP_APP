@@ -68,7 +68,7 @@ function AppInitializer({ children }: { children: React.ReactNode }) {
 
   if (!isInitialized) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
+      <div className="flex min-h-screen items-center justify-center bg-light-surface-container-lowest dark:bg-dark-surface-container">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
         {/* `authStore.initialize` only sets `isInitialized` once
             `onAuthStateChanged` invokes its callback. If Firebase stalls during

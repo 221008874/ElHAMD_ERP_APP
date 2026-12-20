@@ -220,6 +220,15 @@ export class InventoryService {
           minimumStockLevel: 0,
         } as StockLevel;
       },
+      // A quantity delta is a stock-affecting write: without this entry the
+      // balance moved with no trace of who moved it or by how much, while every
+      // sibling inventory operation was audited.
+      audit: {
+        action: 'STOCK_UPDATED',
+        resource: COLLECTIONS.STOCK_LEVELS,
+        resourceId: stockLevelId,
+        metadata: { productId, warehouseId, delta, productName: productName ?? null, productCode: productCode ?? null },
+      },
     });
   }
 

@@ -1560,42 +1560,6 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
     }, userId, userEmail);
   }
 
-  /** Apply payment to invoice (updates paidAmount, balance, status). */
-  async applyPayment(
-    invoiceId: string,
-    amount: number,
-    _paymentId: string,
-    userId: string,
-    userEmail: string,
-  ): Promise<SupplierInvoice> {
-    const invoice = await this.getById(invoiceId);
-    if (!invoice) throw new Error('Invoice not found');
-    if (invoice.status === 'cancelled') throw new Error('Cannot apply payment to cancelled invoice');
-
-    const newPaidAmount = invoice.paidAmount + amount;
-    const newBalance = invoice.total - newPaidAmount;
-
-    let newStatus: SupplierInvoiceStatus;
-    if (newBalance <= 0.005) {
-      newStatus = 'paid';
-    } else if (newPaidAmount > 0) {
-      newStatus = 'partially_paid';
-    } else {
-      newStatus = invoice.status;
-    }
-
-    await this.updateWithAudit(invoiceId, {
-      paidAmount: newPaidAmount,
-      balance: Math.max(0, newBalance),
-      status: newStatus,
-      updatedAt: Timestamp.now(),
-    }, userId, userEmail);
-
-    const updatedInvoice = await this.getById(invoiceId);
-    if (!updatedInvoice) throw new Error('Invoice not found after update');
-    return updatedInvoice;
-  }
-
   /**
    * Get AP Aging report.
    *
@@ -1603,7 +1567,7 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
    * `posted`/`partially_paid`) aged from the invoice due date against an
    * as-of date. The `balance` field is the domain-canonical outstanding
    * amount (invoice total minus valid allocations and credits, maintained
-   * by applyPayment / reversePayment), so no separate allocation walk is
+   * by postPayment / reversePayment), so no separate allocation walk is
    * required.
    */
   async getApAging(asOfDate: Date = new Date()): Promise<ApAgingBucket[]> {

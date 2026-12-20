@@ -1,27 +1,69 @@
-import { useState, useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
-import { useSalesDeliveries, useSalesOrders, useCompleteDelivery, useShipDelivery, useCreateSalesReturn, usePostSalesReturn, useSalesReturns } from '../hooks/useSales';
+import {
+  createColumnHelper,
+  flexRender,
+  getCoreRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  useReactTable,
+  type SortingState,
+} from '@tanstack/react-table';
+import {
+  Ban,
+  CircleAlert,
+  CircleCheck,
+  Info,
+  Lock,
+  Package,
+  Printer,
+  RotateCcw,
+  Search,
+  TriangleAlert,
+  Truck,
+  X,
+} from 'lucide-react';
+import {
+  useSalesDeliveries,
+  useSalesOrders,
+  useCompleteDelivery,
+  useShipDelivery,
+  useCreateSalesReturn,
+  usePostSalesReturn,
+  useSalesReturns,
+} from '../hooks/useSales';
 import { useReferenceData } from '../../../hooks/useReferenceData';
 import { useOpenNcrsForProducts } from '../../quality/hooks/useQuality';
-import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { StatusBadge } from '../../../components/data-display/StatusBadge';
-import { DataTable } from '../../../components/data-table/DataTable';
-import { PaginationControls } from '../../../components/data-table/PaginationControls';
-import { TableToolbar } from '../../../components/data-table/TableToolbar';
-import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { DocPrintDialog, type DocLine } from '../../../components/feedback/DocPrintDialog';
+import { PostingGateAlert } from '../../../components/forms/PostingGateAlert';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
 import { toBusinessReportData } from '../../../lib/document/legacy';
 import { arDate } from '../../../lib/arLocale';
-import { DocumentExportMenu } from '../../../components/feedback/DocumentExportMenu';
+import { cn } from '../../../lib/utils';
+import { statusLabelsAr } from '../../../components/data-display/statusLabelsAr';
 import type { Delivery } from '../../../types/firebase/deliveries';
 import type { Timestamp } from 'firebase/firestore';
 import { useUserList } from '../../../hooks/useUsers';
 import { usePostingGate } from '../../../hooks/usePostingGate';
-import { PostingGateAlert } from '../../../components/forms/PostingGateAlert';
 import { toUserMessage } from '../../../lib/errorMessages';
+import {
+  DeliveryDialog,
+  deliveryDialogCancelButton,
+  deliveryDialogDestructiveButton,
+  deliveryDialogPrimaryButton,
+  deliveryFieldClass,
+  deliveryFieldLabelClass,
+} from '../components/delivery-dialog';
+import { DeliveryExportMenu } from '../components/delivery-export-menu';
+
+/**
+ * How long the skeleton may animate before the page admits it cannot load.
+ * Same contract the shared DataTable enforced: an offline Firestore stream over
+ * an empty cache never resolves nor rejects, so the error branch would be
+ * unreachable without a stall timeout.
+ */
+const LOADING_TIMEOUT_MS = 15_000;
 
 /**
  * Client-side search predicate (display only). Movement `?search=` deep-links
@@ -41,9 +83,102 @@ export function deliveryMatchesSearch(d: Delivery, rawSearch: string): boolean {
     .includes(trimmed.toLowerCase());
 }
 
+const statusTone: Record<string, string> = {
+  pending: 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container',
+  shipped: 'bg-light-info-container text-light-on-info-container dark:bg-dark-info-container dark:text-dark-on-info-container',
+  completed: 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container',
+  cancelled: 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container',
+};
+
+/** Status pill: colour + icon + the shared Arabic label (never colour alone). */
+function DeliveryStatusPill({ status }: { status: string }) {
+  const key = status.toLowerCase();
+  const label = statusLabelsAr[status] ?? statusLabelsAr[key];
+  const Icon = key === 'completed' ? CircleCheck : key === 'shipped' ? Truck : key === 'cancelled' ? Ban : Package;
+  return (
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 font-warm-label text-warm-label-sm',
+        statusTone[key] ?? 'bg-light-surface-container text-light-on-surface dark:bg-dark-surface-container dark:text-dark-on-surface',
+      )}
+    >
+      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+      {label ?? <bdi dir="ltr">{status}</bdi>}
+    </span>
+  );
+}
+
+function SortCaret({ direction }: { direction: 'asc' | 'desc' }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="ms-1 h-3.5 w-3.5"
+    >
+      {direction === 'asc' ? <polyline points="18 15 12 9 6 15" /> : <polyline points="6 9 12 15 18 9" />}
+    </svg>
+  );
+}
+
+function PagerChevron({ direction, double = false }: { direction: 'prev' | 'next'; double?: boolean }) {
+  const single = direction === 'prev' ? '15 18 9 12 15 6' : '9 18 15 12 9 6';
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="rtl:scale-x-[-1]"
+    >
+      {double ? (
+        direction === 'prev' ? (
+          <>
+            <polyline points="11 17 6 12 11 7" />
+            <polyline points="18 17 13 12 18 7" />
+          </>
+        ) : (
+          <>
+            <polyline points="13 17 18 12 13 7" />
+            <polyline points="6 17 11 12 6 7" />
+          </>
+        )
+      ) : (
+        <polyline points={single} />
+      )}
+    </svg>
+  );
+}
+
+function pagerButtonClass(disabled: boolean): string {
+  return cn(
+    'inline-flex h-10 w-10 items-center justify-center rounded-warm border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary',
+    disabled
+      ? 'cursor-not-allowed border-light-outline-variant text-light-on-surface-variant opacity-50 dark:border-dark-outline-variant dark:text-dark-on-surface-variant'
+      : 'border-light-outline-variant text-light-on-surface hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-on-surface dark:hover:bg-dark-surface-container',
+  );
+}
+
+function Spinner() {
+  return <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" />;
+}
+
 export default function DeliveriesPage() {
   const { hasPermission } = useAuthStore();
-  const { data: deliveries, isLoading } = useSalesDeliveries();
+  const { data: deliveries, isLoading, error, refetch } = useSalesDeliveries();
   const { data: orders } = useSalesOrders();
   const completeDelivery = useCompleteDelivery();
   const shipDelivery = useShipDelivery();
@@ -92,7 +227,26 @@ export default function DeliveriesPage() {
   const completeGate = usePostingGate('salesDelivery', { entryDate: today });
   const returnGate = usePostingGate('salesReturn', { entryDate: today });
 
-  const handleSearch = useCallback((value: string) => setSearch(value), []);
+  // Stall detection (same contract as the shared DataTable): a read that never
+  // resolves must become a visible, retryable error instead of a spinner.
+  const [wasLoading, setWasLoading] = useState(!!isLoading);
+  const [stalled, setStalled] = useState(false);
+  if (wasLoading !== !!isLoading) {
+    setWasLoading(!!isLoading);
+    if (!isLoading) setStalled(false);
+  }
+  useEffect(() => {
+    if (!isLoading) return;
+    const timer = window.setTimeout(() => setStalled(true), LOADING_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [isLoading]);
+  const effectiveError = error ?? (stalled ? new Error('تعذّر تحميل البيانات — قد يكون الاتصال بالإنترنت منقطعًا.') : null);
+  const showSkeleton = isLoading && !stalled;
+
+  const handleSearch = useCallback((value: string) => {
+    setSearch(value);
+    setPagination((prev) => (prev.pageIndex === 0 ? prev : { ...prev, pageIndex: 0 }));
+  }, []);
 
   const soNumber = useMemo(() => {
     const map = new Map<string, string>();
@@ -134,31 +288,42 @@ export default function DeliveriesPage() {
   const columns = [
     deliveryColumnHelper.accessor('deliveryNumber', {
       header: 'رقم التوصيل',
-      cell: (info) => <span className="whitespace-nowrap font-medium">{info.getValue()}</span>,
+      cell: (info) => (
+        <span className="whitespace-nowrap font-warm-mono text-warm-mono-md font-semibold text-light-primary dark:text-dark-primary" dir="ltr">
+          {info.getValue()}
+        </span>
+      ),
     }),
     deliveryColumnHelper.accessor((d) => soNumber(d.salesOrderId), {
       id: 'salesOrder',
       header: 'أمر البيع',
       cell: (info) => (
-        <Link to="/sales/orders" className="whitespace-nowrap text-primary hover:underline text-xs">{info.getValue()}</Link>
+        <Link
+          to="/sales/orders"
+          className="whitespace-nowrap font-warm-mono text-warm-mono-sm text-light-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:text-dark-primary dark:focus-visible:ring-dark-primary"
+        >
+          {info.getValue()}
+        </Link>
       ),
     }),
     deliveryColumnHelper.accessor((d) => customerName(d.customerId), {
       id: 'customer',
       header: 'العميل',
-      cell: (info) => info.getValue(),
+      cell: (info) => (
+        <span className="font-warm-label text-warm-label-md text-light-on-surface dark:text-dark-on-surface">{info.getValue()}</span>
+      ),
     }),
     deliveryColumnHelper.display({
       id: 'items',
       header: 'الأصناف',
-      // E2/E7: secondary + free text → steps in at `lg`, and each line is
-      // width-bounded with a `title` (D5) so one long product name cannot set
-      // the width of the whole table.
+      // Each line is width-bounded with a `title` so one long product name
+      // cannot set the width of the whole table. Secondary column: it steps in
+      // at `lg`, keeping the responsive ladder the page always had.
       meta: { className: 'hidden lg:table-cell' },
       cell: (info) => {
         const d = info.row.original;
         return (
-          <div className="text-xs">
+          <div className="font-warm-body text-warm-body-sm text-light-on-surface dark:text-dark-on-surface">
             {d.items.slice(0, 2).map((it) => (
               <div
                 key={it.productId}
@@ -169,12 +334,12 @@ export default function DeliveriesPage() {
                 {/* C11: `×` is bidi-neutral between an Arabic name and a Latin
                     numeral, so it migrates to the wrong side; hide it from AT
                     and isolate the figure instead. */}
-                <span aria-hidden="true" className="text-muted-foreground"> × </span>
+                <span aria-hidden="true" className="text-light-on-surface-variant dark:text-dark-on-surface-variant"> × </span>
                 <bdi>{`${it.quantity} ${it.unit}`}</bdi>
               </div>
             ))}
             {d.items.length > 2 && (
-              <div className="text-muted-foreground">{`+${d.items.length - 2} أصناف أخرى`}</div>
+              <div className="text-light-on-surface-variant dark:text-dark-on-surface-variant">{`+${d.items.length - 2} أصناف أخرى`}</div>
             )}
           </div>
         );
@@ -188,13 +353,24 @@ export default function DeliveriesPage() {
         const d = info.row.original;
         const order = orderById.get(d.salesOrderId);
         const deliveryQty = d.items.reduce((s, it) => s + it.quantity, 0);
-        if (!order) return <span className="text-xs">التوصيل <bdi>{deliveryQty}</bdi></span>;
+        if (!order) {
+          return (
+            <span className="whitespace-nowrap font-warm-body text-warm-body-sm">
+              التوصيل <bdi className="font-warm-mono">{deliveryQty}</bdi>
+            </span>
+          );
+        }
         const orderedTotal = order.items.reduce((s, it) => s + it.quantity, 0);
         const soRemaining = Math.max(0, orderedTotal - (completedBySO.total.get(d.salesOrderId) ?? 0));
         return (
-          <div className="whitespace-nowrap text-xs">
-            <div>التوصيل <bdi>{deliveryQty}</bdi></div>
-            <div className="text-muted-foreground">{`متبقي الطلب ${soRemaining} / مطلوب ${orderedTotal}`}</div>
+          <div className="whitespace-nowrap">
+            <div className="flex items-center gap-1 font-warm-mono text-warm-mono-sm font-semibold tabular-nums text-light-on-surface dark:text-dark-on-surface">
+              <span className="font-warm-body text-warm-body-sm font-normal text-light-on-surface-variant dark:text-dark-on-surface-variant">التوصيل</span>
+              <bdi dir="ltr">{deliveryQty}</bdi>
+            </div>
+            <div className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {`متبقي الطلب ${soRemaining} / مطلوب ${orderedTotal}`}
+            </div>
           </div>
         );
       },
@@ -203,17 +379,30 @@ export default function DeliveriesPage() {
       id: 'createdAt',
       header: 'تاريخ الإنشاء',
       meta: { className: 'hidden md:table-cell whitespace-nowrap' },
-      cell: (info) => <span className="whitespace-nowrap text-xs text-muted-foreground">{fmtDate(info.row.original.createdAt)}</span>,
+      cell: (info) => (
+        <span className="whitespace-nowrap font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          {fmtDate(info.row.original.createdAt)}
+        </span>
+      ),
     }),
     deliveryColumnHelper.accessor((d) => d.shippedAt?.toDate?.().getTime() ?? 0, {
       id: 'shippedAt',
       header: 'تاريخ الشحن',
       meta: { className: 'hidden lg:table-cell whitespace-nowrap' },
-      cell: (info) => <span className="whitespace-nowrap text-xs text-muted-foreground">{info.row.original.shippedAt ? fmtDate(info.row.original.shippedAt) : '—'}</span>,
+      cell: (info) => {
+        const shippedAt = info.row.original.shippedAt;
+        return shippedAt ? (
+          <span className="whitespace-nowrap font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            {fmtDate(shippedAt)}
+          </span>
+        ) : (
+          <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>
+        );
+      },
     }),
     deliveryColumnHelper.accessor('status', {
       header: 'الحالة',
-      cell: (info) => <StatusBadge status={info.getValue()} />,
+      cell: (info) => <DeliveryStatusPill status={info.getValue()} />,
     }),
     deliveryColumnHelper.accessor((d) => d.carrier ?? '', {
       id: 'carrier',
@@ -222,11 +411,16 @@ export default function DeliveriesPage() {
       cell: (info) => {
         const d = info.row.original;
         return d.carrier ? (
-          <span title={`${d.carrier}${d.trackingNumber ? ` / ${d.trackingNumber}` : ''}`} className="block max-w-[180px] truncate text-xs">
-            {d.carrier}{d.trackingNumber ? ` / ${d.trackingNumber}` : ''}
-          </span>
+          <div className="max-w-[180px] whitespace-nowrap">
+            <div title={d.carrier} className="truncate font-warm-body text-warm-body-sm">{d.carrier}</div>
+            {d.trackingNumber && (
+              <div className="truncate font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">
+                {d.trackingNumber}
+              </div>
+            )}
+          </div>
         ) : (
-          <span className="text-xs text-muted-foreground">-</span>
+          <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>
         );
       },
     }),
@@ -234,61 +428,64 @@ export default function DeliveriesPage() {
       id: 'warehouse',
       header: 'المستودع',
       meta: { className: 'hidden lg:table-cell' },
-      cell: (info) => <span className="text-muted-foreground">{info.getValue()}</span>,
+      cell: (info) => (
+        <span className="font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          {info.getValue()}
+        </span>
+      ),
     }),
     deliveryColumnHelper.display({
       id: 'actions',
       header: 'إجراءات',
-      // Up to six status-conditional controls. They wrap, and each one has a
-      // real 44px hit area plus a keyboard focus ring — the bare
-      // `text-xs hover:underline` links had neither.
+      // Status-conditional controls, each with a real 44px hit area and a
+      // keyboard focus ring.
       cell: (info) => {
         const d = info.row.original;
-        const actionCls = 'inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-md px-2 text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+        const actionCls = 'inline-flex min-h-[44px] items-center justify-center gap-1 whitespace-nowrap rounded-warm border px-2 font-warm-label text-warm-label-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:cursor-not-allowed disabled:opacity-45 dark:focus-visible:ring-dark-primary';
+        const neutral = 'border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface dark:hover:bg-dark-surface-container';
         return (
-          <div className="flex flex-wrap items-center gap-1">
-            <button onClick={() => setPrintId(d.id)} className={actionCls}>
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            <button type="button" onClick={() => setPrintId(d.id)} className={cn(actionCls, neutral)}>
+              <Printer className="h-4 w-4" aria-hidden="true" />
               طباعة
             </button>
-            <Link
-              to={`/sales/deliveries/${d.id}/pick-list`}
-              className={`${actionCls} text-indigo-700 dark:text-indigo-400`}
-            >
+            <Link to={`/sales/deliveries/${d.id}/pick-list`} className={cn(actionCls, neutral)}>
               قائمة الالتقاط
             </Link>
             {canWrite && d.status === 'pending' && (
               <button
+                type="button"
                 onClick={() => { setShipTarget(d); setCarrier(d.carrier ?? ''); setTrackingNumber(d.trackingNumber ?? ''); }}
                 disabled={shipDelivery.isPending}
-                className={`${actionCls} text-sky-700 dark:text-sky-400`}
+                className={cn(actionCls, 'border-transparent bg-light-primary text-light-on-primary hover:bg-light-primary-container dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container')}
               >
                 شحن
               </button>
             )}
             {(d.status === 'pending' || d.status === 'shipped') && (
               <button
+                type="button"
                 onClick={() => setCompleteTarget(d)}
                 disabled={!canComplete || completeDelivery.isPending}
                 title={!canComplete ? completePermissionNotice : undefined}
-                className={`${actionCls} text-emerald-700 dark:text-emerald-400`}
+                className={cn(actionCls, 'border-transparent bg-light-primary text-light-on-primary hover:bg-light-primary-container dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container')}
               >
                 إتمام
               </button>
             )}
             {canReturn && d.status === 'completed' && (
               <button
+                type="button"
                 onClick={() => openReturn(d)}
                 disabled={createReturn.isPending}
-                className={`${actionCls} text-amber-700 dark:text-amber-400`}
+                className={cn(actionCls, 'border-light-warning text-light-warning hover:bg-light-warning-container dark:border-dark-warning dark:text-dark-warning dark:hover:bg-dark-warning-container')}
               >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
                 إرجاع
               </button>
             )}
             {d.status === 'completed' && (
-              <Link
-                to={`/inventory/movements?referenceId=${d.id}`}
-                className={`${actionCls} text-blue-600 dark:text-blue-400`}
-              >
+              <Link to={`/inventory/movements?referenceId=${d.id}`} className={cn(actionCls, neutral)}>
                 تأثير المخزون
               </Link>
             )}
@@ -419,13 +616,24 @@ export default function DeliveriesPage() {
     }
   };
 
+  const rows = table.getRowModel().rows;
+  const { pageIndex, pageSize } = table.getState().pagination;
+  const pageCount = Math.max(table.getPageCount(), 1);
+  const from = filteredDeliveries.length === 0 ? 0 : pageIndex * pageSize + 1;
+  const to = Math.min((pageIndex + 1) * pageSize, filteredDeliveries.length);
+
   return (
-    <EntityPageLayout
-      title="التوصيلات"
-      description="متابعة توصيل الطلبات للعملاء — يدعم الشحن وتتبع الناقل والإرجاع"
-      actions={
-        canWrite && deliveries && deliveries.length > 0 ? (
-          <DocumentExportMenu
+    <div className="stitch-warm flex flex-col gap-gutter-lg bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+      {/* Page header */}
+      <header className="flex flex-wrap items-start justify-between gap-gutter-md">
+        <div className="min-w-0">
+          <h1 className="font-warm-headline text-warm-headline-lg text-light-on-surface dark:text-dark-on-surface">التوصيلات</h1>
+          <p className="mt-gutter-xs font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            شحن طلبات التوصيل، إتمام الصرف المخزني والترحيل المحاسبي، وإدارة المرتجعات
+          </p>
+        </div>
+        {canWrite && deliveries && deliveries.length > 0 && (
+          <DeliveryExportMenu
             canExport
             getData={() =>
               toBusinessReportData(
@@ -454,138 +662,437 @@ export default function DeliveriesPage() {
               )
             }
           />
-        ) : undefined
-      }
-    >
-      <TableToolbar
-        searchValue={search}
-        onSearchChange={handleSearch}
-        searchPlaceholder="بحث في التوصيلات..."
-      />
-      {!canComplete && (
-        <p role="status" className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-400">
-          {completePermissionNotice}
-        </p>
-      )}
-      <DataTable
-        table={table}
-        isLoading={isLoading}
-        ariaLabel="جدول التوصيلات"
-        emptyMessage={search ? 'لا توجد نتائج مطابقة للبحث.' : 'لا توجد توصيلات بعد.'}
-        enableColumnResizing
-      />
-      <PaginationControls
-        pageIndex={table.getState().pagination.pageIndex}
-        pageCount={table.getPageCount()}
-        totalItems={filteredDeliveries.length}
-        pageSize={table.getState().pagination.pageSize}
-        onPageChange={(index) => table.setPageIndex(index)}
-        onPageSizeChange={(size) => table.setPageSize(size)}
-      />
+        )}
+      </header>
 
-      <ConfirmDialog
+      {/* Amber permission banner when completion is unavailable */}
+      {!canComplete && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-gutter-sm rounded-warm-md border border-light-warning/40 bg-light-warning-container p-gutter-md text-light-on-warning-container dark:border-dark-warning/40 dark:bg-dark-warning-container dark:text-dark-on-warning-container"
+        >
+          <div className="flex items-center gap-gutter-sm">
+            <Lock className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <span className="font-warm-label text-warm-label-md">{completePermissionNotice}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Search toolbar */}
+      <section
+        aria-label="البحث في التوصيلات"
+        className="flex flex-wrap items-center justify-between gap-gutter-md rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container-low"
+      >
+        <div className="relative flex w-full items-center sm:w-[320px]">
+          <Search className="pointer-events-none absolute start-gutter-md h-[18px] w-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => handleSearch(e.target.value)}
+            placeholder="بحث برقم التوصيل، أمر البيع، أو العميل..."
+            aria-label="بحث في التوصيلات"
+            className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface-container-low pe-gutter-md ps-10 font-warm-body text-warm-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus:border-dark-primary [&::-webkit-search-cancel-button]:appearance-none"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => handleSearch('')}
+              aria-label="مسح البحث"
+              className="absolute end-gutter-xs inline-flex h-8 w-8 items-center justify-center rounded-warm text-light-on-surface-variant hover:bg-light-surface-container dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" role="status">
+          {`${filteredDeliveries.length} توصيل`}
+        </span>
+      </section>
+
+      {/* Loading / error / empty / data */}
+      {showSkeleton ? (
+        <section
+          aria-busy="true"
+          aria-label="جارٍ تحميل التوصيلات"
+          className="rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg dark:border-dark-outline-variant dark:bg-dark-surface-container-low"
+        >
+          <div className="flex flex-col gap-gutter-md">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-gutter-md">
+                <div className="h-4 w-24 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+                <div className="h-4 flex-1 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+                <div className="hidden h-4 w-32 animate-pulse rounded-warm-sm bg-light-surface-container-high sm:block dark:bg-dark-surface-container-high" />
+                <div className="h-6 w-20 animate-pulse rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : effectiveError ? (
+        <div
+          role="alert"
+          className="flex flex-col items-center justify-center gap-gutter-md rounded-warm-md border border-light-error/40 bg-light-error-container/30 p-section text-center dark:border-dark-error/40 dark:bg-dark-error-container/30"
+        >
+          <CircleAlert className="h-9 w-9 text-light-error dark:text-dark-error" aria-hidden="true" />
+          <div>
+            <h2 className="font-warm-headline text-warm-title-md text-light-error dark:text-dark-error">تعذّر تحميل سجل التوصيلات</h2>
+            <p className="mt-1 max-w-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {toUserMessage(effectiveError, { fallback: 'تعذّر تحميل البيانات.' })}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refetch?.()}
+            className="inline-flex min-h-[44px] items-center justify-center rounded-warm bg-light-error px-gutter-lg font-warm-label text-warm-label-lg text-light-on-error transition-colors hover:bg-light-error/90 dark:bg-dark-error dark:text-dark-on-error"
+          >
+            إعادة المحاولة
+          </button>
+        </div>
+      ) : rows.length === 0 ? (
+        search.trim() ? (
+          <div className="flex flex-col items-center justify-center gap-gutter-sm rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-12 text-center dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+            <Search className="h-10 w-10 text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true" />
+            <h2 className="font-warm-headline text-warm-title-lg text-light-on-surface dark:text-dark-on-surface">لا توجد توصيلات مطابقة للبحث</h2>
+            <button
+              type="button"
+              onClick={() => handleSearch('')}
+              className="mt-gutter-xs inline-flex min-h-[44px] items-center justify-center rounded-warm border border-light-outline-variant px-gutter-lg font-warm-label text-warm-label-md text-light-on-surface transition-colors hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-on-surface dark:hover:bg-dark-surface-container"
+            >
+              مسح البحث
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center justify-center gap-gutter-sm rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-12 text-center dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+            <Truck className="h-10 w-10 text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true" />
+            <h2 className="font-warm-headline text-warm-title-lg text-light-on-surface dark:text-dark-on-surface">لا توجد توصيلات بعد.</h2>
+            <p className="font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              أنشئ طلب توصيل من شاشة أوامر البيع المعتمدة للبدء.
+            </p>
+          </div>
+        )
+      ) : (
+        <section className="overflow-hidden rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+          <div className="w-full overflow-x-auto">
+            <table className="w-full min-w-[1160px] border-collapse text-start" aria-label="جدول التوصيلات">
+              <caption className="sr-only">جدول التوصيلات</caption>
+              <thead className="border-b border-light-outline-variant bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container">
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <tr key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => {
+                      const canSort = header.column.getCanSort();
+                      const sorted = header.column.getIsSorted();
+                      const metaClass = (header.column.columnDef.meta as Record<string, unknown> | undefined)?.className as string | undefined;
+                      const sticky = header.column.id === 'actions';
+                      const headerContent = (
+                        <span className="flex items-center gap-1">
+                          {flexRender(header.column.columnDef.header, header.getContext())}
+                          {sorted === 'asc' ? <SortCaret direction="asc" /> : sorted === 'desc' ? <SortCaret direction="desc" /> : null}
+                        </span>
+                      );
+                      return (
+                        <th
+                          key={header.id}
+                          scope="col"
+                          aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : canSort ? 'none' : undefined}
+                          className={cn(
+                            'whitespace-nowrap px-3 py-3 text-start align-middle font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant',
+                            metaClass,
+                            sticky && 'sticky end-0 z-20 border-s border-light-outline-variant bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container',
+                          )}
+                        >
+                          {canSort ? (
+                            <button
+                              type="button"
+                              onClick={header.column.getToggleSortingHandler()}
+                              className="cursor-pointer select-none rounded-warm-sm hover:text-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:hover:text-dark-primary dark:focus-visible:ring-dark-primary"
+                            >
+                              {headerContent}
+                            </button>
+                          ) : headerContent}
+                        </th>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant align-top dark:divide-dark-outline-variant">
+                {rows.map((row) => (
+                  <tr
+                    key={row.id}
+                    className="group bg-light-surface-container-lowest transition-colors hover:bg-light-surface-container-low/50 dark:bg-dark-surface-container-lowest dark:hover:bg-dark-surface-container/40"
+                  >
+                    {row.getVisibleCells().map((cell) => {
+                      const metaClass = (cell.column.columnDef.meta as Record<string, unknown> | undefined)?.className as string | undefined;
+                      const sticky = cell.column.id === 'actions';
+                      return (
+                        <td
+                          key={cell.id}
+                          className={cn(
+                            'px-3 py-3 align-middle',
+                            metaClass,
+                            sticky && 'sticky end-0 z-10 border-s border-light-outline-variant bg-light-surface-container-lowest group-hover:bg-light-surface-container-low dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:group-hover:bg-dark-surface-container',
+                          )}
+                        >
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagination footer */}
+          <nav
+            aria-label="التنقل بين الصفحات"
+            className="flex flex-wrap items-center justify-between gap-gutter-md border-t border-light-outline-variant bg-light-surface-container-low px-4 py-3 dark:border-dark-outline-variant dark:bg-dark-surface-container"
+          >
+            <div className="flex min-w-0 flex-wrap items-center gap-gutter-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              <span id="deliveries-page-size">صفوف لكل صفحة</span>
+              <select
+                aria-labelledby="deliveries-page-size"
+                value={pageSize}
+                onChange={(e) => table.setPageSize(Number(e.target.value))}
+                className="min-h-[36px] min-w-[4.5rem] rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-2 font-warm-mono text-warm-mono-sm text-light-on-surface dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface"
+              >
+                {[10, 20, 30, 50, 100].map((size) => (
+                  <option key={size} value={size}>{size}</option>
+                ))}
+              </select>
+              <span>
+                <bdi dir="ltr">{from}–{to}</bdi>
+                {` من ${filteredDeliveries.length}`}
+              </span>
+            </div>
+
+            <div className="flex min-w-0 flex-wrap items-center justify-center gap-1">
+              <button type="button" onClick={() => table.setPageIndex(0)} disabled={pageIndex === 0} aria-label="الصفحة الأولى" className={cn('hidden sm:inline-flex', pagerButtonClass(pageIndex === 0))}>
+                <PagerChevron direction="prev" double />
+              </button>
+              <button type="button" onClick={() => table.previousPage()} disabled={pageIndex === 0} aria-label="الصفحة السابقة" className={pagerButtonClass(pageIndex === 0)}>
+                <PagerChevron direction="prev" />
+              </button>
+              <span role="status" className="flex items-center gap-1 px-1 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                الصفحة
+                <strong className="text-light-on-surface dark:text-dark-on-surface">{pageIndex + 1}</strong>
+                من
+                <strong className="text-light-on-surface dark:text-dark-on-surface">{pageCount}</strong>
+              </span>
+              <button type="button" onClick={() => table.nextPage()} disabled={pageIndex >= pageCount - 1} aria-label="الصفحة التالية" className={pagerButtonClass(pageIndex >= pageCount - 1)}>
+                <PagerChevron direction="next" />
+              </button>
+              <button type="button" onClick={() => table.setPageIndex(pageCount - 1)} disabled={pageIndex >= pageCount - 1} aria-label="الصفحة الأخيرة" className={cn('hidden sm:inline-flex', pagerButtonClass(pageIndex >= pageCount - 1))}>
+                <PagerChevron direction="next" double />
+              </button>
+            </div>
+          </nav>
+        </section>
+      )}
+
+      {/* Complete delivery: posting gate + NCR warning */}
+      <DeliveryDialog
         open={!!completeTarget}
         onOpenChange={(open) => { if (!open) setCompleteTarget(null); }}
         title="إتمام التوصيل"
+        titleClassName="text-light-error dark:text-dark-error"
         description={completeTarget ? `هل تريد إتمام التوصيل ${completeTarget.deliveryNumber}؟ سيتم خصم المخزون من المستودع.` : ''}
-        variant="destructive"
-        confirmLabel="إتمام"
-        onConfirm={handleComplete}
         isLoading={completeDelivery.isPending}
-        confirmDisabled={!canComplete || completeGate.loading || completeGate.blocked}
+        footer={
+          <>
+            <button type="button" data-autofocus onClick={() => setCompleteTarget(null)} disabled={completeDelivery.isPending} className={deliveryDialogCancelButton}>
+              إلغاء
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleComplete()}
+              disabled={!canComplete || completeGate.loading || completeGate.blocked || completeDelivery.isPending}
+              className={deliveryDialogDestructiveButton}
+            >
+              {completeDelivery.isPending ? <Spinner /> : 'إتمام'}
+            </button>
+          </>
+        }
       >
-        <PostingGateAlert issues={completeGate.issues} loading={completeGate.loading} onRetry={completeGate.retryPeriodCheck} />
-        {completeTarget && (
-          <div className="mt-2 space-y-2 text-xs">
-            <div>
-              <span className="text-muted-foreground">المستودع: </span>
-              {warehouseName(completeTarget.warehouseId)}
-              <span className="text-muted-foreground"> • أمر البيع: </span>
-              {soNumber(completeTarget.salesOrderId)}
-            </div>
-            <div className="space-y-1 rounded border p-2">
-              {(completeInfo?.lines ?? []).map((it) => (
-                <div key={it.productId} className="flex flex-wrap items-center justify-between gap-2">
-                  <span title={`${it.productName} (${it.productCode})`} className="min-w-0 flex-1 basis-full truncate sm:basis-0">{`${it.productName} (${it.productCode})`}</span>
-                  <span className="whitespace-nowrap text-muted-foreground">
-                    {`هذا التوصيل ${it.quantity} ${it.unit}`}
-                    {it.ordered != null && ` • مطلوب ${it.ordered} • متبقي الطلب ${it.soRemaining}`}
+        <div className="flex flex-col gap-gutter-md">
+          <PostingGateAlert issues={completeGate.issues} loading={completeGate.loading} onRetry={completeGate.retryPeriodCheck} />
+          {completeTarget && (
+            <>
+              <dl className="grid grid-cols-1 gap-gutter-sm rounded-warm bg-light-surface-container-low p-gutter-md font-warm-body text-warm-body-sm sm:grid-cols-2 dark:bg-dark-surface-container-high">
+                <div className="flex gap-gutter-sm">
+                  <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">المستودع:</dt>
+                  <dd className="font-semibold">{warehouseName(completeTarget.warehouseId)}</dd>
+                </div>
+                <div className="flex gap-gutter-sm">
+                  <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">أمر البيع:</dt>
+                  <dd className="font-warm-mono font-semibold" dir="ltr">{soNumber(completeTarget.salesOrderId)}</dd>
+                </div>
+              </dl>
+
+              <div className="overflow-x-auto rounded-warm border border-light-outline-variant dark:border-dark-outline-variant">
+                <table className="w-full min-w-[420px] border-collapse text-start font-warm-body text-warm-body-sm">
+                  <thead className="bg-light-surface-container dark:bg-dark-surface-container">
+                    <tr>
+                      <th scope="col" className="px-3 py-2 text-start font-warm-label text-warm-label-md">الصنف</th>
+                      <th scope="col" className="px-3 py-2 text-start font-warm-label text-warm-label-md">هذا التوصيل</th>
+                      <th scope="col" className="px-3 py-2 text-start font-warm-label text-warm-label-md">مطلوب / متبقي الطلب</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                    {(completeInfo?.lines ?? []).map((it) => (
+                      <tr key={it.productId}>
+                        <td className="px-3 py-2">
+                          <span className="block max-w-[240px] truncate" title={`${it.productName} (${it.productCode})`}>{it.productName}</span>
+                          <span className="block font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">{it.productCode}</span>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2 font-warm-mono text-warm-mono-sm">
+                          <bdi>{`${it.quantity} ${it.unit}`}</bdi>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2 font-warm-mono text-warm-mono-sm">
+                          {it.ordered != null ? <bdi dir="ltr">{`${it.ordered} / ${it.soRemaining}`}</bdi> : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {completeNcrs && completeNcrs.length > 0 && (
+                <div
+                  role="status"
+                  className="flex items-start gap-gutter-sm rounded-warm bg-light-warning-container p-gutter-md text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container"
+                >
+                  <TriangleAlert className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  <span className="font-warm-body text-warm-body-sm">
+                    {`تحذير: يوجد ${completeNcrs.length} بلاغ عدم مطابقة مفتوح على أصناف هذا التوصيل — راجع الجودة قبل الإتمام.`}
                   </span>
                 </div>
-              ))}
-            </div>
-            {completeNcrs && completeNcrs.length > 0 && (
-              <p className="font-medium text-amber-700">
-                تحذير: يوجد {completeNcrs.length} بلاغ عدم مطابقة مفتوح على أصناف هذا التوصيل — راجع الجودة قبل الإتمام.
-              </p>
-            )}
-          </div>
-        )}
-      </ConfirmDialog>
+              )}
+            </>
+          )}
+        </div>
+      </DeliveryDialog>
 
-      <ConfirmDialog
+      {/* Ship delivery: carrier + tracking */}
+      <DeliveryDialog
         open={!!shipTarget}
         onOpenChange={(open) => { if (!open) { setShipTarget(null); setCarrier(''); setTrackingNumber(''); } }}
         title="شحن التوصيل"
         description={shipTarget ? `شحن التوصيل ${shipTarget.deliveryNumber} — أدخل بيانات الناقل` : ''}
-        confirmLabel="تأكيد الشحن"
-        onConfirm={handleShip}
         isLoading={shipDelivery.isPending}
+        footer={
+          <>
+            <button type="button" data-autofocus onClick={() => { setShipTarget(null); setCarrier(''); setTrackingNumber(''); }} disabled={shipDelivery.isPending} className={deliveryDialogCancelButton}>
+              إلغاء
+            </button>
+            <button type="button" onClick={() => void handleShip()} disabled={shipDelivery.isPending} className={deliveryDialogPrimaryButton}>
+              {shipDelivery.isPending ? <Spinner /> : 'تأكيد الشحن'}
+            </button>
+          </>
+        }
       >
-        <div className="space-y-3 mt-2">
+        <div className="flex flex-col gap-gutter-md">
           <div>
-            <label htmlFor="ship-carrier" className="block text-xs font-medium mb-1 leading-snug">الناقل</label>
-            <input id="ship-carrier" value={carrier} onChange={(e) => setCarrier(e.target.value)} placeholder="SMSA, Aramex..." className="h-10 w-full rounded-md border bg-background px-3 py-1.5 text-sm" />
+            <label htmlFor="ship-carrier" className={deliveryFieldLabelClass}>الناقل</label>
+            <input
+              id="ship-carrier"
+              value={carrier}
+              onChange={(e) => setCarrier(e.target.value)}
+              placeholder="SMSA, Aramex..."
+              className={deliveryFieldClass}
+            />
           </div>
           <div>
-            <label htmlFor="ship-tracking" className="block text-xs font-medium mb-1 leading-snug">رقم التتبع</label>
-            <input id="ship-tracking" value={trackingNumber} onChange={(e) => setTrackingNumber(e.target.value)} placeholder="TRK-..." className="h-10 w-full rounded-md border bg-background px-3 py-1.5 text-sm" />
+            <label htmlFor="ship-tracking" className={deliveryFieldLabelClass}>رقم التتبع</label>
+            <input
+              id="ship-tracking"
+              value={trackingNumber}
+              onChange={(e) => setTrackingNumber(e.target.value)}
+              placeholder="TRK-..."
+              dir="ltr"
+              className={cn(deliveryFieldClass, 'font-warm-mono text-end')}
+            />
           </div>
         </div>
-      </ConfirmDialog>
+      </DeliveryDialog>
 
-      <ConfirmDialog
+      {/* Sales return: quantities + NCR link + reason */}
+      <DeliveryDialog
         open={!!returnTarget}
         onOpenChange={(open) => { if (!open) setReturnTarget(null); }}
         title="إرجاع مبيعات"
         description={returnTarget ? `إرجاع من التوصيل ${returnTarget.deliveryNumber} — حدد الكميات والسبب` : ''}
-        confirmLabel="إنشاء وترحيل الإرجاع"
-        onConfirm={handleCreateReturn}
         isLoading={createReturn.isPending || postReturn.isPending}
-        confirmDisabled={returnGate.loading || returnGate.blocked}
+        size="lg"
+        footer={
+          <>
+            <button type="button" data-autofocus onClick={() => setReturnTarget(null)} disabled={createReturn.isPending || postReturn.isPending} className={deliveryDialogCancelButton}>
+              إلغاء
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCreateReturn()}
+              disabled={returnGate.loading || returnGate.blocked || createReturn.isPending || postReturn.isPending}
+              className={deliveryDialogPrimaryButton}
+            >
+              {createReturn.isPending || postReturn.isPending ? <Spinner /> : 'إنشاء وترحيل الإرجاع'}
+            </button>
+          </>
+        }
       >
-        <PostingGateAlert issues={returnGate.issues} loading={returnGate.loading} onRetry={returnGate.retryPeriodCheck} />
-        <div className="space-y-3 mt-2 max-h-[50vh] overflow-y-auto">
+        <div className="flex flex-col gap-gutter-md">
+          <div className="flex items-center gap-gutter-sm rounded-warm bg-light-warning-container p-gutter-md text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container">
+            <Info className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <span className="font-warm-body text-warm-body-sm">تنبيه بوابة الترحيل: سيتم إعادة الكميات المرتجعة إلى المستودع وعكس القيد المحاسبي.</span>
+          </div>
+
+          <PostingGateAlert issues={returnGate.issues} loading={returnGate.loading} onRetry={returnGate.retryPeriodCheck} />
+
           {returnTarget && (
-            <div className="space-y-2 rounded border p-2">
-              {returnTarget.items.map((it) => (
-                // `flex-wrap` + `min-w-0` + `w-full sm:w-20`: three
-                // non-negotiable widths (truncating name, quantity text, 80px
-                // number input) in a non-wrapping row overflowed the 240px
-                // dialog body.
-                <div key={it.productId} className="flex flex-wrap items-center gap-2 text-xs">
-                  <span title={`${it.productName} (${it.productCode})`} className="min-w-0 flex-1 basis-full truncate sm:basis-0">{`${it.productName} (${it.productCode})`}</span>
-                  <span className="whitespace-nowrap text-muted-foreground">{`تم توصيل ${it.quantity} ${it.unit}`}</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={it.quantity}
-                    value={returnQuantities[it.productId] ?? 0}
-                    onChange={(e) => setReturnQuantities((prev) => ({ ...prev, [it.productId]: Math.max(0, Number(e.target.value) || 0) }))}
-                    aria-label={`كمية الإرجاع للمنتج ${it.productName}`}
-                    className="h-10 w-full rounded border bg-background px-2 py-1 text-sm sm:w-20"
-                  />
-                </div>
-              ))}
+            <div className="overflow-x-auto rounded-warm border border-light-outline-variant dark:border-dark-outline-variant">
+              <table className="w-full min-w-[480px] border-collapse text-start font-warm-body text-warm-body-sm">
+                <thead className="bg-light-surface-container dark:bg-dark-surface-container">
+                  <tr>
+                    <th scope="col" className="px-3 py-2 text-start font-warm-label text-warm-label-md">الصنف</th>
+                    <th scope="col" className="px-3 py-2 text-start font-warm-label text-warm-label-md">المسلّم</th>
+                    <th scope="col" className="px-3 py-2 text-start font-warm-label text-warm-label-md">كمية الإرجاع</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                  {returnTarget.items.map((it) => (
+                    <tr key={it.productId}>
+                      <td className="px-3 py-2">
+                        <span className="block max-w-[240px] truncate" title={`${it.productName} (${it.productCode})`}>{it.productName}</span>
+                        <span className="block font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">{it.productCode}</span>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 font-warm-mono text-warm-mono-sm">
+                        <bdi>{`${it.quantity} ${it.unit}`}</bdi>
+                      </td>
+                      <td className="px-3 py-2">
+                        <input
+                          type="number"
+                          min={0}
+                          max={it.quantity}
+                          value={returnQuantities[it.productId] ?? 0}
+                          onChange={(e) => setReturnQuantities((prev) => ({ ...prev, [it.productId]: Math.max(0, Number(e.target.value) || 0) }))}
+                          aria-label={`كمية الإرجاع للمنتج ${it.productName}`}
+                          dir="ltr"
+                          className="min-h-[44px] w-24 rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-2 font-warm-mono text-warm-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface dark:focus:border-dark-primary"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
+
           <div>
-            <label htmlFor="return-ncr" className="block text-xs font-medium mb-1 leading-snug">تقرير عدم مطابقة مرتبط (اختياري — للربط فقط)</label>
+            <label htmlFor="return-ncr" className={deliveryFieldLabelClass}>تقرير عدم مطابقة مرتبط (اختياري — للربط فقط)</label>
             <select
               id="return-ncr"
               value={returnNcrId}
               onChange={(e) => setReturnNcrId(e.target.value)}
-              className="h-10 w-full rounded-md border bg-background px-3 py-1.5 text-sm"
+              className={deliveryFieldClass}
             >
               <option value="">بدون ربط</option>
               {(returnNcrs ?? []).map((n) => (
@@ -593,16 +1100,28 @@ export default function DeliveriesPage() {
               ))}
             </select>
           </div>
+
           <div>
-            <label htmlFor="return-reason" className="block text-xs font-medium mb-1 leading-snug">سبب الإرجاع *</label>
-            <textarea id="return-reason" value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="سبب الإرجاع..." rows={2} className="w-full rounded-md border bg-background px-3 py-1.5 text-sm" />
+            <label htmlFor="return-reason" className={deliveryFieldLabelClass}>سبب الإرجاع *</label>
+            <textarea
+              id="return-reason"
+              value={returnReason}
+              onChange={(e) => setReturnReason(e.target.value)}
+              placeholder="سبب الإرجاع..."
+              rows={2}
+              className={deliveryFieldClass}
+            />
           </div>
+
           {returns && returns.length > 0 && (
-            <p className="text-[11px] text-muted-foreground">يوجد {returns.filter((r: { deliveryId: string }) => r.deliveryId === returnTarget?.id).length} إرجاع سابق لهذا التوصيل.</p>
+            <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {`يوجد ${returns.filter((r: { deliveryId: string }) => r.deliveryId === returnTarget?.id).length} إرجاع سابق لهذا التوصيل.`}
+            </p>
           )}
         </div>
-      </ConfirmDialog>
+      </DeliveryDialog>
 
+      {/* A4 delivery note preview (governed print document) */}
       <DocPrintDialog
         open={!!printTarget}
         onClose={() => setPrintId(null)}
@@ -613,6 +1132,6 @@ export default function DeliveriesPage() {
         lines={printLines}
         notes={printTarget?.notes}
       />
-    </EntityPageLayout>
+    </div>
   );
 }

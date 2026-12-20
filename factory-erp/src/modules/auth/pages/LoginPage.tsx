@@ -39,8 +39,25 @@ function EyeIcon({ off }: { off: boolean }) {
   );
 }
 
+function LoginIcon() {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3" />
+    </svg>
+  );
+}
+
+function ShieldIcon() {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+      <path d="m9 12 2 2 4-4" />
+    </svg>
+  );
+}
+
 const inputClass =
-  'min-h-[44px] w-full rounded-md border border-outline-variant bg-surface-container-lowest py-2 pe-3 ps-10 text-body-md text-foreground transition-colors placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20';
+  'min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-warm-mono text-warm-mono-md text-light-on-surface transition-colors placeholder:text-light-on-surface-variant/70 focus:border-light-primary focus:outline-none focus:ring-2 focus:ring-light-primary/20 dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant/70 dark:focus:border-dark-primary dark:focus:ring-dark-primary/20';
 
 export default function LoginPage() {
   const { login, isLoading, error, clearError } = useAuth();
@@ -66,187 +83,152 @@ export default function LoginPage() {
   };
 
   return (
-    // `min-h-[100dvh]`: `100vh` does not account for the dynamic mobile
-    // toolbar, so on a phone the bottom of the form could sit under the
-    // browser chrome.
-    <div className="grid min-h-[100dvh] grid-cols-1 bg-background lg:grid-cols-12">
-      {/* Form column (start side in RTL) */}
-      <main className="flex flex-col justify-between gap-8 border-e border-outline-variant bg-surface-container-lowest p-4 sm:p-6 lg:col-span-5 lg:p-8">
-        <header className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-md bg-primary text-primary-foreground shadow-sm">
-              <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M2 22V4l6 4v4l6-4v4l6-4v12H2zM6 14h4v4H6z" />
-              </svg>
-            </div>
-            <div className="leading-tight">
-              <span className="block text-title-md font-semibold text-foreground">نظام الحمد</span>
-              <span className="block font-mono text-[11px] text-muted-foreground">ELHAMD ERP</span>
-            </div>
+    <div className="stitch-warm flex min-h-[100dvh] flex-col bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+      {/* Top utility bar */}
+      <header className="flex w-full flex-wrap items-center justify-between gap-gutter-md border-b border-light-outline-variant bg-light-surface-container-low px-gutter-lg py-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+        <div className="flex items-center gap-gutter-md">
+          <div className="flex h-10 w-10 items-center justify-center rounded-warm bg-light-primary font-warm-headline text-warm-title-lg text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary" aria-hidden="true">
+            ح
           </div>
-          <ThemeToggle className="rounded-md border border-outline-variant text-muted-foreground hover:bg-surface-container hover:text-foreground" />
-        </header>
-
-        <section className="mx-auto flex w-full max-w-md flex-col gap-6">
-          <div className="space-y-1">
-            <h1 className="text-headline-lg text-foreground">تسجيل الدخول إلى المنظومة</h1>
-            <p className="text-body-md text-muted-foreground">
-              أدخل بيانات حسابك للوصول إلى وحدات المصنع حسب صلاحيات دورك الوظيفي.
-            </p>
+          <div>
+            <div className="font-warm-headline text-warm-title-md text-light-on-surface dark:text-dark-on-surface">ELHAMD ERP</div>
+            <div className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">مصنع الحمد للصناعات الهندسية</div>
           </div>
+        </div>
 
-          {error && (
-            <div role="alert" className="rounded-md border border-error/30 bg-error-container p-3 text-sm text-on-error-container">
-              {error}
-            </div>
-          )}
+        <ThemeToggle className="h-10 w-10 rounded-warm border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container-high dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high" />
+      </header>
 
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-            <div className="flex flex-col gap-1">
-              <label htmlFor="email" className="text-label-md leading-snug text-foreground">
-                البريد الإلكتروني
-              </label>
-              <div className="relative flex items-center">
-                <span className="pointer-events-none absolute start-3 text-muted-foreground">
-                  <MailIcon />
-                </span>
-                <input
-                  id="email"
-                  type="email"
-                  dir="ltr"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className={`${inputClass} text-left`}
-                  placeholder="name@elhamd-factory.com"
-                  required
-                  autoComplete="email"
-                />
-              </div>
-            </div>
+      <main className="flex flex-1 items-center justify-center p-gutter-lg sm:p-gutter-xl">
+        <div className="grid w-full max-w-[960px] grid-cols-1 overflow-hidden rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-low lg:grid-cols-12">
+          {/* Context panel (right side in RTL) */}
+          <aside className="flex flex-col justify-between gap-gutter-xl border-b border-light-outline-variant bg-light-surface-container p-section dark:border-dark-outline-variant dark:bg-dark-surface-container lg:col-span-5 lg:border-b-0 lg:border-l">
+            <div className="flex flex-col gap-gutter-lg">
+              <span className="inline-flex items-center gap-gutter-xs self-start rounded-full bg-light-secondary-container px-gutter-sm py-gutter-xs text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container">
+                <ShieldIcon />
+                <span className="font-warm-label text-warm-label-sm">بوابة التشغيل الموحدة</span>
+              </span>
 
-            <div className="flex flex-col gap-1">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor="password" className="text-label-md text-foreground">
-                  كلمة المرور
-                </label>
-                <button
-                  type="button"
-                  className="inline-flex min-h-[44px] items-center text-label-md text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => setShowResetModal(true)}
-                >
-                  نسيت كلمة المرور؟
-                </button>
-              </div>
-              <div className="relative flex items-center">
-                <span className="pointer-events-none absolute start-3 text-muted-foreground">
-                  <LockIcon />
-                </span>
-                <input
-                  id="password"
-                  type={showPassword ? 'text' : 'password'}
-                  dir="ltr"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className={`${inputClass} pe-11 text-left`}
-                  placeholder="••••••••"
-                  required
-                  autoComplete="current-password"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
-                  aria-pressed={showPassword}
-                  className="absolute end-1 inline-flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <EyeIcon off={showPassword} />
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-label-lg text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3" />
-              </svg>
-              {isLoading ? 'جاري تسجيل الدخول...' : 'تسجيل الدخول'}
-            </button>
-          </form>
-
-          <div className="flex items-start gap-3 rounded-md border border-outline-variant bg-surface-container p-4">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mt-0.5 shrink-0 text-secondary">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              <path d="m9 12 2 2 4-4" />
-            </svg>
-            <div className="space-y-1">
-              <span className="text-label-md text-foreground">وصول محمي بالصلاحيات (RBAC)</span>
-              <p className="text-body-sm text-muted-foreground">
-                تظهر لك الوحدات والإجراءات المصرح بها فقط لدورك (إدارة، إنتاج، مخازن، مشتريات، جودة، صيانة، أو محاسبة).
+              <h1 className="text-balance font-warm-headline text-warm-headline-lg text-light-on-surface dark:text-dark-on-surface">
+                نظام إدارة موارد التصنيع والمخازن
+              </h1>
+              <p className="text-pretty font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                دخول موحّد للإدارة المالية، تخطيط الإنتاج، فحص الجودة، والمخازن. تُطبق صلاحيات الوصول تلقائياً حسب دورك الوظيفي وموقع العمل.
               </p>
             </div>
-          </div>
-        </section>
 
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant pt-4 text-body-sm text-muted-foreground">
-          <span>© 2026 مصانع الحمد للصناعات الهندسية</span>
-          <span>الدعم الفني الداخلي</span>
-        </footer>
+            <div className="flex flex-col gap-gutter-md border-t border-light-outline-variant pt-gutter-lg dark:border-dark-outline-variant">
+              <div className="flex items-center justify-between gap-gutter-sm">
+                <span className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الوصول</span>
+                <span className="inline-flex items-center gap-gutter-xs font-warm-label text-warm-label-sm text-light-success dark:text-dark-success">
+                  <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+                  حسب صلاحيات دورك
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-gutter-sm">
+                <span className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">بيئة التشغيل</span>
+                <span className="font-warm-mono text-warm-mono-sm text-light-on-surface dark:text-dark-on-surface" dir="ltr">
+                  ELHAMD ERP
+                </span>
+              </div>
+            </div>
+          </aside>
+
+          {/* Auth card */}
+          <section className="flex flex-col justify-center p-section lg:col-span-7">
+            <div className="flex flex-col gap-gutter-xl">
+              <div>
+                <h2 className="mb-gutter-xs font-warm-headline text-warm-headline-md text-light-on-surface dark:text-dark-on-surface">تسجيل الدخول إلى حسابك</h2>
+                <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  أدخل بريدك الإلكتروني وكلمة المرور للمتابعة.
+                </p>
+              </div>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-warm border border-light-error/30 bg-light-error-container p-gutter-md font-warm-body text-warm-body-sm text-light-on-error-container dark:border-dark-error/30 dark:bg-dark-error-container dark:text-dark-on-error-container"
+                >
+                  {error}
+                </div>
+              )}
+
+              <form onSubmit={handleSubmit} className="flex flex-col gap-gutter-lg">
+                <div className="flex flex-col gap-gutter-xs">
+                  <label htmlFor="email" className="font-warm-label text-warm-label-md leading-snug text-light-on-surface dark:text-dark-on-surface">
+                    البريد الإلكتروني
+                  </label>
+                  <div className="relative flex items-center">
+                    <span className="pointer-events-none absolute start-gutter-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      <MailIcon />
+                    </span>
+                    <input
+                      id="email"
+                      type="email"
+                      dir="ltr"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className={`${inputClass} ps-10 text-right`}
+                      placeholder="name@elhamd-factory.com"
+                      required
+                      autoComplete="email"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-gutter-xs">
+                  <div className="flex items-center justify-between gap-gutter-sm">
+                    <label htmlFor="password" className="font-warm-label text-warm-label-md leading-snug text-light-on-surface dark:text-dark-on-surface">
+                      كلمة المرور
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowResetModal(true)}
+                      className="inline-flex min-h-[44px] items-center font-warm-label text-warm-label-sm text-light-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40 dark:text-dark-primary dark:focus-visible:ring-dark-primary/40"
+                    >
+                      نسيت كلمة المرور؟
+                    </button>
+                  </div>
+                  <div className="relative flex items-center">
+                    <span className="pointer-events-none absolute start-gutter-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      <LockIcon />
+                    </span>
+                    <input
+                      id="password"
+                      type={showPassword ? 'text' : 'password'}
+                      dir="ltr"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className={`${inputClass} ps-10 pe-[44px] text-right`}
+                      placeholder="••••••••"
+                      required
+                      autoComplete="current-password"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                      aria-pressed={showPassword}
+                      className="absolute end-gutter-sm flex h-9 w-9 items-center justify-center rounded-warm text-light-on-surface-variant hover:bg-light-surface-container dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40"
+                    >
+                      <EyeIcon off={showPassword} />
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-gutter-sm rounded-warm bg-light-primary px-gutter-lg py-gutter-sm text-light-on-primary transition-colors hover:bg-light-primary-container hover:text-light-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40 disabled:pointer-events-none disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:hover:text-dark-on-primary-container dark:focus-visible:ring-dark-primary/40"
+                >
+                  <LoginIcon />
+                  <span className="font-warm-label text-warm-label-lg">{isLoading ? 'جاري تسجيل الدخول...' : 'تسجيل الدخول إلى النظام'}</span>
+                </button>
+              </form>
+            </div>
+          </section>
+        </div>
       </main>
-
-      {/* Context column (design: industrial operational context) */}
-      <aside className="hidden flex-col justify-between gap-8 bg-surface p-8 lg:col-span-7 lg:flex" aria-label="نبذة عن المنظومة">
-        <div className="flex items-center justify-between gap-4">
-          <span className="inline-flex items-center gap-2 rounded-sm bg-success-container px-3 py-1 text-label-sm text-on-success-container">
-            <span className="h-2 w-2 rounded-full bg-success" aria-hidden="true" />
-            منصة التصنيع الموحدة
-          </span>
-          <span className="font-mono text-mono-sm text-muted-foreground">ELHAMD ERP</span>
-        </div>
-
-        <div className="mx-auto flex max-w-xl flex-col gap-6">
-          <div className="flex flex-col gap-3">
-            <span className="text-label-md text-primary">منصة التصنيع الموحدة</span>
-            <h2 className="text-display-lg text-balance text-foreground">
-              تحكم كامل في خطوط الإنتاج، المخازن، والقيود المحاسبية.
-            </h2>
-            <p className="text-body-lg text-pretty text-muted-foreground">
-              تربط منظومة الحمد بين تخطيط الاحتياجات (MRP) وأوامر الشراء وفحص الجودة والترحيل المحاسبي الفوري في بيئة عربية دقيقة.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <article className="flex flex-col gap-2 rounded-md border border-outline-variant bg-surface-container-lowest p-4">
-              <div className="flex items-center justify-between">
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="text-brand-purple">
-                  <path d="M21 8v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8m18 0-2-4H7L5 8m16 0H3M10 12h4" />
-                </svg>
-                <span className="font-mono text-mono-sm text-muted-foreground">WH-01..06</span>
-              </div>
-              <h3 className="text-title-md text-foreground">تتبع التشغيلات واللوت</h3>
-              <p className="text-body-sm text-muted-foreground">مراقبة فورية للأرصدة والتحويلات بين المستودعات.</p>
-            </article>
-
-            <article className="flex flex-col gap-2 rounded-md border border-outline-variant bg-surface-container-lowest p-4">
-              <div className="flex items-center justify-between">
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="text-brand-cyan">
-                  <path d="M3 21h18M5 21V7l7-4 7 4v14M9 9h1m4 0h1M9 13h1m4 0h1M9 17h1m4 0h1" />
-                </svg>
-                <span className="font-mono text-mono-sm text-muted-foreground">GL</span>
-              </div>
-              <h3 className="text-title-md text-foreground">ترحيل محاسبي مترابط</h3>
-              <p className="text-body-sm text-muted-foreground">ربط تلقائي بين إذون الاستلام وفواتير الموردين وقيود اليومية.</p>
-            </article>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-4 text-muted-foreground">
-          <span className="text-label-md">بيئة تشغيل آمنة</span>
-          <span className="font-mono text-mono-md text-foreground">RBAC • Firestore</span>
-        </div>
-      </aside>
 
       <ForgotPasswordModal open={showResetModal} onOpenChange={setShowResetModal} />
     </div>

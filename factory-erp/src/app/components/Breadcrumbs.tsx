@@ -28,6 +28,7 @@ const PATH_LABELS: Array<[string, string]> = [
   ['/procurement/requisitions', 'sidebar.requisitions'],
   ['/procurement/purchase-orders', 'sidebar.purchaseOrders'],
   ['/procurement/goods-receipts', 'sidebar.goodsReceipts'],
+  ['/approvals', 'sidebar.approvals'],
   ['/production', 'nav.production'],
   ['/production/dashboard', 'sidebar.productionDashboard'],
   ['/production/boms', 'sidebar.boms'],
@@ -150,7 +151,7 @@ export function Breadcrumbs({ variant = 'full' }: { variant?: 'full' | 'current'
                 {crumb.to && !isLast ? (
                   <Link
                     to={crumb.to}
-                    className="block max-w-[12rem] truncate whitespace-nowrap rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="block max-w-[12rem] truncate whitespace-nowrap rounded-sm text-light-on-surface-variant dark:text-dark-on-surface-variant transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     title={crumb.label}
                   >
                     {crumb.label}

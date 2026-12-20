@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { TriangleAlert } from 'lucide-react';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import type { SelectOption } from '../../../lib/selectLabels';
@@ -13,6 +14,12 @@ import { fmtCurrency, fmtNum } from '../../../lib/arLocale';
 import { tryFactorToBase, baseUnitOf } from '../../../services/UomService';
 import { bomFormSchema, type BomFormData } from '../../../schemas/bomSchema';
 import type { Product } from '../../../types/firebase/products';
+
+/* ── Warm control classes (the BOM dialogs use the warm design system) ───── */
+const warmField =
+  'min-h-[44px] rounded-warm border-light-outline-variant bg-light-surface-container-lowest font-warm-body text-warm-body-sm focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:focus-visible:ring-dark-primary';
+const warmTrigger =
+  'min-h-[44px] rounded-warm border-light-outline-variant bg-light-surface-container-lowest font-warm-body text-warm-body-sm focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:focus-visible:ring-dark-primary';
 
 interface BomFormProps {
   defaultValues?: Partial<BomFormData>;
@@ -332,62 +339,69 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
 
   return (
     <>
-    <form onSubmit={handleSubmit(onSave)} className="space-y-4">
-      <SelectField
-        label="المنتج"
-        options={productSelectOptions}
-        placeholder="اختر المنتج"
-        error={errors.productId?.message}
-        {...register('productId')}
-      />
+    <form onSubmit={handleSubmit(onSave)} className="flex flex-col gap-gutter-md font-warm-body">
+      <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-3">
+        <SelectField
+          label="المنتج"
+          options={productSelectOptions}
+          placeholder="اختر المنتج"
+          error={errors.productId?.message}
+          triggerClassName={warmTrigger}
+          {...register('productId')}
+        />
+        <TextField
+          label="اسم القائمة"
+          error={errors.name?.message}
+          className={warmField}
+          {...register('name')}
+        />
+        <TextField
+          label="الإصدار"
+          error={errors.version?.message}
+          className={`${warmField} font-warm-mono`}
+          {...register('version')}
+        />
+      </div>
       {activeVersion && (
-        <p role="note" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
-          تنبيه: هذا المنتج لديه قائمة مواد نشطة (الإصدار {activeVersion}). راجع الحاجة قبل إنشاء نسخة جديدة.
+        <p
+          role="note"
+          className="flex items-start gap-gutter-sm rounded-warm-md border border-light-warning/40 bg-light-warning-container px-gutter-md py-gutter-sm font-warm-label text-warm-label-sm text-light-on-warning-container dark:border-dark-warning/40 dark:bg-dark-warning-container dark:text-dark-on-warning-container"
+        >
+          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>تنبيه: هذا المنتج لديه قائمة مواد نشطة (الإصدار {activeVersion}). راجع الحاجة قبل إنشاء نسخة جديدة.</span>
         </p>
       )}
-      <TextField
-        label="اسم القائمة"
-        error={errors.name?.message}
-        {...register('name')}
-      />
-      <TextField
-        label="الإصدار"
-        error={errors.version?.message}
-        {...register('version')}
-      />
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-3">
         <SelectField
           label="المصنع / المستودع (اختياري)"
           options={[{ value: '', label: 'عام — كل المصانع' }, ...warehouseOptions]}
           error={errors.plantId?.message}
+          triggerClassName={warmTrigger}
           {...register('plantId')}
         />
         <TextField
           label="ساري من"
           type="date"
           error={errors.effectiveFrom?.message}
+          className={`${warmField} font-warm-mono`}
           {...register('effectiveFrom')}
         />
         <TextField
           label="ساري حتى"
           type="date"
           error={errors.effectiveTo?.message}
+          className={`${warmField} font-warm-mono`}
           {...register('effectiveTo')}
         />
       </div>
-      <TextAreaField
-        label="ملاحظات"
-        error={errors.notes?.message}
-        {...register('notes')}
-      />
 
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <label className="text-sm font-medium">عناصر القائمة</label>
+      <div className="flex flex-col gap-gutter-sm">
+        <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <label className="font-warm-headline text-warm-title-sm text-light-on-surface dark:text-dark-on-surface">عناصر القائمة</label>
           <button
             type="button"
             onClick={handleAddItem}
-            className="text-xs text-blue-600 hover:underline"
+            className="inline-flex min-h-[44px] items-center justify-center gap-gutter-xs rounded-warm border border-light-outline-variant px-gutter-sm font-warm-label text-warm-label-sm text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:text-dark-on-surface dark:hover:bg-dark-surface-container dark:focus-visible:ring-dark-primary"
           >
             + إضافة عنصر
           </button>
@@ -395,7 +409,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
         {fields.map((field, index) => {
           const hint = unitHints[index];
           return (
-          <div key={field.id} className="space-y-1">
+          <div key={field.id} className="flex flex-col gap-gutter-sm rounded-warm-md border border-light-outline-variant bg-light-surface-container-low p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container">
           {/*
             Responsive grid, matching `PurchaseOrderForm:312` /
             `GoodsReceiptForm:302` / `RequisitionForm`.
@@ -413,7 +427,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
             tablet, the full one-line form from `lg` up, and the remove button
             a cell of its own instead of whatever space is left over.
           */}
-          <div className="grid grid-cols-1 items-end gap-2 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_90px_130px_150px_90px_auto]">
+          <div className="grid grid-cols-1 items-end gap-gutter-sm sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_100px_150px_150px_110px_auto]">
             <div className="min-w-0">
               <SelectField
                 label="منتج البند"
@@ -422,6 +436,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
                 error={errors.items?.[index]?.productId?.message}
                 value={items?.[index]?.productId ?? ''}
                 onChange={(e) => handleProductSelect(index, e.target.value)}
+                triggerClassName={warmTrigger}
               />
             </div>
             <div className="min-w-0">
@@ -431,6 +446,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
                 step="any"
                 {...register(`items.${index}.quantity`, registerNumber)}
                 error={errors.items?.[index]?.quantity?.message}
+                className={warmField}
               />
             </div>
             <div className="min-w-0">
@@ -439,6 +455,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
                 options={lineUnitOptions}
                 {...register(`items.${index}.unit`)}
                 error={errors.items?.[index]?.unit?.message}
+                triggerClassName={warmTrigger}
               />
             </div>
             <div className="min-w-0">
@@ -450,6 +467,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
                 error={errors.items?.[index]?.unitCost?.message}
                 placeholder={costPlaceholder(index)}
                 hint={costSourceLabel(index)}
+                className={warmField}
               />
             </div>
             <div className="min-w-0">
@@ -458,6 +476,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
                 type="number"
                 step="any"
                 {...register(`items.${index}.wastePercentage`, registerNumber)}
+                className={warmField}
               />
             </div>
             {/* Its own grid cell, and never a bare flex child competing for
@@ -469,7 +488,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
                   type="button"
                   onClick={() => handleRemoveItem(index)}
                   aria-label={`إزالة بند ${items?.[index]?.productName || items?.[index]?.productCode || index + 1}`}
-                  className="mb-1 rounded-md px-2 py-1 text-sm text-destructive hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="mb-1 inline-flex min-h-[44px] items-center justify-center rounded-warm px-2 font-warm-label text-warm-label-sm text-light-error transition-colors hover:bg-light-error-container/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error dark:text-dark-error dark:hover:bg-dark-error-container/40 dark:focus-visible:ring-dark-error"
                 >
                   إزالة
                 </button>
@@ -477,9 +496,9 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
             </div>
           </div>
           {hint && (
-            <p role="note" className="pe-1 text-xs text-amber-700 dark:text-amber-400">{hint}</p>
+            <p role="note" className="pe-1 font-warm-body text-warm-body-sm text-light-warning dark:text-dark-warning">{hint}</p>
           )}
-          <p className="pe-1 text-xs text-muted-foreground">
+          <p className="pe-1 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
             {/* C15: `toLocaleString(undefined, …)` had NO locale, so these
                 figures followed the browser default while every sibling total
                 in the module rendered through the shared ar-EG formatter. Each
@@ -491,26 +510,35 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
         </div>
           );
         })}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/30 px-3 py-2 text-sm">
-          <span className="text-muted-foreground">إجمالي القائمة (يشمل نسبة الهدر)</span>
-          <bdi dir="ltr" className="font-mono font-medium tabular-nums">{fmtCurrency(bomTotal)}</bdi>
+        <div className="flex flex-wrap items-center justify-between gap-gutter-sm rounded-warm-md border border-light-outline-variant bg-light-surface-container px-gutter-md py-gutter-sm font-warm-label text-warm-label-lg dark:border-dark-outline-variant dark:bg-dark-surface-container">
+          <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">إجمالي القائمة (يشمل نسبة الهدر)</span>
+          <bdi dir="ltr" className="font-warm-mono text-warm-mono-md font-semibold tabular-nums text-light-on-surface dark:text-dark-on-surface">{fmtCurrency(bomTotal)}</bdi>
         </div>
-        <p className="text-xs text-muted-foreground">تحقق من توافر مخزون المكونات قبل الحفظ — لا يفحص النموذج الأرصدة تلقائيًا.</p>
+        <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">تحقق من توافر مخزون المكونات قبل الحفظ — لا يفحص النموذج الأرصدة تلقائيًا.</p>
         {unpricedLines.length > 0 && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="font-warm-body text-warm-body-sm text-light-error dark:text-dark-error">
             بنود بلا تكلفة وحدة: {unpricedLabels(unpricedLines)} — تكلفة الوحدة مطلوبة لكل بند قبل الحفظ.
           </p>
         )}
         {errors.items?.message && (
-          <p className="text-sm text-red-500">{errors.items.message}</p>
+          <p className="font-warm-body text-warm-body-sm text-light-error dark:text-dark-error">{errors.items.message}</p>
         )}
       </div>
 
-      <div className="flex justify-end gap-3">
+      <TextAreaField
+        label="ملاحظات"
+        error={errors.notes?.message}
+        rows={2}
+        placeholder="تعليمات الخلط أو التجميع..."
+        className={warmField}
+        {...register('notes')}
+      />
+
+      <div className="flex flex-wrap justify-end gap-gutter-sm border-t border-light-outline-variant pt-gutter-sm dark:border-dark-outline-variant">
         <button
           type="submit"
           disabled={isLoading}
-          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          className="inline-flex min-h-[44px] items-center justify-center rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:pointer-events-none disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary"
         >
           {isLoading ? 'جاري الحفظ...' : 'حفظ'}
         </button>

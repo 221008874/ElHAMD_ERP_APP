@@ -119,8 +119,9 @@ function renderPage(initialEntries: string[]) {
 describe('PurchaseOrdersPage ?search= doc-id deep-link (display only)', () => {
   test('merges the exact-id hit first so the link isolates', () => {
     renderPage(['/procurement/purchase-orders?search=po-doc-deep']);
-    // Prefill preserved.
-    expect(screen.getByPlaceholderText('بحث...')).toHaveValue('po-doc-deep');
+    // Prefill preserved (the redesigned search field carries the page's own
+    // descriptive placeholder; the deep-link prefill behavior is unchanged).
+    expect(screen.getByPlaceholderText('بحث برقم PO أو اسم المورد...')).toHaveValue('po-doc-deep');
     // The by-id hit surfaces first, ahead of the server-prefix page rows.
     const body = document.body.textContent ?? '';
     expect(body).toContain('PO-DEEP-1');
@@ -130,7 +131,7 @@ describe('PurchaseOrdersPage ?search= doc-id deep-link (display only)', () => {
 
   test('absent param keeps current behavior (no extra hit)', () => {
     renderPage(['/procurement/purchase-orders']);
-    expect(screen.getByPlaceholderText('بحث...')).toHaveValue('');
+    expect(screen.getByPlaceholderText('بحث برقم PO أو اسم المورد...')).toHaveValue('');
     const body = document.body.textContent ?? '';
     expect(body).toContain('PO-000099');
     expect(body).not.toContain('PO-DEEP-1');

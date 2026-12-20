@@ -9,6 +9,7 @@ import { fiscalPeriodService } from './FiscalPeriodService';
 import { accountBalanceService } from './AccountBalanceService';
 import { resolvePostingAccounts } from './postingAccounts';
 import { assertValidJournalLines, assertHeaderTotalsMatchLines } from './journalValidation';
+import { assertOnOrAfter } from './dateCompatibility';
 // Re-exported so ssertValidJournalLines keeps one obvious entry point even
 // though the validator itself lives in its own module.
 export { assertValidJournalLines, assertHeaderTotalsMatchLines };
@@ -829,10 +830,27 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     if (original.status !== 'posted') throw new Error('Only posted entries can be reversed');
     if (original.reversedByEntryId) throw new Error('Entry already reversed');
 
+    // A reversal dated BEFORE the entry it reverses would credit an earlier
+    // period than the one that was debited: the original period keeps its
+    // expense while the earlier one takes a negative balance it never earned.
+    // The fiscal-period check below does not catch this -- it only asks whether
+    // SOME open period covers the date.
+    //
+    // Enforced here, at the MANUAL reversal entry point, and deliberately not
+    // in doReverseEntries: automatic reversals (accrual release while posting a
+    // supplier invoice, depreciation reversal) are driven by document dates the
+    // caller already validated, and a back-dated supplier invoice must not turn
+    // into a hard failure of invoice posting.
+    //
+    // Ordered AFTER the period check: a reversal aimed at a closed period is
+    // first reported as exactly that, which is the more actionable message.
+
     await AuthorizationService.requirePermission(Permissions.ACCOUNTING_POST);
 
     // Validate reversal date falls within an open period
     await fiscalPeriodService.requireOpenPeriod(reversalDate);
+
+    assertOnOrAfter(reversalDate, original.entryDate, 'Reversal date', 'original entry date');
 
     const reversalNumber = await documentNumberService.next('JE');
 

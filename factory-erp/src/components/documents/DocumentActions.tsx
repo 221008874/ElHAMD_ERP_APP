@@ -30,7 +30,7 @@ export function DocumentActions({ onDownload, onDelete, isDownloading, isDeletin
         <button
           onClick={handleDownload}
           disabled={isDownloading}
-          className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-warm px-2 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           title="تحميل"
           aria-label="تحميل"
         >
@@ -47,7 +47,7 @@ export function DocumentActions({ onDownload, onDelete, isDownloading, isDeletin
         <button
           onClick={() => setDeleteOpen(true)}
           disabled={isDeleting}
-          className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-warm px-2 text-xs text-light-error dark:text-dark-error hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           title="حذف"
           aria-label="حذف"
         >

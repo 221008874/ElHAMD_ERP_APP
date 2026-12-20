@@ -21,7 +21,13 @@ export class FxRateService extends BaseService<FxRate> {
       const effTime = eff instanceof Date ? eff.getTime() : new Date(eff as unknown as string).getTime();
       if (effTime <= asOf.getTime()) return r.rate;
     }
-    return rates[0]?.rate ?? null;
+    // No rate was effective yet at `asOf`: return null. The query is ordered
+    // `effectiveDate DESC`, so `rates[0]` is the NEWEST rate -- returning it
+    // would apply a rate from the future to a historical document. Callers
+    // that need a conversion must decide what an absent rate means (see
+    // AccountingReportService's inverse-rate fallback); silently using a
+    // future rate is the one option that is always wrong.
+    return null;
   }
 
   async convert(amount: number, baseCurrency: string, targetCurrency: string, asOf?: Date): Promise<number> {

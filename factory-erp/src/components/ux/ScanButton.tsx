@@ -84,11 +84,11 @@ export function ScanButton({ onScan, label = 'مسح' }: ScanButtonProps) {
         type="button"
         onClick={handleScan}
         disabled={scanning}
-        className="rounded-md border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
+        className="rounded-warm border px-3 py-1.5 text-sm hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high disabled:opacity-50"
       >
         {scanning ? 'جارٍ المسح…' : label}
       </button>
-      {error && <span className="text-xs text-muted-foreground">{error}</span>}
+      {error && <span className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{error}</span>}
     </span>
   );
 }

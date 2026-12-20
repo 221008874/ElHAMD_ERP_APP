@@ -68,6 +68,7 @@ const navItems: NavItem[] = [
       { labelKey: 'sidebar.requisitions', to: '/procurement/requisitions' },
       { labelKey: 'sidebar.purchaseOrders', to: '/procurement/purchase-orders' },
       { labelKey: 'sidebar.goodsReceipts', to: '/procurement/goods-receipts' },
+      { labelKey: 'sidebar.approvals', to: '/approvals' },
     ],
   },
   {
@@ -237,28 +238,28 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <aside
       aria-label="الشريط الجانبي"
-      className="relative flex h-full w-64 flex-col overflow-hidden border-e border-outline-variant bg-sidebar text-sidebar-foreground"
+      className="relative flex h-full w-64 flex-col overflow-hidden border-e border-light-outline-variant bg-light-surface-container-lowest font-warm-body text-light-on-surface dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface"
     >
-      {/* Brand block (Stitch: white surface, purple mark tile, two-line identity) */}
-      <div className="flex h-16 shrink-0 items-center gap-3 border-b border-outline-variant px-4">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground shadow-sm">
+      {/* Brand block */}
+      <div className="flex h-16 shrink-0 items-center gap-3 border-b border-light-outline-variant px-4 dark:border-dark-outline-variant">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-warm bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary">
           {/* The mark is duplicated by the adjacent name span, so it must not
               be announced twice. */}
-          <span aria-hidden="true" className="text-sm font-bold">E</span>
+          <span aria-hidden="true" className="font-warm-headline text-warm-title-md">ح</span>
         </div>
         <div className="min-w-0 flex-1 leading-tight">
-          <span className="block text-sm font-semibold text-sidebar-foreground">نظام الحمد</span>
-          <span className="block truncate font-mono text-[11px] text-muted-foreground" title={t('appName')}>
+          <span className="block font-warm-headline text-warm-title-md text-light-on-surface dark:text-dark-on-surface">نظام الحمد</span>
+          <span className="block truncate font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={t('appName')}>
             {t('appName')}
           </span>
         </div>
-        <ThemeToggle className="text-muted-foreground hover:bg-surface-container hover:text-foreground" />
+        <ThemeToggle className="text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container-high dark:hover:text-dark-on-surface" />
       </div>
 
       <nav aria-label="التنقل الرئيسي" className="flex-1 overflow-y-auto px-3 py-3">
         {visibleItems.map((item) => {
           const groupCaption = item.groupLabel ? (
-            <p className="px-3 pb-1 pt-4 text-[11px] font-semibold uppercase text-muted-foreground first:pt-1">
+            <p className="px-3 pb-1 pt-4 font-warm-label text-warm-label-sm text-light-on-surface-variant first:pt-1 dark:text-dark-on-surface-variant">
               {item.groupLabel}
             </p>
           ) : null;
@@ -274,10 +275,10 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                   aria-expanded={isExpanded}
                   aria-controls={sectionId}
                   className={cn(
-                    'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors min-h-[44px]',
+                    'flex min-h-[44px] w-full items-center gap-3 rounded-warm px-3 py-2.5 font-warm-label text-warm-label-md transition-colors',
                     isExpanded
-                      ? 'bg-primary/10 text-primary'
-                      : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+                      ? 'bg-light-primary/10 text-light-primary dark:bg-dark-primary/10 dark:text-dark-primary'
+                      : 'text-light-on-surface hover:bg-light-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high',
                   )}
                 >
                   <NavIcon path={iconMap[item.icon]} />
@@ -287,7 +288,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                   </svg>
                 </button>
                 {isExpanded && (
-                  <div id={sectionId} className="ms-4 mt-1 space-y-0.5 border-s border-outline-variant ps-2">
+                  <div id={sectionId} className="ms-4 mt-1 space-y-0.5 border-s border-light-outline-variant ps-2 dark:border-dark-outline-variant">
                     {item.children
                       .filter((child) => {
                         if (child.permissions && child.permissions.length > 0) {
@@ -304,10 +305,10 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                         onClick={onNavigate}
                         className={({ isActive }) =>
                           // `min-h-[44px]`: every nav row is a touch target.
-                          `flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-1.5 text-[13px] transition-colors ${
+                          `flex min-h-[44px] items-center gap-3 rounded-warm px-3 py-1.5 font-warm-body text-warm-body-sm transition-colors ${
                             isActive
-                              ? 'bg-primary/10 font-semibold text-primary'
-                              : 'text-muted-foreground hover:bg-surface-container hover:text-foreground'
+                              ? 'bg-light-primary/10 font-semibold text-light-primary dark:bg-dark-primary/10 dark:text-dark-primary'
+                              : 'text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container-high dark:hover:text-dark-on-surface'
                           }`
                         }
                       >
@@ -330,10 +331,10 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                 onClick={onNavigate}
                 className={({ isActive }) =>
                   // `min-h-[44px]` keeps every nav row a 44px touch target.
-                  `flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                  `flex min-h-[44px] items-center gap-3 rounded-warm px-3 py-2 font-warm-label text-warm-label-md transition-colors ${
                     isActive
-                      ? 'bg-primary/10 font-semibold text-primary'
-                      : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
+                      ? 'bg-light-primary/10 font-semibold text-light-primary dark:bg-dark-primary/10 dark:text-dark-primary'
+                      : 'text-light-on-surface hover:bg-light-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high'
                   }`
                 }
               >
@@ -346,18 +347,18 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </nav>
 
       {user && (
-        <div className="shrink-0 border-t border-outline-variant p-3">
-          <div className="flex items-center gap-3 rounded-lg bg-surface-container p-2">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-sm font-bold text-primary">
+        <div className="shrink-0 border-t border-light-outline-variant p-3 dark:border-dark-outline-variant">
+          <div className="flex items-center gap-3 rounded-warm bg-light-surface-container p-2 dark:bg-dark-surface-container">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-light-primary/15 font-warm-headline text-warm-title-sm text-light-primary dark:bg-dark-primary/15 dark:text-dark-primary">
               {user.displayName.charAt(0).toUpperCase()}
             </div>
             <div className="min-w-0 flex-1">
               {/* `truncate` + paired `title`: a long Arabic display name must
                   not wrap and shove the logout button off the row. */}
-              <p className="truncate text-sm font-semibold text-foreground" title={user.displayName}>
+              <p className="truncate font-warm-label text-warm-label-md text-light-on-surface dark:text-dark-on-surface" title={user.displayName}>
                 {user.displayName}
               </p>
-              <p className="truncate text-xs text-muted-foreground" title={user.email}>
+              <p className="truncate font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={user.email}>
                 {user.email}
               </p>
             </div>
@@ -370,7 +371,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               }}
               title={t('nav.logout')}
               aria-label={t('nav.logout')}
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-container-high hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-warm text-light-on-surface-variant transition-colors hover:bg-light-surface-container-high hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40 dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container-high dark:hover:text-dark-on-surface"
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" />

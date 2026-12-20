@@ -21,7 +21,7 @@ export function PostingGateAlert({
   if (loading || issues.length === 0) return null;
   const retryable = issues.some((i) => i.code === 'period-check-failed') && onRetry;
   return (
-    <div role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+    <div role="alert" className="rounded-warm border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
       <p className="mb-1 font-medium text-amber-700 dark:text-amber-400">لا يمكن الإتمام قبل معالجة النقاط التالية:</p>
       <ul className="list-inside list-disc space-y-0.5 text-amber-700 dark:text-amber-400">
         {issues.map((i) => (
@@ -32,7 +32,7 @@ export function PostingGateAlert({
         <button
           type="button"
           onClick={onRetry}
-          className="mt-2 inline-flex h-8 items-center justify-center rounded-md border border-amber-500/50 px-3 text-xs font-medium text-amber-700 hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-amber-400"
+          className="mt-2 inline-flex h-8 items-center justify-center rounded-warm border border-amber-500/50 px-3 text-xs font-medium text-amber-700 hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-amber-400"
         >
           إعادة التحقق
         </button>

@@ -342,7 +342,7 @@ describe('WorkOrdersPage assignee capture (M14)', () => {
   test('sends the assignee user id together with the display name when creating', async () => {
     renderPage();
 
-    fireEvent.click(screen.getByRole('button', { name: 'أمر عمل جديد' }));
+    fireEvent.click(screen.getByRole('button', { name: 'فتح أمر صيانة' }));
     const dialog = within(screen.getByRole('dialog'));
     fireEvent.change(dialog.getByLabelText('العنوان'), { target: { value: 'صيانة' } });
     fireEvent.click(dialog.getByText('الأصل').closest('div')!.querySelector('button')!);
@@ -376,7 +376,7 @@ describe('WorkOrdersPage assignee capture (M14)', () => {
 describe('WorkOrdersPage create validation (L4)', () => {
   function openCreateDialog() {
     renderPage();
-    fireEvent.click(screen.getByRole('button', { name: 'أمر عمل جديد' }));
+    fireEvent.click(screen.getByRole('button', { name: 'فتح أمر صيانة' }));
     const dialog = within(screen.getByRole('dialog'));
     fireEvent.change(dialog.getByLabelText('العنوان'), { target: { value: 'صيانة' } });
     fireEvent.click(dialog.getByText('الأصل').closest('div')!.querySelector('button')!);

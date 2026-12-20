@@ -256,6 +256,206 @@
   --text-mono-sm--line-height: 16px;
 }
 
+/* ============================================================================
+   Warm Stitch design system
+   ----------------------------------------------------------------------------
+   The 8 redesigned screens (sign-in, dashboard, procurement list, purchase
+   order detail, create production order, approval flow, purchase order print,
+   production/inventory report) use a warmer design language than the rest of
+   the app. Everything here is namespaced so it CANNOT leak:
+     - colors      : `light-*` / `dark-*`  (no existing token uses those names)
+     - spacing     : `gutter-*`, `section`, `page-margin`  (new names)
+     - radii       : `warm`, `warm-sm`, `warm-md`, `warm-lg`, `warm-xl`
+     - type scale  : `warm-*`  (the existing `text-headline-*` scale is untouched)
+     - font family : `warm-display` … `warm-mono`
+   Only the 8 screens use these utilities; the rest of the ERP keeps the
+   semantic purple/IBM Plex theme above.
+   ========================================================================== */
+@theme {
+  /* Palette - light */
+  --color-light-primary: #903f00;
+  --color-light-on-primary: #ffffff;
+  --color-light-primary-container: #b45309;
+  --color-light-on-primary-container: #fff1eb;
+  --color-light-secondary: #006a63;
+  --color-light-on-secondary: #ffffff;
+  --color-light-secondary-container: #99efe5;
+  --color-light-on-secondary-container: #006f67;
+  --color-light-tertiary: #56565d;
+  --color-light-on-tertiary: #ffffff;
+  --color-light-tertiary-container: #6f6e76;
+  --color-light-on-tertiary-container: #f4f2fb;
+  --color-light-error: #b91c1c;
+  --color-light-on-error: #ffffff;
+  --color-light-error-container: #ffdad6;
+  --color-light-on-error-container: #93000b;
+  --color-light-background: #fff8f5;
+  --color-light-on-background: #1f1b17;
+  --color-light-surface: #fff8f5;
+  --color-light-surface-dim: #e2d8d2;
+  --color-light-surface-bright: #fff8f5;
+  --color-light-surface-container-lowest: #ffffff;
+  --color-light-surface-container-low: #fcf2eb;
+  --color-light-surface-container: #f6ece6;
+  --color-light-surface-container-high: #f0e6e0;
+  --color-light-surface-container-highest: #eae1da;
+  --color-light-on-surface: #1f1b17;
+  --color-light-surface-variant: #faddce;
+  --color-light-on-surface-variant: #564338;
+  --color-light-outline: #897267;
+  --color-light-outline-variant: #ddc1b3;
+  --color-light-inverse-surface: #342f2b;
+  --color-light-inverse-on-surface: #f9efe8;
+  --color-light-inverse-primary: #ffb68e;
+  --color-light-shadow: #000000;
+  --color-light-scrim: #000000;
+  --color-light-success: #006d30;
+  --color-light-on-success: #ffffff;
+  --color-light-success-container: #95f8a7;
+  --color-light-on-success-container: #00210a;
+  --color-light-warning: #ac3400;
+  --color-light-on-warning: #ffffff;
+  --color-light-warning-container: #ffdbd0;
+  --color-light-on-warning-container: #390c00;
+  --color-light-info: #006399;
+  --color-light-on-info: #ffffff;
+  --color-light-info-container: #cde5ff;
+  --color-light-on-info-container: #001d32;
+
+  /* Palette - dark */
+  --color-dark-primary: #ffb68e;
+  --color-dark-on-primary: #532200;
+  --color-dark-primary-container: #b45309;
+  --color-dark-on-primary-container: #fff1eb;
+  --color-dark-secondary: #80d5cb;
+  --color-dark-on-secondary: #003733;
+  --color-dark-secondary-container: #007068;
+  --color-dark-on-secondary-container: #9af0e5;
+  --color-dark-tertiary: #c7c5ce;
+  --color-dark-on-tertiary: #303037;
+  --color-dark-tertiary-container: #6f6e76;
+  --color-dark-on-tertiary-container: #f4f2fb;
+  --color-dark-error: #ffb4ab;
+  --color-dark-on-error: #690005;
+  --color-dark-error-container: #93000b;
+  --color-dark-on-error-container: #ffdad6;
+  --color-dark-background: #17130f;
+  --color-dark-on-background: #eae1da;
+  --color-dark-surface: #17130f;
+  --color-dark-surface-dim: #17130f;
+  --color-dark-surface-bright: #3e3834;
+  --color-dark-surface-container-lowest: #110d0a;
+  --color-dark-surface-container-low: #1f1b17;
+  --color-dark-surface-container: #231f1b;
+  --color-dark-surface-container-high: #2e2925;
+  --color-dark-surface-container-highest: #393430;
+  --color-dark-on-surface: #eae1da;
+  --color-dark-surface-variant: #564338;
+  --color-dark-on-surface-variant: #ddc1b3;
+  --color-dark-outline: #a48c7f;
+  --color-dark-outline-variant: #564338;
+  --color-dark-inverse-surface: #eae1da;
+  --color-dark-inverse-on-surface: #342f2b;
+  --color-dark-inverse-primary: #9b4500;
+  --color-dark-shadow: #000000;
+  --color-dark-scrim: #000000;
+  --color-dark-success: #79db8d;
+  --color-dark-on-success: #003916;
+  --color-dark-success-container: #005323;
+  --color-dark-on-success-container: #95f8a7;
+  --color-dark-warning: #ffb59d;
+  --color-dark-on-warning: #5d1800;
+  --color-dark-warning-container: #832600;
+  --color-dark-on-warning-container: #ffdbd0;
+  --color-dark-info: #94ccff;
+  --color-dark-on-info: #003352;
+  --color-dark-info-container: #004b74;
+  --color-dark-on-info-container: #cde5ff;
+
+  /* Spacing */
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 12px;
+  --spacing-gutter-lg: 16px;
+  --spacing-gutter-xl: 24px;
+  --spacing-section: 32px;
+  --spacing-page-margin: 24px;
+
+  /* Radii (prefixed so Tailwind's default rounded-* utilities are untouched) */
+  --radius-warm-sm: 6px;
+  --radius-warm: 8px;
+  --radius-warm-md: 12px;
+  --radius-warm-lg: 16px;
+  --radius-warm-xl: 24px;
+
+  /* Typefaces */
+  --font-warm-display: 'Alexandria', 'Noto Sans Arabic', system-ui, sans-serif;
+  --font-warm-headline: 'Alexandria', 'Noto Sans Arabic', system-ui, sans-serif;
+  --font-warm-title: 'Noto Sans Arabic', system-ui, sans-serif;
+  --font-warm-body: 'Noto Sans Arabic', system-ui, sans-serif;
+  --font-warm-label: 'Noto Sans Arabic', system-ui, sans-serif;
+  --font-warm-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Type scale */
+  --text-warm-display-lg: 36px;
+  --text-warm-display-lg--line-height: 44px;
+  --text-warm-display-lg--font-weight: 700;
+  --text-warm-display-lg-mobile: 28px;
+  --text-warm-display-lg-mobile--line-height: 36px;
+  --text-warm-display-lg-mobile--font-weight: 700;
+  --text-warm-headline-lg: 28px;
+  --text-warm-headline-lg--line-height: 36px;
+  --text-warm-headline-lg--font-weight: 700;
+  --text-warm-headline-md: 22px;
+  --text-warm-headline-md--line-height: 30px;
+  --text-warm-headline-md--font-weight: 600;
+  --text-warm-headline-sm: 18px;
+  --text-warm-headline-sm--line-height: 26px;
+  --text-warm-headline-sm--font-weight: 600;
+  --text-warm-title-lg: 18px;
+  --text-warm-title-lg--line-height: 26px;
+  --text-warm-title-lg--font-weight: 700;
+  --text-warm-title-md: 15px;
+  --text-warm-title-md--line-height: 22px;
+  --text-warm-title-md--font-weight: 600;
+  --text-warm-title-sm: 13px;
+  --text-warm-title-sm--line-height: 20px;
+  --text-warm-title-sm--font-weight: 600;
+  --text-warm-body-lg: 15px;
+  --text-warm-body-lg--line-height: 24px;
+  --text-warm-body-md: 14px;
+  --text-warm-body-md--line-height: 22px;
+  --text-warm-body-sm: 12px;
+  --text-warm-body-sm--line-height: 18px;
+  --text-warm-label-lg: 14px;
+  --text-warm-label-lg--line-height: 20px;
+  --text-warm-label-lg--font-weight: 600;
+  --text-warm-label-md: 12px;
+  --text-warm-label-md--line-height: 16px;
+  --text-warm-label-md--font-weight: 600;
+  --text-warm-label-sm: 12px;
+  --text-warm-label-sm--line-height: 16px;
+  --text-warm-label-sm--font-weight: 600;
+  --text-warm-mono-lg: 18px;
+  --text-warm-mono-lg--line-height: 24px;
+  --text-warm-mono-lg--font-weight: 600;
+  --text-warm-mono-md: 13px;
+  --text-warm-mono-md--line-height: 18px;
+  --text-warm-mono-md--font-weight: 500;
+  --text-warm-mono-sm: 12px;
+  --text-warm-mono-sm--line-height: 16px;
+  --text-warm-mono-sm--font-weight: 500;
+}
+
+/* Base styling for the warm screens only. Kept out of the global body rules so
+   the other 80+ screens are unaffected. */
+@layer base {
+  .stitch-warm {
+    font-family: 'Noto Sans Arabic', system-ui, sans-serif;
+    letter-spacing: normal;
+  }
+}
+
 @theme {
   /* Stitch cards are flat and border-led; shadows stay whisper-quiet. */
   --shadow-xs: 0 1px 2px rgb(26 28 35 / 0.04);

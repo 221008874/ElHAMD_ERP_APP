@@ -234,7 +234,7 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
         {...register('purchaseOrderId')}
       />
       {poHint && (
-        <div className="rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">
+        <div className="rounded-warm border bg-muted/30 p-3 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
           <div>المورد: {poHint.supplierName ?? '—'} · التسليم المتوقع: {poHint.expectedDelivery ?? '—'}</div>
           <div>الأصناف: {poHint.itemsCount ?? poHint.lines.length} · إجمالي الأمر: {poHint.total ?? '—'}</div>
           {poHint.lines.length > 0 && (
@@ -255,7 +255,7 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
         onChange={(e) => setValue('costCenterId', e.target.value)}
       />
       {inheritedCostCenterFrom && defaultValues?.costCenterId ? (
-        <p className="text-xs text-muted-foreground">موروث من {inheritedCostCenterFrom}</p>
+        <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">موروث من {inheritedCostCenterFrom}</p>
       ) : null}
       <SelectField
         label="المستودع"
@@ -283,7 +283,7 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
             + إضافة عنصر
           </button>
         </div>
-        <p className="text-xs text-muted-foreground">رقم التشغيلة والتسلسلي وتاريخ الانتهاء اختيارية لكل بند (تُستخدم لتتبع الدفعات).</p>
+        <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">رقم التشغيلة والتسلسلي وتاريخ الانتهاء اختيارية لكل بند (تُستخدم لتتبع الدفعات).</p>
         {fields.map((field, index) => {
           const lineProductId = items?.[index]?.productId ?? '';
           const ordered = lineProductId ? poHint?.lines.find((l) => l.productId === lineProductId) : undefined;
@@ -299,7 +299,7 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
               field below `sm`, two at `sm`, and the original one-line-per-item
               layout from `lg` up. `items-end` is kept on every step so the
               labels/controls of a wrapped row still baseline-align. */}
-          <div className="grid grid-cols-1 items-end gap-2 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-[1fr_80px_80px_100px_100px_auto]">
+          <div className="grid grid-cols-1 items-end gap-2 rounded-warm border p-3 sm:grid-cols-2 lg:grid-cols-[1fr_80px_80px_100px_100px_auto]">
             <div>
               <SelectField
                 label="المنتج"
@@ -380,7 +380,7 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
               grid was `grid-cols-3` with no responsive variant, and a native
               `type="date"` control carries a large intrinsic minimum width, so
               at a 66px track it was clipped with no way to scroll to it. */}
-          <div className="grid grid-cols-1 items-end gap-2 rounded-md border border-dashed p-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 items-end gap-2 rounded-warm border border-dashed p-3 sm:grid-cols-3">
             <div>
               <TextField
                 label="رقم التشغيلة (اختياري)"
@@ -407,7 +407,7 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
             </div>
           </div>
           {ordered && (
-            <p className="-mt-1 text-xs text-muted-foreground">
+            <p className="-mt-1 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
               المطلوب في أمر الشراء: {ordered.quantity} {ordered.unit} ·
               المستلم سابقاً: {receivedByProduct.get(lineProductId) ?? 0} {ordered.unit} ·
               المتبقي: {Math.max(0, ordered.quantity - (receivedByProduct.get(lineProductId) ?? 0))} {ordered.unit}
@@ -420,7 +420,7 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
           );
         })}
         {unpricedLines.length > 0 && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-light-error dark:text-dark-error">
             بنود بلا سعر شراء: {unpricedLabels(unpricedLines)} — سعر الوحدة مطلوب لكل بند قبل الحفظ.
           </p>
         )}
@@ -433,7 +433,7 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
         <button
           type="submit"
           disabled={isLoading}
-          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          className="rounded-warm bg-light-primary dark:bg-dark-primary px-4 py-2 text-sm font-medium text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container disabled:opacity-50"
         >
           {isLoading ? 'جاري الحفظ...' : 'حفظ'}
         </button>

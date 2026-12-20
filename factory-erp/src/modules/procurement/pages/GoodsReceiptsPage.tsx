@@ -11,14 +11,16 @@ import { useUserList } from '../../../hooks/useUsers';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { useWarehouseBinList, usePutawayGoodsReceiptItem } from '../../inventory/hooks/useInventory';
 import { ScanButton } from '../../../components/ux/ScanButton';
-import { PageTemplate } from '../../../components/page/PageTemplate';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
+import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { GoodsReceiptForm, type PoDisplayHint } from '../components/GoodsReceiptForm';
+import { FormDialog } from '../../../components/feedback/FormDialog';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useDialogDismiss } from '../../../lib/useDialogDismiss';
-import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
+import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, flexRender, type SortingState } from '@tanstack/react-table';
 import { useQuery } from '@tanstack/react-query';
 import { invoiceService } from '../../../services/InvoiceService';
 import type { SupplierInvoice } from '../../../types/firebase/supplier_invoices';
@@ -32,11 +34,19 @@ import { PostingGateAlert } from '../../../components/forms/PostingGateAlert';
 import { OperationDocument, type OperationDocInput } from '../../operations/components/OperationDocuments';
 import { DocumentChain } from '../../../components/documents/DocumentChain';
 import { toUserMessage } from '../../../lib/errorMessages';
+import { cn } from '../../../lib/utils';
 
 const columnHelper = createColumnHelper<GoodsReceipt>();
 
 /** How many receipt lines a table cell spells out before collapsing to "+N". */
 const MAX_ITEM_LINES = 2;
+
+/**
+ * How long a pending list read may keep the skeleton up before it is treated as
+ * a failure. Same contract (and value) as the shared `DataTable`: an
+ * offline-with-empty-cache read must not spin forever with no way to retry.
+ */
+const LOADING_TIMEOUT_MS = 15_000;
 
 /**
  * NCR enum → Arabic, for the "non-conformances linked to this receipt" drawer.
@@ -65,27 +75,148 @@ const NCR_DISPOSITION_AR: Record<string, string> = {
   concession: 'تنازل',
 };
 
-type GrItem = LineItem;
+/** Arabic labels for the receipt statuses (same copy the filter chips use). */
+const GR_STATUS_LABELS: Record<string, string> = {
+  draft: 'مسودة',
+  posted: 'تم الترحيل',
+  cancelled: 'ملغي',
+};
+
+function grStatusLabel(status: string): string {
+  return GR_STATUS_LABELS[status] ?? status;
+}
+
+/** Statuses offered by the filter chip row (same values as the old select). */
+const GR_STATUS_FILTERS = ['draft', 'posted', 'cancelled'] as const;
+
+type PillTone = 'neutral' | 'success' | 'error';
+
+const PILL_TONES: Record<PillTone, string> = {
+  neutral: 'bg-light-surface-container-high text-light-on-surface dark:bg-dark-surface-container-high dark:text-dark-on-surface',
+  success: 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container',
+  error: 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container',
+};
+
+function grStatusTone(status: string): PillTone {
+  if (status === 'posted') return 'success';
+  if (status === 'cancelled') return 'error';
+  return 'neutral';
+}
+
+/** Status glyph so the state is never conveyed by colour alone. */
+function GrStatusGlyph({ status }: { status: string }) {
+  const common = {
+    width: 14,
+    height: 14,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 2,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+    className: 'shrink-0',
+  };
+  if (status === 'posted') {
+    return (
+      <svg {...common}>
+        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+        <polyline points="22 4 12 14.01 9 11.01" />
+      </svg>
+    );
+  }
+  if (status === 'cancelled') {
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="12" r="10" />
+        <line x1="15" y1="9" x2="9" y2="15" />
+        <line x1="9" y1="9" x2="15" y2="15" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...common}>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  );
+}
+
+function GrStatusPill({ status }: { status: string }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center gap-gutter-xs whitespace-nowrap rounded-full px-gutter-sm py-gutter-xs font-warm-label text-warm-label-sm',
+        PILL_TONES[grStatusTone(status)],
+      )}
+    >
+      <GrStatusGlyph status={status} />
+      <span>{grStatusLabel(status)}</span>
+    </span>
+  );
+}
+
+function SortCaret({ direction }: { direction: 'asc' | 'desc' }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="ms-1 shrink-0"
+    >
+      {direction === 'asc' ? <polyline points="18 15 12 9 6 15" /> : <polyline points="6 9 12 15 18 9" />}
+    </svg>
+  );
+}
 
 function GrNcrBadge({ grId, onOpen }: { grId: string; onOpen: (id: string) => void }) {
   const { data, isLoading } = useOpenNcrsForGr(grId);
-  if (isLoading) return <span className="text-xs text-muted-foreground">…</span>;
+  if (isLoading) return <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">…</span>;
   const count = data?.length ?? 0;
-  if (count === 0) return <span className="text-xs text-muted-foreground">—</span>;
+  if (count === 0) return <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">لا يوجد</span>;
   const hasCritical = (data ?? []).some((n) => n.severity === 'critical');
   return (
     <button
       onClick={() => onOpen(grId)}
-      className={`rounded-full px-2 py-0.5 text-xs font-medium hover:underline ${hasCritical ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}`}
-        // This tooltip was `${count} NCR(s) open` — the only fully-English string
-        // left in the UI. The badge itself stays short (`N عدم مطابقة`) so it
-        // does not blow out the table row; the tooltip carries the full phrase.
-        title={`${count} تقرير عدم مطابقة مفتوح`}
-      >
-        {count} عدم مطابقة
-      </button>
+      // This tooltip was `${count} NCR(s) open` — the only fully-English string
+      // left in the UI. The badge itself stays short (`N عدم مطابقة`) so it
+      // does not blow out the table row; the tooltip carries the full phrase.
+      title={`${count} تقرير عدم مطابقة مفتوح`}
+      className={cn(
+        'inline-flex items-center gap-gutter-xs whitespace-nowrap rounded-full px-gutter-sm py-gutter-xs font-warm-label text-warm-label-sm transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary',
+        hasCritical
+          ? 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container'
+          : 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container',
+      )}
+    >
+      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
+        {hasCritical ? (
+          <>
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="8" x2="12" y2="12" />
+            <line x1="12" y1="16" x2="12.01" y2="16" />
+          </>
+        ) : (
+          <>
+            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+            <line x1="12" y1="9" x2="12" y2="13" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </>
+        )}
+      </svg>
+      <span>{count} عدم مطابقة</span>
+    </button>
   );
 }
+
+type GrItem = LineItem;
 
 /**
  * One receipt line, bidi-safe (audit C11).
@@ -101,9 +232,9 @@ function GrNcrBadge({ grId, onOpen }: { grId: string; onOpen: (id: string) => vo
 function GrItemLine({ it }: { it: GrItem }) {
   const full = `${it.productName ?? ''} × ${it.quantity ?? 0}${it.unit ? ` ${it.unit}` : ''}`.trim();
   return (
-    <span className="block truncate" title={full}>
+    <span className="block truncate font-warm-body text-warm-body-sm" title={full}>
       {it.productName}{' '}
-      <bdi dir="ltr" className="whitespace-nowrap">× {it.quantity}</bdi>
+      <bdi dir="ltr" className="whitespace-nowrap tabular-nums">× {it.quantity}</bdi>
       {it.unit ? ` ${it.unit}` : ''}
     </span>
   );
@@ -167,25 +298,25 @@ function useGrInvoices(grId: string | null) {
 // via the existing by-id hook instead of showing a dash.
 function MissingPoLabel({ id }: { id: string }) {
   const { data, isLoading } = usePurchaseOrderById(id);
-  if (isLoading) return <span className="text-xs text-muted-foreground">…</span>;
-  if (!data) return <span className="text-xs text-muted-foreground">—</span>;
-  return <Link to="/procurement/purchase-orders" className="text-primary hover:underline text-xs">{data.poNumber}</Link>;
+  if (isLoading) return <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">…</span>;
+  if (!data) return <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>;
+  return <Link to="/procurement/purchase-orders" className="font-warm-mono text-warm-mono-sm text-light-primary hover:underline dark:text-dark-primary">{data.poNumber}</Link>;
 }
 
 function GrConfirmSummary({ gr, poNumber, supplierName, warehouseName }: { gr: GoodsReceipt; poNumber: string; supplierName: string; warehouseName: string }) {
   const s = itemsSummary(gr);
   return (
-    <div className="rounded-md border bg-muted/30 p-3 text-sm">
-      <div><span className="text-muted-foreground">رقم الاستلام: </span><span className="font-medium">{gr.grNumber}</span></div>
-      <div><span className="text-muted-foreground">أمر الشراء: </span>{poNumber}<span className="text-muted-foreground"> · المورد: </span>{supplierName}</div>
+    <div className="rounded-warm border border-light-outline-variant bg-light-surface-container-low p-gutter-md text-warm-body-sm dark:border-dark-outline-variant dark:bg-dark-surface-container">
+      <div><span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">رقم الاستلام: </span><span className="font-warm-mono text-warm-mono-sm font-semibold" dir="ltr">{gr.grNumber}</span></div>
+      <div><span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">أمر الشراء: </span><bdi dir="ltr">{poNumber}</bdi><span className="text-light-on-surface-variant dark:text-dark-on-surface-variant"> · المورد: </span>{supplierName}</div>
       <div className="flex flex-wrap items-baseline gap-x-1">
-        <span className="text-muted-foreground">الأصناف:</span>
+        <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">الأصناف:</span>
         {s.shown.length > 0 ? s.shown.map((it, i) => <GrItemLine key={`${it.productId}-${i}`} it={it} />) : <span>—</span>}
-        {s.extra > 0 && <span className="text-muted-foreground">(+{s.extra})</span>}
-        <span className="text-muted-foreground"> · الإجمالي: </span>
+        {s.extra > 0 && <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">(+{s.extra})</span>}
+        <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant"> · الإجمالي: </span>
         <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{s.total}</bdi>
       </div>
-      <div><span className="text-muted-foreground">المستودع: </span>{warehouseName}</div>
+      <div><span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">المستودع: </span>{warehouseName}</div>
     </div>
   );
 }
@@ -194,7 +325,7 @@ function GrConfirmSummary({ gr, poNumber, supplierName, warehouseName }: { gr: G
 function PostNcrLine({ grId }: { grId: string }) {
   const { data, isLoading } = useOpenNcrsForGr(grId);
   if (isLoading) return null;
-  return <div className="text-sm"><span className="text-muted-foreground">تقارير عدم المطابقة المفتوحة على هذا الاستلام: </span>{data?.length ?? 0}</div>;
+  return <div className="font-warm-body text-warm-body-sm"><span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">تقارير عدم المطابقة المفتوحة على هذا الاستلام: </span>{data?.length ?? 0}</div>;
 }
 
 export default function GoodsReceiptsPage() {
@@ -222,7 +353,7 @@ export default function GoodsReceiptsPage() {
     && hasPermission('accounting:post');
   const postNotice = 'ترحيل الاستلام يتطلب صلاحيات المشتريات والمحاسبة والترحيل.';
   const returnNotice = 'ترحيل الإرجاع يتطلب صلاحيات المشتريات والمحاسبة والترحيل.';
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const preselectedPOId = searchParams.get('purchaseOrderId') ?? '';
 
   const [search, setSearch] = useState('');
@@ -252,6 +383,19 @@ export default function GoodsReceiptsPage() {
   const postGate = usePostingGate('goodsReceipt', { entryDate: today });
   const returnGate = usePostingGate('purchaseReturn', { entryDate: today });
   const { data: listData, isLoading, error, refetch } = useGoodsReceiptList({ cursor, pageSize: 20, status: statusFilter || undefined, search: search || undefined });
+  // Lifts the skeleton to the error state once the load has clearly stalled, so
+  // an offline-with-empty-cache read cannot spin indefinitely (same 15s
+  // contract as the shared `DataTable`).
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    if (!isLoading) {
+      setStalled(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setStalled(true), LOADING_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [isLoading]);
+  const effectiveError = error ?? (isLoading && stalled ? new Error('تعذّر تحميل البيانات — قد يكون الاتصال بالإنترنت منقطعًا.') : null);
   // Display-only deep-link isolation: movement ?search= links carry a Firestore
   // doc id, but the server list prefix-matches grNumber — so an exact by-id
   // lookup merges the single hit first. Gated on ?search= presence (null id
@@ -289,6 +433,33 @@ export default function GoodsReceiptsPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poData, preselectedPOId]);
+
+  // Quick-create deep link (?create=1) used by the FAB / dashboard. Same
+  // contract as the shared PageTemplate: open the create dialog, then consume
+  // the param so a reload does not reopen it.
+  const createRequested = searchParams.get('create') === '1';
+  const clearCreateParam = () => {
+    setSearchParams(
+      (prev) => {
+        if (!prev.has('create')) return prev;
+        const cleaned = new URLSearchParams(prev);
+        cleaned.delete('create');
+        return cleaned;
+      },
+      { replace: true },
+    );
+  };
+  const handleCreateOpenChange = (open: boolean) => {
+    if (!open) clearCreateParam();
+    setFormOpen(open);
+  };
+  useEffect(() => {
+    if (createRequested && canWrite && !formOpen) {
+      setFormOpen(true);
+      clearCreateParam();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createRequested, canWrite]);
 
   const warehouseOptions = (warehousesData?.data ?? []).map((w) => warehouseOption({ id: w.id, code: w.code, name: w.name, city: w.address?.city }));
 
@@ -381,8 +552,6 @@ export default function GoodsReceiptsPage() {
       warehouseName: whMap2[gr.warehouseId] ?? '—',
     };
   };
-
-  
 
   const createMutation = useCreateGoodsReceipt();
   const postMutation = usePostGoodsReceipt();
@@ -608,7 +777,7 @@ export default function GoodsReceiptsPage() {
   };
 
   // Secondary columns carry `meta.className = 'hidden md:table-cell'` /
-  // `'hidden lg:table-cell'`. `DataTable` applies that class to BOTH the `th`
+  // `'hidden lg:table-cell'`. The table applies that class to BOTH the `th`
   // and the `td`, so the column disappears entirely below the breakpoint
   // instead of being squeezed. The identity column (رقم الاستلام), the status
   // and the actions column always stay — a row that cannot be identified or
@@ -617,31 +786,36 @@ export default function GoodsReceiptsPage() {
   const SECONDARY_LG = 'hidden lg:table-cell' as const;
 
   const columns = [
-    columnHelper.accessor('grNumber', { header: 'رقم الاستلام', enableSorting: true }),
+    columnHelper.accessor('grNumber', {
+      header: 'رقم الاستلام',
+      enableSorting: true,
+      cell: (info) => (
+        <span className="font-warm-mono text-warm-mono-md font-semibold text-light-primary dark:text-dark-primary" dir="ltr">
+          {info.getValue()}
+        </span>
+      ),
+    }),
     columnHelper.accessor('purchaseOrderId', {
-      header: 'رقم أمر الشراء',
+      // Same information as the old separate "رقم أمر الشراء" + "المورد"
+      // columns, presented as the mockup's single "أمر الشراء والمورد" cell.
+      header: 'أمر الشراء والمورد',
       meta: { className: SECONDARY },
       cell: (info) => {
         const id = info.getValue();
         const poNum = poNumberMap.get(id);
         // PurchaseOrdersPage has no deep-link/search param (no useSearchParams),
         // so link to the list and show PO number + supplier context inline.
-        if (poNum) {
-          return (
-            <div className="text-xs">
-              <Link to="/procurement/purchase-orders" className="text-primary hover:underline">{poNum}</Link>
-              <div className="truncate text-muted-foreground" title={supplierNameFor(id)}>{supplierNameFor(id)}</div>
+        return (
+          <div className="min-w-0">
+            {poNum
+              ? <Link to="/procurement/purchase-orders" className="font-warm-mono text-warm-mono-sm text-light-primary hover:underline dark:text-dark-primary" dir="ltr">{poNum}</Link>
+              : <MissingPoLabel id={id} />}
+            <div className="truncate font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={supplierNameFor(id)}>
+              {supplierNameFor(id)}
             </div>
-          );
-        }
-        return <MissingPoLabel id={id} />;
+          </div>
+        );
       },
-    }),
-    columnHelper.display({
-      id: 'supplier',
-      header: 'المورد',
-      meta: { className: SECONDARY },
-      cell: (info) => <span className="text-xs">{supplierNameFor(info.row.original.purchaseOrderId)}</span>,
     }),
     columnHelper.display({
       id: 'items',
@@ -649,16 +823,16 @@ export default function GoodsReceiptsPage() {
       meta: { className: 'max-w-[220px]' },
       cell: (info) => {
         const s = itemsSummary(info.row.original);
-        if (s.shown.length === 0) return <span className="text-xs text-muted-foreground">—</span>;
+        if (s.shown.length === 0) return <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>;
         return (
           // Bounded: at most MAX_ITEM_LINES lines + the overflow marker + the
           // total, and `max-w-[220px]` + per-line `truncate`/`title` so one long
           // product name can no longer set the width of the whole table
           // (audit E7/E10). The full list is in the details drawer.
-          <div className="text-xs">
+          <div className="min-w-0">
             {s.shown.map((it, i) => <GrItemLine key={`${it.productId}-${i}`} it={it} />)}
-            {s.extra > 0 && <div className="text-muted-foreground">+{s.extra} أخرى</div>}
-            <div className="text-muted-foreground">
+            {s.extra > 0 && <div className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">+{s.extra} أخرى</div>}
+            <div className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
               الإجمالي: <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{s.total}</bdi>
             </div>
           </div>
@@ -671,31 +845,46 @@ export default function GoodsReceiptsPage() {
       meta: { className: SECONDARY },
       cell: (info) => {
         const gr = info.row.original;
-        if (gr.status !== 'posted') return <span className="text-xs text-muted-foreground">—</span>;
+        if (gr.status !== 'posted') return <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>;
         const total = (gr.items ?? []).reduce((x, it) => x + (it.quantity ?? 0), 0);
         const doneByProduct = putAwayDoneOf(gr);
         const done = (gr.items ?? []).reduce((x, it) => x + Math.min(doneByProduct[it.productId] ?? 0, it.quantity ?? 0), 0);
+        const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
         return (
-          <span className="text-xs whitespace-nowrap">
-            مخزّن <bdi dir="ltr" className="tabular-nums">{done}</bdi> من <bdi dir="ltr" className="tabular-nums">{total}</bdi>
-          </span>
+          <div className="min-w-[7rem] whitespace-nowrap">
+            <div className="font-warm-body text-warm-body-sm">
+              مخزّن <bdi dir="ltr" className="tabular-nums">{done}</bdi> من <bdi dir="ltr" className="tabular-nums">{total}</bdi>
+            </div>
+            <div
+              className="mt-1 h-1.5 w-28 overflow-hidden rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={pct}
+              aria-label={`تقدم التخزين ${pct}%`}
+            >
+              <div className="h-full bg-light-primary dark:bg-dark-primary" style={{ width: `${pct}%` }} />
+            </div>
+          </div>
         );
       },
     }),
     columnHelper.accessor('warehouseId', {
       header: 'المستودع',
       meta: { className: SECONDARY },
-      cell: (info) => <span className="text-xs">{whMap2[info.getValue()] ?? '—'}</span>,
+      cell: (info) => (
+        <span className="font-warm-mono text-warm-mono-sm" dir="ltr">{whMap2[info.getValue()] ?? '—'}</span>
+      ),
     }),
     columnHelper.accessor('status', {
       header: 'الحالة',
-      cell: (info) => <StatusBadge status={info.getValue()} />,
+      cell: (info) => <GrStatusPill status={info.getValue()} />,
     }),
     columnHelper.accessor('createdAt', {
       header: 'أنشئ في',
       meta: { className: SECONDARY_LG },
       cell: (info) => (
-        <span className="whitespace-nowrap tabular-nums">{arDate(info.getValue(), '')}</span>
+        <span className="whitespace-nowrap font-warm-mono text-warm-mono-sm tabular-nums" dir="ltr">{arDate(info.getValue(), '')}</span>
       ),
     }),
     columnHelper.display({
@@ -812,12 +1001,12 @@ export default function GoodsReceiptsPage() {
               <div key={inv.id} className="flex flex-wrap items-center gap-2 text-xs">
                 <Link
                   to="/accounting/supplier-invoices"
-                  className="min-w-0 max-w-[180px] truncate text-primary hover:underline"
+                  className="min-w-0 max-w-[180px] truncate text-light-primary dark:text-dark-primary hover:underline"
                   title={`${inv.invoiceNumber} · الإجمالي ${inv.total} · متبقي ${inv.balance}`}
                 >
                   {inv.invoiceNumber}
                 </Link>
-                <span className="whitespace-nowrap text-muted-foreground">
+                <span className="whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   متبقي <bdi dir="ltr" className="tabular-nums">{inv.balance}</bdi> / <bdi dir="ltr" className="tabular-nums">{inv.total}</bdi>
                 </span>
                 <StatusBadge status={inv.status} />
@@ -835,7 +1024,7 @@ export default function GoodsReceiptsPage() {
             <div key={`${it.productId}-${idx}`}>
               <div>{it.productName} — {it.quantity} {it.unit}</div>
               {(it.lotNumber || it.serialNumber || it.expiryDate) && (
-                <div className="text-xs text-muted-foreground">
+                <div className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   {[it.lotNumber ? `تشغيلة: ${it.lotNumber}` : '',
                     it.serialNumber ? `تسلسلي: ${it.serialNumber}` : '',
                     it.expiryDate ? `انتهاء: ${formatGrExpiry(it.expiryDate)}` : '']
@@ -856,16 +1045,271 @@ export default function GoodsReceiptsPage() {
   const postSummary = grSummaryProps(postGr);
   const cancelSummary = grSummaryProps(cancelGr);
 
+  const hasActiveFilters = search !== '' || statusFilter !== '';
+  const resetFilters = () => {
+    setSearch('');
+    setStatusFilter('');
+    setPage(0);
+  };
+
+  // Shared look for the warm buttons.
+  const primaryBtn = 'inline-flex min-h-[44px] items-center justify-center gap-gutter-xs whitespace-nowrap rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:cursor-not-allowed disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary';
+  const outlineBtn = 'inline-flex min-h-[44px] items-center justify-center gap-gutter-xs whitespace-nowrap rounded-warm border border-light-outline-variant px-gutter-lg font-warm-label text-warm-label-lg text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:text-dark-on-surface dark:hover:bg-dark-surface-container dark:focus-visible:ring-dark-primary';
+
   return (
-    <PageTemplate<GoodsReceipt>
-      title="استلام البضائع"
-      description="تسجيل استلام البضائع مقابل أوامر الشراء"
-      createLabel="استلام جديد"
-      canCreate={canWrite}
-      createOpen={formOpen}
-      onOpenChange={setFormOpen}
-      createLoading={isMutationLoading}
-      createChildren={
+    <div className="stitch-warm flex flex-col gap-gutter-lg bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+      {/* Page header */}
+      <div className="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div className="min-w-0">
+          <h1 className="font-warm-headline text-warm-headline-lg text-light-on-surface dark:text-dark-on-surface">استلام البضائع</h1>
+          <p className="font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            استلام بنود أوامر الشراء، الترحيل المخزني والمحاسبي، التخزين في المواقع، ومرتجعات الموردين
+          </p>
+        </div>
+        {canWrite && (
+          <button
+            type="button"
+            onClick={() => handleCreateOpenChange(true)}
+            className={primaryBtn}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+            <span>استلام جديد</span>
+          </button>
+        )}
+      </div>
+
+      {/* Search & status filter toolbar */}
+      <section
+        aria-label="البحث والتصفية"
+        className="flex flex-wrap items-center justify-between gap-gutter-md rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container-low"
+      >
+        <div className="flex flex-wrap items-center gap-gutter-sm">
+          <div className="relative flex w-full items-center sm:w-[280px]">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="pointer-events-none absolute start-gutter-md text-light-on-surface-variant dark:text-dark-on-surface-variant"
+            >
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => handleSearch(e.target.value)}
+              placeholder="بحث برقم الاستلام أو أمر الشراء..."
+              aria-label="بحث في أذون الاستلام"
+              className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface-container-low pe-gutter-md ps-[38px] font-warm-body text-warm-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus:border-dark-primary [&::-webkit-search-cancel-button]:appearance-none"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => handleSearch('')}
+                aria-label="مسح البحث"
+                className="absolute end-gutter-xs inline-flex h-8 w-8 items-center justify-center rounded-warm text-light-on-surface-variant hover:bg-light-surface-container dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            )}
+          </div>
+          <div role="group" aria-label="تصفية بالحالة" className="flex flex-wrap items-center gap-gutter-xs">
+            <button
+              type="button"
+              aria-pressed={statusFilter === ''}
+              onClick={() => { setStatusFilter(''); setPage(0); }}
+              className={cn(
+                'min-h-[44px] rounded-full px-gutter-md font-warm-label text-warm-label-sm transition-colors',
+                statusFilter === ''
+                  ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary'
+                  : 'border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-on-surface dark:hover:bg-dark-surface-container',
+              )}
+            >
+              الكل
+            </button>
+            {GR_STATUS_FILTERS.map((status) => (
+              <button
+                key={status}
+                type="button"
+                aria-pressed={statusFilter === status}
+                onClick={() => { setStatusFilter(status); setPage(0); }}
+                className={cn(
+                  'min-h-[44px] rounded-full px-gutter-md font-warm-label text-warm-label-sm transition-colors',
+                  statusFilter === status
+                    ? 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary'
+                    : 'border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-on-surface dark:hover:bg-dark-surface-container',
+                )}
+              >
+                {grStatusLabel(status)}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Content: skeleton → error (incl. stalled read) → empty → table */}
+      {isLoading && !stalled ? (
+        <div
+          aria-busy="true"
+          aria-label="جارٍ تحميل أذون الاستلام"
+          className="rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg dark:border-dark-outline-variant dark:bg-dark-surface-container-low"
+        >
+          <div className="flex flex-col gap-gutter-md">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-gutter-md">
+                <div className="h-4 w-24 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+                <div className="h-4 flex-1 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+                <div className="hidden h-4 w-32 animate-pulse rounded-warm-sm bg-light-surface-container-high sm:block dark:bg-dark-surface-container-high" />
+                <div className="h-6 w-20 animate-pulse rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : effectiveError ? (
+        <div
+          role="alert"
+          className="flex flex-col items-center justify-center gap-gutter-md rounded-warm-md border border-light-error-container bg-light-error-container/40 p-section text-center dark:border-dark-error-container dark:bg-dark-error-container/30"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="text-light-error dark:text-dark-error">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="8" x2="12" y2="12" />
+            <line x1="12" y1="16" x2="12.01" y2="16" />
+          </svg>
+          <div>
+            <h2 className="font-warm-headline text-warm-headline-sm text-light-on-surface dark:text-dark-on-surface">خطأ في تحميل البيانات</h2>
+            <p className="mt-1 max-w-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {toUserMessage(effectiveError, { fallback: 'تعذّر تحميل أذون الاستلام.' })}
+            </p>
+          </div>
+          <button type="button" onClick={() => refetch()} className={primaryBtn}>
+            حاول مرة أخرى
+          </button>
+        </div>
+      ) : tableRows.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-gutter-md rounded-warm-md border border-dashed border-light-outline-variant bg-light-surface-container-lowest p-section text-center dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+          <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+            <polyline points="3.3 7 12 12 20.7 7" />
+            <line x1="12" y1="22" x2="12" y2="12" />
+          </svg>
+          <div>
+            <h2 className="font-warm-headline text-warm-headline-sm text-light-on-surface dark:text-dark-on-surface">لا توجد أذون استلام مطابقة</h2>
+            <p className="mt-1 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {hasActiveFilters ? 'جرّب مسح المرشحات أو البحث برقم استلام آخر.' : 'لم يتم تسجيل أي استلام بضائع بعد.'}
+            </p>
+          </div>
+          {hasActiveFilters && (
+            <button type="button" onClick={resetFilters} className={primaryBtn}>
+              إعادة تعيين البحث
+            </button>
+          )}
+        </div>
+      ) : (
+        <section className="overflow-x-auto rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+          <table className="w-full min-w-[1000px] border-collapse text-start" aria-label="جدول استلام البضائع">
+            <caption className="sr-only">جدول استلام البضائع</caption>
+            <thead className="border-b border-light-outline-variant bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container">
+              {table.getHeaderGroups().map((headerGroup) => (
+                <tr key={headerGroup.id}>
+                  {headerGroup.headers.map((header) => {
+                    const canSort = header.column.getCanSort();
+                    const sorted = header.column.getIsSorted();
+                    const metaClass = (header.column.columnDef.meta as Record<string, unknown> | undefined)?.className as string | undefined;
+                    const sticky = header.column.id === 'actions';
+                    const headerContent = (
+                      <span className="flex items-center gap-1">
+                        {flexRender(header.column.columnDef.header, header.getContext())}
+                        {sorted === 'asc' ? <SortCaret direction="asc" /> : sorted === 'desc' ? <SortCaret direction="desc" /> : null}
+                      </span>
+                    );
+                    return (
+                      <th
+                        key={header.id}
+                        scope="col"
+                        aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : canSort ? 'none' : undefined}
+                        className={cn(
+                          'whitespace-nowrap px-gutter-md py-gutter-md text-start align-middle font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant',
+                          metaClass,
+                          sticky && 'sticky end-0 z-20 border-s border-light-outline-variant bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container',
+                        )}
+                      >
+                        {canSort ? (
+                          <button
+                            type="button"
+                            onClick={header.column.getToggleSortingHandler()}
+                            className="cursor-pointer select-none rounded-warm-sm hover:text-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:hover:text-dark-primary dark:focus-visible:ring-dark-primary"
+                          >
+                            {headerContent}
+                          </button>
+                        ) : (
+                          headerContent
+                        )}
+                      </th>
+                    );
+                  })}
+                </tr>
+              ))}
+            </thead>
+            <tbody className="divide-y divide-light-outline-variant align-top dark:divide-dark-outline-variant">
+              {table.getRowModel().rows.map((row) => (
+                <tr
+                  key={row.id}
+                  className="group bg-light-surface-container-lowest transition-colors hover:bg-light-surface-container-low dark:bg-dark-surface-container-lowest dark:hover:bg-dark-surface-container"
+                >
+                  {row.getVisibleCells().map((cell) => {
+                    const metaClass = (cell.column.columnDef.meta as Record<string, unknown> | undefined)?.className as string | undefined;
+                    const sticky = cell.column.id === 'actions';
+                    return (
+                      <td
+                        key={cell.id}
+                        className={cn(
+                          'px-gutter-md py-gutter-md align-middle',
+                          metaClass,
+                          sticky && 'sticky end-0 z-10 border-s border-light-outline-variant bg-light-surface-container-lowest group-hover:bg-light-surface-container-low dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:group-hover:bg-dark-surface-container',
+                        )}
+                      >
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {/* Pagination is the shared, accessible pager (kept for behavior parity). */}
+      <PaginationControls
+        pageIndex={page}
+        pageCount={pageCount}
+        totalItems={-1}
+        pageSize={20}
+        onPageChange={setPage}
+        onPageSizeChange={() => {}}
+      />
+
+      {/* Create receipt */}
+      <FormDialog
+        open={formOpen}
+        onOpenChange={handleCreateOpenChange}
+        title="استلام جديد"
+        isLoading={isMutationLoading}
+        size="lg"
+      >
         <GoodsReceiptForm
           // NOTE: no key={preselectedPOId} here on purpose. Keying by the
           // async-validated PO id remounts the form when option queries
@@ -881,328 +1325,366 @@ export default function GoodsReceiptsPage() {
           defaultValues={validPreselectedPOId ? { purchaseOrderId: validPreselectedPOId, costCenterId: preselectedPOCostCenterId || undefined } : undefined}
           inheritedCostCenterFrom={preselectedPOCostCenterId ? 'PO' : undefined}
         />
-      }
-      confirmations={[
-        {
-          open: !!postId,
-          title: 'ترحيل استلام البضائع',
-          description: 'سيقوم الترحيل بتحديث مستويات المخزون وتحديد البضائع كمستلمة. هل تريد المتابعة؟',
-          onConfirm: handlePost,
-          onClose: () => setPostId(null),
-          isLoading: postMutation.isPending,
-          confirmDisabled: !canPost || postGate.loading || postGate.blocked,
-          children: (
-            <div className="space-y-2">
-              {postSummary && <GrConfirmSummary {...postSummary} />}
-              {postId && <PostNcrLine grId={postId} />}
-              <PostingGateAlert issues={postGate.issues} loading={postGate.loading} onRetry={postGate.retryPeriodCheck} />
-            </div>
-          ),
-        },
-        {
-          open: !!cancelId,
-          title: 'إلغاء استلام البضائع',
-          description: 'هل أنت متأكد من إلغاء استلام البضائع هذا؟',
-          variant: 'destructive',
-          onConfirm: handleCancel,
-          onClose: () => setCancelId(null),
-          isLoading: cancelMutation.isPending,
-          children: (
-            <div className="space-y-2">
-              {cancelSummary && <GrConfirmSummary {...cancelSummary} />}
-              <p className="text-sm text-muted-foreground">سيبقى أمر الشراء مفتوحاً للكمية المتبقية لاستلامها لاحقاً.</p>
-            </div>
-          ),
-        },
-      ]}
-      searchValue={search}
-      onSearchChange={handleSearch}
-      statusFilter={statusFilter}
-      onStatusChange={(value) => { setStatusFilter(value); setPage(0); }}
-      statusOptions={[
-        { value: 'draft', label: 'مسودة' },
-        { value: 'posted', label: 'تم الترحيل' },
-        { value: 'cancelled', label: 'ملغي' },
-      ]}
-      table={table}
-      isLoading={isLoading}
-      error={error as Error | null}
-      onRefresh={refetch}
-      pageIndex={page}
-      pageCount={pageCount}
-      pageSize={20}
-      onPageChange={setPage}
-      extra={
-        <>
-          {/* Stakeholder-facing verification document for the selected receipt. */}
-          <OperationDocument open={!!printDoc} onClose={() => setPrintDoc(null)} doc={printDoc} />
-          <DetailsDrawer
-            open={!!detailsId}
-            onOpenChange={() => setDetailsId(null)}
-            title="تفاصيل استلام البضائع"
-            fields={detailsFields}
-          />
-          <DetailsDrawer
-            open={!!ncrDrawerGrId}
-            onOpenChange={() => setNcrDrawerGrId(null)}
-            title="تقارير عدم المطابقة المرتبطة بالاستلام"
-            fields={[
-              ...((drawerNcrs ?? []).map((n) => ({
-                label: `NCR ${n.ncrNumber}`,
-                value: (
-                  <div className="space-y-1 text-sm">
-                    <div><span className="text-muted-foreground">السبب: </span>{n.title}</div>
-                    {/* `status` / `disposition` are stored as raw Latin enum tokens
-                        (audit C13). They are rendered through `NCR_STATUS_AR` /
-                        `NCR_DISPOSITION_AR` so an Arabic-speaking clerk reads them,
-                        and any token the maps do not know falls back to the raw
-                        value inside a `bdi` isolate — an unknown status must stay
-                        visible rather than silently render as "—". The `bdi`
-                        isolation is retained because the fallback path is still
-                        Latin, and without an isolate it is re-ordered against the
-                        neighbouring Arabic label. */}
-                    <div><span className="text-muted-foreground">الحالة: </span><bdi dir="ltr">{NCR_STATUS_AR[n.status] ?? n.status}</bdi></div>
-                    <div><span className="text-muted-foreground">التصرف: </span><bdi dir="ltr">{n.disposition ? (NCR_DISPOSITION_AR[n.disposition] ?? n.disposition) : '—'}</bdi></div>
-                    <div className="min-w-0">
-                      <span className="text-muted-foreground">التشغيلة/الصنف: </span>
-                      <span className="inline-block max-w-[16rem] truncate align-bottom" title={n.lotNumber ?? n.productName ?? undefined}>
-                        {n.lotNumber ?? n.productName ?? '—'}
-                      </span>
-                    </div>
-                  </div>
-                ),
-              }))),
-              ...(((drawerNcrs ?? []).length === 0) ? [{ label: 'NCR', value: '—' }] : []),
-              ...(canQuality ? [{
-                label: 'فتح تقرير عدم المطابقة',
-                value: (
-                  <button
-                    onClick={() => { setNcrDrawerGrId(null); navigate('/quality/ncrs'); }}
-                    className="text-xs text-primary hover:underline"
-                  >
-                    فتح تقرير عدم المطابقة
-                  </button>
-                ),
-              }] : []),
-            ]}
-          />
-          {putAwayGr && putAwayItem && (
-            // Backdrop + panel split: the container is no longer the dim
-            // background, so it can be a plain flex wrapper and the dimming
-            // layer becomes its own click-to-dismiss sibling — this overlay
-            // previously had no backdrop click, no Escape and no X, leaving the
-            // small footer button as the only exit.
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-              <div
-                className="fixed inset-0 bg-black/50"
-                aria-hidden="true"
-                onClick={closePutAway}
-              />
-              <div role="dialog" aria-modal="true" className="relative z-50 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-background p-4 sm:p-6">
-                {/* The bare `→` (U+2192) is a NEUTRAL character: inside this RTL
-                    document it is re-ordered and the heading read backwards. It is
-                    replaced by an SVG chevron inside an `inline-flex` row, with
-                    `rtl:scale-x-[-1]` so the arrow always points the way the
-                    process actually moves. The chevrons also now carry the only
-                    Latin left in the heading (`aria-hidden`, so untranslated to
-                    the screen reader); the visible COPY is Arabic. Audit C12. */}
-                <h3 className="mb-1 flex flex-wrap items-center gap-1.5 text-lg font-semibold">
-                  <span>التخزين</span>
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                    className="shrink-0 rtl:scale-x-[-1]"
-                  >
-                    <polyline points="5 12 12 19 19 12" />
-                    <polyline points="12 5 12 19" />
-                  </svg>
-                  <span>الاستلام</span>
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                    className="shrink-0 rtl:scale-x-[-1]"
-                  >
-                    <line x1="5" y1="12" x2="19" y2="12" />
-                    <polyline points="12 5 19 12 12 19" />
-                  </svg>
-                  <span>التخزين</span>
-                </h3>
-                <p className="mb-4 text-sm text-muted-foreground">استلام {putAwayGr.grNumber}</p>
-                <div className="space-y-2 rounded border p-3 text-sm">
-                  <div className="min-w-0">
-                    <span className="text-muted-foreground">المنتج: </span>
-                    <span className="inline-block max-w-[16rem] truncate align-bottom" title={`${putAwayItem.productName ?? ''} (${putAwayItem.productCode ?? ''})`}>
-                      {putAwayItem.productName} (<bdi dir="ltr">{putAwayItem.productCode}</bdi>)
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">الكمية المستلمة: </span>
-                    <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{putAwayItem.quantity} {putAwayItem.unit}</bdi>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">المتبقي: </span>
-                    <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{putAwayRemainingForItem} {putAwayItem.unit}</bdi>
-                  </div>
-                </div>
-                <div className="mt-3 rounded border bg-muted/30 p-3 text-sm">
-                  <div className="text-xs text-muted-foreground">حاوية الوجهة المقترحة من النظام</div>
-                  <div className="font-medium">{suggestedBin ? `${suggestedBin.code}${suggestedBin.name ? ` — ${suggestedBin.name}` : ''}` : '—'}</div>
-                  {suggestedBin && (
-                    <div className="text-xs text-muted-foreground">
-                      <span>المتاح: </span><bdi dir="ltr" className="tabular-nums whitespace-nowrap">{suggestedBin.capacity != null ? Math.max(0, suggestedBin.capacity - (suggestedBin.currentOccupancy ?? 0)) : '—'}</bdi>
-                      <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{suggestedBin.capacity != null ? ` / ${suggestedBin.capacity}` : ' (السعة غير محددة)'}</bdi>
-                    </div>
-                  )}
-                </div>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-xs font-medium mb-1">الكمية</label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={putAwayRemainingForItem}
-                      value={putAwayQty}
-                      onChange={(e) => setPutAwayQty(Math.max(0, Number(e.target.value) || 0))}
-                      className="w-full rounded border bg-background px-2 py-1.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium mb-1">حاوية الوجهة</label>
-                    {/* `min-w-0` on the select and `shrink-0` on the scan button:
-                        without them the select (whose longest option is
-                        "CODE — متاح: N") took its full intrinsic width, squeezed
-                        the ScanButton out of the row and clipped the
-                        `اختر البن...` placeholder to a couple of characters inside
-                        a 240px dialog body. */}
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <select
-                        value={selectedBin?.id ?? ''}
-                        onChange={(e) => setPutAwayBinId(e.target.value)}
-                        className="min-w-0 flex-1 rounded-md border bg-background px-3 py-1.5 text-sm"
-                      >
-                        <option value="">اختر البن...</option>
-                        {receivableBins.map((b) => (
-                          <option key={b.id} value={b.id}>
-                            {b.code}{b.capacity != null ? ` — متاح: ${Math.max(0, b.capacity - (b.currentOccupancy ?? 0))}` : ''}
-                          </option>
-                        ))}
-                      </select>
-                      <ScanButton onScan={(v) => {
-                        const found = receivableBins.find((b) => b.code === v || b.id === v);
-                        if (found) setPutAwayBinId(found.id);
-                        else toast({ type: 'error', title: 'خطأ', description: 'لم يتم العثور على البن.' });
-                      }} />
-                    </div>
-                    {selectedBin && (
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        <span>السعة/الرصيد المتاح: </span><bdi dir="ltr" className="tabular-nums whitespace-nowrap">{selectedBin.capacity != null ? Math.max(0, selectedBin.capacity - (selectedBin.currentOccupancy ?? 0)) : '—'}</bdi>
-                      </p>
-                    )}
-                  </div>
-                </div>
-                {/* `flex-wrap` on the row AND on the inner button group (audit B37):
-                    "تغيير الحاوية" + "إلغاء" + "تأكيد التخزين" is ≈286px of
-                    non-wrapping controls inside a 240px body at a 320px viewport,
-                    so the primary confirm button was pushed outside the panel with
-                    no scrollbar and no way to reach it. Wrapping lets the pair
-                    stack; nothing about the actions changes. */}
-                <div className="mt-4 flex flex-wrap justify-between gap-2">
-                  <button onClick={() => setPutAwayBinId('')} className="rounded-md border px-4 py-2 text-sm">تغيير الحاوية</button>
-                  <div className="flex flex-wrap justify-end gap-2">
-                    <button onClick={() => setPutAwayGrId(null)} className="rounded-md border px-4 py-2 text-sm">إلغاء</button>
-                    <button onClick={handleConfirmPutAway} disabled={putawayMutation.isPending || !(putAwayQty > 0) || !selectedBin} className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">تأكيد التخزين</button>
-                  </div>
+      </FormDialog>
+
+      {/* Post receipt */}
+      <ConfirmDialog
+        open={!!postId}
+        onOpenChange={() => setPostId(null)}
+        title="ترحيل استلام البضائع"
+        description="سيقوم الترحيل بتحديث مستويات المخزون وتحديد البضائع كمستلمة. هل تريد المتابعة؟"
+        onConfirm={handlePost}
+        isLoading={postMutation.isPending}
+        confirmDisabled={!canPost || postGate.loading || postGate.blocked}
+      >
+        <div className="space-y-2">
+          {postSummary && <GrConfirmSummary {...postSummary} />}
+          {postId && <PostNcrLine grId={postId} />}
+          <PostingGateAlert issues={postGate.issues} loading={postGate.loading} onRetry={postGate.retryPeriodCheck} />
+        </div>
+      </ConfirmDialog>
+
+      {/* Cancel receipt */}
+      <ConfirmDialog
+        open={!!cancelId}
+        onOpenChange={() => setCancelId(null)}
+        title="إلغاء استلام البضائع"
+        description="هل أنت متأكد من إلغاء استلام البضائع هذا؟"
+        variant="destructive"
+        onConfirm={handleCancel}
+        isLoading={cancelMutation.isPending}
+      >
+        <div className="space-y-2">
+          {cancelSummary && <GrConfirmSummary {...cancelSummary} />}
+          <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">سيبقى أمر الشراء مفتوحاً للكمية المتبقية لاستلامها لاحقاً.</p>
+        </div>
+      </ConfirmDialog>
+
+      {/* Stakeholder-facing verification document for the selected receipt. */}
+      <OperationDocument open={!!printDoc} onClose={() => setPrintDoc(null)} doc={printDoc} />
+
+      <DetailsDrawer
+        open={!!detailsId}
+        onOpenChange={() => setDetailsId(null)}
+        title="تفاصيل استلام البضائع"
+        fields={detailsFields}
+      />
+
+      <DetailsDrawer
+        open={!!ncrDrawerGrId}
+        onOpenChange={() => setNcrDrawerGrId(null)}
+        title="تقارير عدم المطابقة المرتبطة بالاستلام"
+        fields={[
+          ...((drawerNcrs ?? []).map((n) => ({
+            label: `NCR ${n.ncrNumber}`,
+            value: (
+              <div className="space-y-1 text-sm">
+                <div><span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">السبب: </span>{n.title}</div>
+                {/* `status` / `disposition` are stored as raw Latin enum tokens
+                    (audit C13). They are rendered through `NCR_STATUS_AR` /
+                    `NCR_DISPOSITION_AR` so an Arabic-speaking clerk reads them,
+                    and any token the maps do not know falls back to the raw
+                    value inside a `bdi` isolate — an unknown status must stay
+                    visible rather than silently render as "—". The `bdi`
+                    isolation is retained because the fallback path is still
+                    Latin, and without an isolate it is re-ordered against the
+                    neighbouring Arabic label. */}
+                <div><span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">الحالة: </span><bdi dir="ltr">{NCR_STATUS_AR[n.status] ?? n.status}</bdi></div>
+                <div><span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">التصرف: </span><bdi dir="ltr">{n.disposition ? (NCR_DISPOSITION_AR[n.disposition] ?? n.disposition) : '—'}</bdi></div>
+                <div className="min-w-0">
+                  <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">التشغيلة/الصنف: </span>
+                  <span className="inline-block max-w-[16rem] truncate align-bottom" title={n.lotNumber ?? n.productName ?? undefined}>
+                    {n.lotNumber ?? n.productName ?? '—'}
+                  </span>
                 </div>
               </div>
-            </div>
-          )}
-          {returnTarget && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-              <div
-                className="fixed inset-0 bg-black/50"
-                aria-hidden="true"
-                onClick={closeReturn}
-              />
-              <div role="dialog" aria-modal="true" className="relative z-50 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-background p-6">
-                <h3 className="mb-1 text-lg font-semibold">إرجاع مشتريات</h3>
-                <p className="mb-4 text-sm text-muted-foreground">إرجاع من الاستلام {returnTarget.grNumber} — حدد الكميات والسبب، واربط تقرير عدم مطابقة مفتوحاً عند الحاجة (الترحيل يسجل تصرف الإرجاع للمورد تلقائياً).</p>
-                <div className="space-y-2 rounded border p-2">
-                  {(returnTarget.items ?? []).map((it) => (
-                    // `flex-wrap` + `min-w-0` on the name and `shrink-0` +
-                    // `whitespace-nowrap` on the received-quantity figure (audit
-                    // B37): the name is the only elastic element, so the figure and
-                    // the number input keep their size and the product name absorbs
-                    // the shrink instead of the controls overflowing the panel.
-                    <div key={it.productId} className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="min-w-0 flex-1 truncate" title={`${it.productName ?? ''} (${it.productCode ?? ''})`}>
-                        {it.productName} (<bdi dir="ltr">{it.productCode}</bdi>)
-                      </span>
-                      <span className="shrink-0 whitespace-nowrap text-muted-foreground">
-                        تم استلام <bdi dir="ltr" className="tabular-nums">{it.quantity} {it.unit}</bdi>
-                      </span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={it.quantity}
-                        value={returnQuantities[it.productId] ?? 0}
-                        onChange={(e) => setReturnQuantities((prev) => ({ ...prev, [it.productId]: Math.max(0, Number(e.target.value) || 0) }))}
-                        className="w-20 shrink-0 rounded border bg-background px-2 py-1 text-sm"
-                      />
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-3 space-y-3">
-                  <div>
-                    <label className="block text-xs font-medium mb-1">تقرير عدم مطابقة مرتبط (اختياري)</label>
-                    <select
-                      value={returnNcrId}
-                      onChange={(e) => setReturnNcrId(e.target.value)}
-                      className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
-                    >
-                      <option value="">بدون ربط</option>
-                      {(openNcrs ?? []).map((n) => (
-                        <option key={n.id} value={n.id}>{n.ncrNumber} — {n.title}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium mb-1">سبب الإرجاع *</label>
-                    <textarea value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="سبب الإرجاع..." rows={2} className="w-full rounded-md border bg-background px-3 py-1.5 text-sm" />
-                  </div>
-                  <PostingGateAlert issues={returnGate.issues} loading={returnGate.loading} onRetry={returnGate.retryPeriodCheck} />
-                </div>
-                <div className="mt-4 flex flex-wrap justify-end gap-2">
-                  <button onClick={() => setReturnTarget(null)} className="rounded-md border px-4 py-2 text-sm">إلغاء</button>
-                  <button
-                  onClick={handleCreateReturn}
-                  disabled={createReturnMutation.isPending || postReturnMutation.isPending || !canPostReturn || returnGate.loading || returnGate.blocked}
-                  title={canPostReturn ? returnGate.issues[0]?.message : returnNotice}
-                  className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50"
+            ),
+          }))),
+          ...(((drawerNcrs ?? []).length === 0) ? [{ label: 'NCR', value: '—' }] : []),
+          ...(canQuality ? [{
+            label: 'فتح تقرير عدم المطابقة',
+            value: (
+              <button
+                onClick={() => { setNcrDrawerGrId(null); navigate('/quality/ncrs'); }}
+                className="font-warm-label text-warm-label-sm text-light-primary hover:underline dark:text-dark-primary"
+              >
+                فتح تقرير عدم المطابقة
+              </button>
+            ),
+          }] : []),
+        ]}
+      />
+
+      {/* Put-away overlay */}
+      {putAwayGr && putAwayItem && (
+        // Backdrop + panel split: the container is no longer the dim
+        // background, so it can be a plain flex wrapper and the dimming
+        // layer becomes its own click-to-dismiss sibling — this overlay
+        // previously had no backdrop click, no Escape and no X, leaving the
+        // small footer button as the only exit.
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-black/50"
+            aria-hidden="true"
+            onClick={closePutAway}
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="putaway-title"
+            className="stitch-warm relative z-50 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-xl font-warm-body text-light-on-surface dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface"
+          >
+            {/* The bare `→` (U+2192) is a NEUTRAL character: inside this RTL
+                document it is re-ordered and the heading read backwards. It is
+                replaced by an SVG chevron inside an `inline-flex` row, with
+                `rtl:scale-x-[-1]` so the arrow always points the way the
+                process actually moves. The chevrons also now carry the only
+                Latin left in the heading (`aria-hidden`, so untranslated to
+                the screen reader); the visible COPY is Arabic. Audit C12. */}
+            <div className="mb-1 flex items-center justify-between gap-gutter-md">
+              <h3 id="putaway-title" className="flex flex-wrap items-center gap-1.5 font-warm-headline text-warm-headline-sm">
+                <span>التخزين</span>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  className="shrink-0 rtl:scale-x-[-1]"
                 >
-                  إنشاء وترحيل الإرجاع
-                </button>
-                </div>
+                  <polyline points="5 12 12 19 19 12" />
+                  <polyline points="12 5 12 19" />
+                </svg>
+                <span>الاستلام</span>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  className="shrink-0 rtl:scale-x-[-1]"
+                >
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                  <polyline points="12 5 19 12 12 19" />
+                </svg>
+                <span>التخزين</span>
+              </h3>
+              <button
+                type="button"
+                onClick={closePutAway}
+                aria-label="إغلاق"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-warm border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+            </div>
+            <p className="mb-4 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              استلام <bdi dir="ltr" className="font-warm-mono text-warm-mono-sm">{putAwayGr.grNumber}</bdi>
+            </p>
+            <div className="space-y-2 rounded-warm border border-light-outline-variant p-gutter-md text-warm-body-sm dark:border-dark-outline-variant">
+              <div className="min-w-0">
+                <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">المنتج: </span>
+                <span className="inline-block max-w-[16rem] truncate align-bottom" title={`${putAwayItem.productName ?? ''} (${putAwayItem.productCode ?? ''})`}>
+                  {putAwayItem.productName} (<bdi dir="ltr">{putAwayItem.productCode}</bdi>)
+                </span>
+              </div>
+              <div>
+                <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">الكمية المستلمة: </span>
+                <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{putAwayItem.quantity} {putAwayItem.unit}</bdi>
+              </div>
+              <div>
+                <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">المتبقي: </span>
+                <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{putAwayRemainingForItem} {putAwayItem.unit}</bdi>
               </div>
             </div>
-          )}
-        </>
-      }
-    />
+            <div className="mt-3 rounded-warm border border-light-secondary/40 bg-light-secondary-container/30 p-gutter-md text-warm-body-sm dark:border-dark-secondary/40 dark:bg-dark-secondary-container/30">
+              <div className="font-warm-label text-warm-label-sm">حاوية الوجهة المقترحة من النظام</div>
+              <div className="font-semibold">{suggestedBin ? `${suggestedBin.code}${suggestedBin.name ? ` — ${suggestedBin.name}` : ''}` : '—'}</div>
+              {suggestedBin && (
+                <div className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  <span>المتاح: </span><bdi dir="ltr" className="tabular-nums whitespace-nowrap">{suggestedBin.capacity != null ? Math.max(0, suggestedBin.capacity - (suggestedBin.currentOccupancy ?? 0)) : '—'}</bdi>
+                  <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{suggestedBin.capacity != null ? ` / ${suggestedBin.capacity}` : ' (السعة غير محددة)'}</bdi>
+                </div>
+              )}
+            </div>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block font-warm-label text-warm-label-sm">الكمية</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={putAwayRemainingForItem}
+                  value={putAwayQty}
+                  onChange={(e) => setPutAwayQty(Math.max(0, Number(e.target.value) || 0))}
+                  className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface-container-low px-2 font-warm-mono text-warm-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:focus:border-dark-primary"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-warm-label text-warm-label-sm">حاوية الوجهة</label>
+                {/* `min-w-0` on the select and `shrink-0` on the scan button:
+                    without them the select (whose longest option is
+                    "CODE — متاح: N") took its full intrinsic width, squeezed
+                    the ScanButton out of the row and clipped the
+                    `اختر البن...` placeholder to a couple of characters inside
+                    a 240px dialog body. */}
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <select
+                    value={selectedBin?.id ?? ''}
+                    onChange={(e) => setPutAwayBinId(e.target.value)}
+                    aria-label="حاوية الوجهة"
+                    className="min-h-[44px] min-w-0 flex-1 rounded-warm border border-light-outline-variant bg-light-surface-container-low px-3 font-warm-body text-warm-body-sm text-light-on-surface focus:border-light-primary focus:outline-none dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:focus:border-dark-primary"
+                  >
+                    <option value="">اختر البن...</option>
+                    {receivableBins.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.code}{b.capacity != null ? ` — متاح: ${Math.max(0, b.capacity - (b.currentOccupancy ?? 0))}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <ScanButton onScan={(v) => {
+                    const found = receivableBins.find((b) => b.code === v || b.id === v);
+                    if (found) setPutAwayBinId(found.id);
+                    else toast({ type: 'error', title: 'خطأ', description: 'لم يتم العثور على البن.' });
+                  }} />
+                </div>
+                {selectedBin && (
+                  <p className="mt-1 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    <span>السعة/الرصيد المتاح: </span><bdi dir="ltr" className="tabular-nums whitespace-nowrap">{selectedBin.capacity != null ? Math.max(0, selectedBin.capacity - (selectedBin.currentOccupancy ?? 0)) : '—'}</bdi>
+                  </p>
+                )}
+              </div>
+            </div>
+            {/* `flex-wrap` on the row AND on the inner button group (audit B37):
+                "تغيير الحاوية" + "إلغاء" + "تأكيد التخزين" is ≈286px of
+                non-wrapping controls inside a 240px body at a 320px viewport,
+                so the primary confirm button was pushed outside the panel with
+                no scrollbar and no way to reach it. Wrapping lets the pair
+                stack; nothing about the actions changes. */}
+            <div className="mt-4 flex flex-wrap justify-between gap-2">
+              <button type="button" onClick={() => setPutAwayBinId('')} className={outlineBtn}>تغيير الحاوية</button>
+              <div className="flex flex-wrap justify-end gap-2">
+                <button type="button" onClick={() => setPutAwayGrId(null)} className={outlineBtn}>إلغاء</button>
+                <button type="button" onClick={handleConfirmPutAway} disabled={putawayMutation.isPending || !(putAwayQty > 0) || !selectedBin} className={cn(primaryBtn, 'disabled:opacity-50')}>تأكيد التخزين</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Supplier-return overlay */}
+      {returnTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-black/50"
+            aria-hidden="true"
+            onClick={closeReturn}
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="return-title"
+            className="stitch-warm relative z-50 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-xl font-warm-body text-light-on-surface dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface"
+          >
+            <div className="mb-1 flex items-center justify-between gap-gutter-md">
+              <h3 id="return-title" className="font-warm-headline text-warm-headline-sm">إرجاع مشتريات</h3>
+              <button
+                type="button"
+                onClick={closeReturn}
+                aria-label="إغلاق"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-warm border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+            </div>
+            <p className="mb-4 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              إرجاع من الاستلام <bdi dir="ltr" className="font-warm-mono text-warm-mono-sm">{returnTarget.grNumber}</bdi> — حدد الكميات والسبب، واربط تقرير عدم مطابقة مفتوحاً عند الحاجة (الترحيل يسجل تصرف الإرجاع للمورد تلقائياً).
+            </p>
+            <div className="mb-2 rounded-warm bg-light-warning-container p-gutter-md font-warm-body text-warm-body-sm text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container">
+              سيتم خصم الكمية المرتجعة من المستودع وعكس القيد المحاسبي، وإصدار إشعار دائن للمورد.
+            </div>
+            <div className="space-y-2 rounded-warm border border-light-outline-variant p-2 dark:border-dark-outline-variant">
+              {(returnTarget.items ?? []).map((it) => (
+                // `flex-wrap` + `min-w-0` on the name and `shrink-0` +
+                // `whitespace-nowrap` on the received-quantity figure (audit
+                // B37): the name is the only elastic element, so the figure and
+                // the number input keep their size and the product name absorbs
+                // the shrink instead of the controls overflowing the panel.
+                <div key={it.productId} className="flex flex-wrap items-center gap-2 font-warm-body text-warm-body-sm">
+                  <span className="min-w-0 flex-1 truncate" title={`${it.productName ?? ''} (${it.productCode ?? ''})`}>
+                    {it.productName} (<bdi dir="ltr">{it.productCode}</bdi>)
+                  </span>
+                  <span className="shrink-0 whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    تم استلام <bdi dir="ltr" className="tabular-nums">{it.quantity} {it.unit}</bdi>
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={it.quantity}
+                    value={returnQuantities[it.productId] ?? 0}
+                    onChange={(e) => setReturnQuantities((prev) => ({ ...prev, [it.productId]: Math.max(0, Number(e.target.value) || 0) }))}
+                    aria-label={`كمية الإرجاع من ${it.productName ?? it.productId}`}
+                    className="min-h-[40px] w-20 shrink-0 rounded-warm border border-light-outline-variant bg-light-surface-container-low px-2 font-warm-mono text-warm-mono-sm text-light-on-surface dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface"
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 space-y-3">
+              <div>
+                <label className="mb-1 block font-warm-label text-warm-label-sm">تقرير عدم مطابقة مرتبط (اختياري)</label>
+                <select
+                  value={returnNcrId}
+                  onChange={(e) => setReturnNcrId(e.target.value)}
+                  className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface-container-low px-3 font-warm-body text-warm-body-sm text-light-on-surface focus:border-light-primary focus:outline-none dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:focus:border-dark-primary"
+                >
+                  <option value="">بدون ربط</option>
+                  {(openNcrs ?? []).map((n) => (
+                    <option key={n.id} value={n.id}>{n.ncrNumber} — {n.title}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-warm-label text-warm-label-sm">سبب الإرجاع *</label>
+                <textarea
+                  value={returnReason}
+                  onChange={(e) => setReturnReason(e.target.value)}
+                  placeholder="سبب الإرجاع..."
+                  rows={2}
+                  className="w-full rounded-warm border border-light-outline-variant bg-light-surface-container-low px-3 py-2 font-warm-body text-warm-body-sm text-light-on-surface focus:border-light-primary focus:outline-none dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:focus:border-dark-primary"
+                />
+              </div>
+              <PostingGateAlert issues={returnGate.issues} loading={returnGate.loading} onRetry={returnGate.retryPeriodCheck} />
+            </div>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => setReturnTarget(null)} className={outlineBtn}>إلغاء</button>
+              <button
+                type="button"
+                onClick={handleCreateReturn}
+                disabled={createReturnMutation.isPending || postReturnMutation.isPending || !canPostReturn || returnGate.loading || returnGate.blocked}
+                title={canPostReturn ? returnGate.issues[0]?.message : returnNotice}
+                className={cn(primaryBtn, 'disabled:opacity-50')}
+              >
+                إنشاء وترحيل الإرجاع
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

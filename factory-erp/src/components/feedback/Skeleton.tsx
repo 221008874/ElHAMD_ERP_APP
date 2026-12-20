@@ -6,13 +6,13 @@ interface SkeletonProps {
 
 export function Skeleton({ className }: SkeletonProps) {
   return (
-    <div className={cn('animate-pulse rounded-md bg-muted', className)} />
+    <div className={cn('animate-pulse rounded-warm bg-light-surface-container dark:bg-dark-surface-container-high', className)} />
   );
 }
 
 export function TableSkeleton({ rows = 5, cols = 4 }: { rows?: number; cols?: number }) {
   return (
-    <div className="rounded-md border">
+    <div className="rounded-warm border">
       <div className="overflow-x-auto">
         <table className="w-full caption-bottom text-sm">
           <thead>
@@ -46,7 +46,7 @@ export function TableSkeleton({ rows = 5, cols = 4 }: { rows?: number; cols?: nu
 
 export function CardSkeleton() {
   return (
-    <div className="rounded-lg border bg-card p-4 shadow-sm">
+    <div className="rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest p-4 shadow-sm dark:border-dark-outline-variant dark:bg-dark-surface-container">
       <Skeleton className="h-4 w-24" />
       <Skeleton className="mt-2 h-8 w-16" />
     </div>
@@ -70,9 +70,9 @@ export function DashboardSkeleton() {
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="rounded-lg border bg-card p-4 shadow-sm">
+          <div key={i} className="rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest p-4 shadow-sm dark:border-dark-outline-variant dark:bg-dark-surface-container">
             <div className="flex items-start gap-4">
-              <Skeleton className="h-10 w-10 shrink-0 rounded-lg" />
+              <Skeleton className="h-10 w-10 shrink-0 rounded-warm" />
               <div className="flex-1">
                 <Skeleton className="h-4 w-24" />
                 <Skeleton className="mt-1 h-3 w-48" />

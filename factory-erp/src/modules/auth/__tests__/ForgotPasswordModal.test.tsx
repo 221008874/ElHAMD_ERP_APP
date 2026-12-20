@@ -140,10 +140,10 @@ describe('LoginPage fits a 320px viewport', () => {
     expect(shell.className).toContain('min-h-[100dvh]');
 
     // Stitch split-screen layout: the form column is the inset that must
-    // shrink at 320px (`p-4`) and grow from `sm` (`sm:p-6`).
+    // shrink at 320px (`p-gutter-lg` = 16px) and grow from `sm` (`p-gutter-xl`).
     const formColumn = shell.querySelector('main') as HTMLElement;
-    expect(formColumn.className).toContain('p-4');
-    expect(formColumn.className).toContain('sm:p-6');
+    expect(formColumn.className).toContain('p-gutter-lg');
+    expect(formColumn.className).toContain('sm:p-gutter-xl');
 
     // The "forgot password" affordance must be a real touch target.
     const forgot = screen.getByRole('button', { name: 'نسيت كلمة المرور؟' });

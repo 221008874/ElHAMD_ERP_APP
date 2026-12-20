@@ -1,6 +1,33 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useReactTable, getCoreRowModel, getSortedRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
+import {
+  createColumnHelper,
+  flexRender,
+  getCoreRowModel,
+  getSortedRowModel,
+  useReactTable,
+  type SortingState,
+} from '@tanstack/react-table';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  BadgeCheck,
+  Ban,
+  CheckCircle2,
+  CircleAlert,
+  CornerUpLeft,
+  Eye,
+  Inbox,
+  Landmark,
+  Pencil,
+  PencilLine,
+  Plus,
+  Printer,
+  Search,
+  Trash2,
+  Undo2,
+  Wallet,
+} from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuthStore } from '../../../stores/authStore';
@@ -21,12 +48,10 @@ import {
   paymentMethods,
 } from '../hooks/usePayments';
 import { paymentFormSchema, type PaymentFormData, type PaymentFormInput } from '../schemas/paymentSchema';
-import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
-import { DataTable } from '../../../components/data-table/DataTable';
-import { PaginationControls } from '../../../components/data-table/PaginationControls';
+import { statusLabelsAr } from '../../../components/data-display/statusLabelsAr';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { DocPrintDialog } from '../../../components/feedback/DocPrintDialog';
@@ -40,16 +65,126 @@ import { supplierOption, customerOption, accountOption, invoiceAllocationOption 
 import { fmtCurrency, fmtNum, toDateSafe } from '../../../lib/arLocale';
 import { toDateInputValue, daysBetween, tryToMillis } from '../../../services/dateCompatibility';
 import type { Payment, PaymentStatus, PaymentDirection, PaymentMethod } from '../../../types/firebase';
-
-const paymentColumnHelper = createColumnHelper<Payment>();
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { usePostingGate } from '../../../hooks/usePostingGate';
 import { DocumentChain } from '../../../components/documents/DocumentChain';
 import { toUserMessage } from '../../../lib/errorMessages';
+import { cn } from '../../../lib/utils';
+
+const paymentColumnHelper = createColumnHelper<Payment>();
+
+/**
+ * How long the skeleton may animate before the page admits it cannot load.
+ * Same contract the shared DataTable enforced: an offline Firestore stream over
+ * an empty cache never resolves nor rejects, so the error branch would be
+ * unreachable without a stall timeout.
+ */
+const LOADING_TIMEOUT_MS = 15_000;
 
 function todayStr() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function formatDate(value: unknown): string {
+  return toDateSafe(value)?.toLocaleDateString('ar-EG') ?? '—';
+}
+
+function SortCaret({ direction }: { direction: 'asc' | 'desc' }) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="ms-1 h-3.5 w-3.5">
+      {direction === 'asc' ? <polyline points="18 15 12 9 6 15" /> : <polyline points="6 9 12 15 18 9" />}
+    </svg>
+  );
+}
+
+function PagerChevron({ direction, double = false }: { direction: 'prev' | 'next'; double?: boolean }) {
+  const single = direction === 'prev' ? '15 18 9 12 15 6' : '9 18 15 12 9 6';
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="rtl:scale-x-[-1]">
+      {double ? (
+        direction === 'prev' ? (
+          <>
+            <polyline points="11 17 6 12 11 7" />
+            <polyline points="18 17 13 12 18 7" />
+          </>
+        ) : (
+          <>
+            <polyline points="13 17 18 12 13 7" />
+            <polyline points="6 17 11 12 6 7" />
+          </>
+        )
+      ) : (
+        <polyline points={single} />
+      )}
+    </svg>
+  );
+}
+
+/** Row action button: 44px touch target on phones, 36px on pointer devices. */
+const rowActionBase =
+  'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-warm border transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:pointer-events-none disabled:opacity-50 md:h-9 md:w-9 dark:focus-visible:ring-dark-primary';
+
+const rowActionTone = {
+  neutral:
+    'border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface dark:border-dark-outline-variant dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container dark:hover:text-dark-on-surface',
+  success:
+    'border-light-success/40 text-light-success hover:bg-light-success-container/40 dark:border-dark-success/40 dark:text-dark-success dark:hover:bg-dark-success-container/40',
+  warning:
+    'border-light-warning/40 text-light-warning hover:bg-light-warning-container/40 dark:border-dark-warning/40 dark:text-dark-warning dark:hover:bg-dark-warning-container/40',
+  danger:
+    'border-light-error/40 text-light-error hover:bg-light-error-container/40 dark:border-dark-error/40 dark:text-dark-error dark:hover:bg-dark-error-container/40',
+  info: 'border-light-info/40 text-light-info hover:bg-light-info-container/40 dark:border-dark-info/40 dark:text-dark-info dark:hover:bg-dark-info-container/40',
+} as const;
+
+type ActionTone = keyof typeof rowActionTone;
+
+function rowActionClass(tone: ActionTone = 'neutral'): string {
+  return cn(rowActionBase, rowActionTone[tone]);
+}
+
+/** Status pill: warm tone + icon + the shared Arabic label (never colour alone). */
+function PaymentStatusPill({ status }: { status: PaymentStatus | string }) {
+  const key = String(status).toLowerCase();
+  const label = statusLabelsAr[key];
+  const tone: Record<string, { cls: string; Icon: typeof CheckCircle2 }> = {
+    draft: {
+      cls: 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant',
+      Icon: PencilLine,
+    },
+    posted: {
+      cls: 'bg-light-info-container text-light-on-info-container dark:bg-dark-info-container dark:text-dark-on-info-container',
+      Icon: CheckCircle2,
+    },
+    cleared: {
+      cls: 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container',
+      Icon: BadgeCheck,
+    },
+    bounced: {
+      cls: 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container',
+      Icon: CornerUpLeft,
+    },
+    cancelled: {
+      cls: 'bg-light-surface-container-high text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant',
+      Icon: Ban,
+    },
+    reversed: {
+      cls: 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container',
+      Icon: Undo2,
+    },
+  };
+  const { cls, Icon } = tone[key] ?? tone.draft!;
+  return (
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 font-warm-label text-warm-label-sm',
+        cls,
+      )}
+    >
+      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+      {label ?? <bdi dir="ltr">{status}</bdi>}
+    </span>
+  );
 }
 
 /** Row-level post button with WI-2 pre-checks (server posts on paymentDate). */
@@ -82,12 +217,14 @@ function PostPaymentButton({ payment }: { payment: Payment }) {
   };
   return (
     <button
+      type="button"
       onClick={handlePost}
       disabled={postMutation.isPending || gate.loading || gate.blocked}
-      title={gate.issues[0]?.message}
-      className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50 disabled:pointer-events-none disabled:opacity-50"
+      aria-label="ترحيل"
+      title={gate.issues[0]?.message ?? 'ترحيل'}
+      className={rowActionClass('success')}
     >
-      ترحيل
+      <CheckCircle2 className="h-[18px] w-[18px]" aria-hidden="true" />
     </button>
   );
 }
@@ -115,6 +252,12 @@ const emptyDefaults = (direction: PaymentDirection, baseCurrency: string): Payme
   allocations: [],
 });
 
+const fieldClass =
+  'min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-3 font-warm-body text-warm-body-md text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface dark:focus:border-dark-primary dark:focus-visible:ring-dark-primary';
+
+const fieldLabelClass =
+  'font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant';
+
 export default function PaymentsPage() {
   const { hasPermission } = useAuthStore();
   // `PaymentService.createPayment` resolves the permission from the document's
@@ -127,14 +270,14 @@ export default function PaymentsPage() {
   const canManage = hasPermission('accounting:write');
   const canPost = hasPermission('accounting:write') && hasPermission('accounting:post');
 
-const [search, setSearch] = useState('');
+  const [search, setSearch] = useState('');
   const [directionFilter, setDirectionFilter] = useState<PaymentDirection | ''>('payable');
   const [statusFilter, setStatusFilter] = useState<PaymentStatus | ''>('');
   const [sorting, setSorting] = useState<SortingState>([]);
   const [page, setPage] = useState(0);
-const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(20);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
-const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
@@ -152,7 +295,7 @@ const [formOpen, setFormOpen] = useState(false);
     direction: directionFilter || undefined,
     status: statusFilter || undefined,
     cursor: page > 0 ? pageCursors[page - 1] : undefined,
-    pageSize: 20,
+    pageSize,
   });
   const payments = listData?.data;
   const resetPaging = () => { setPage(0); setPageCursors({}); };
@@ -162,6 +305,23 @@ const [formOpen, setFormOpen] = useState(false);
       setPageCursors((prev) => ({ ...prev, [page]: listData.nextCursor }));
     }
   }, [listData?.nextCursor, page, isLoading]);
+
+  // Stall detection (same contract as the shared DataTable): a read that never
+  // resolves must become a visible, retryable error instead of a spinner.
+  const [wasLoading, setWasLoading] = useState(!!isLoading);
+  const [stalled, setStalled] = useState(false);
+  if (wasLoading !== !!isLoading) {
+    setWasLoading(!!isLoading);
+    if (!isLoading) setStalled(false);
+  }
+  useEffect(() => {
+    if (!isLoading) return;
+    const timer = window.setTimeout(() => setStalled(true), LOADING_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [isLoading]);
+  const effectiveError = error ?? (stalled ? new Error('تعذّر تحميل البيانات — قد يكون الاتصال بالإنترنت منقطعًا.') : null);
+  const showSkeleton = isLoading && !stalled;
+
   const { data: suppliers } = useSuppliers();
   const { data: customers } = useCustomers();
   const { data: postingAccounts } = usePostingAccounts();
@@ -340,7 +500,7 @@ const [formOpen, setFormOpen] = useState(false);
 
   const handleConfirmCancel = useCallback(async () => {
     if (!deleteId) return;
-    
+
     try {
       await cancelMutation.mutateAsync(deleteId);
       setDeleteId(null);
@@ -359,8 +519,8 @@ const [formOpen, setFormOpen] = useState(false);
 
   const handleConfirmReverse = async () => {
     if (!reverseId) return;
-    
-    
+
+
     try {
       await reverseMutation.mutateAsync({ id: reverseId, reversalDate: new Date(reverseDate) });
       setReverseId(null);
@@ -396,8 +556,8 @@ const [formOpen, setFormOpen] = useState(false);
 
   const handleMarkBounced = async () => {
     if (!bouncedId) return;
-    
-    
+
+
     try {
       await markBouncedMutation.mutateAsync({ id: bouncedId, reason: bouncedReason || undefined });
       toast({ type: 'success', title: 'تم تسجيل الارتجاع', description: 'تم عكس توزيعات الفاتورة.' });
@@ -412,7 +572,31 @@ const [formOpen, setFormOpen] = useState(false);
     paymentColumnHelper.accessor('paymentNumber', {
       header: 'رقم الدفعة',
       // C13: document number — a Latin identifier, isolated and capped.
-      cell: (info) => <span dir="ltr" className="block max-w-[140px] truncate font-mono text-xs text-muted-foreground" title={info.getValue()}>{info.getValue()}</span>,
+      cell: (info) => {
+        const p = info.row.original;
+        return (
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <button
+              type="button"
+              onClick={() => setDetailsId(p.id)}
+              dir="ltr"
+              title={info.getValue()}
+              className="block max-w-[150px] truncate text-start font-warm-mono text-warm-mono-md text-light-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:text-dark-primary dark:focus-visible:ring-dark-primary"
+            >
+              {info.getValue()}
+            </button>
+            {p.reference && (
+              <span
+                dir="ltr"
+                className="block max-w-[150px] truncate font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                title={p.reference}
+              >
+                {p.reference}
+              </span>
+            )}
+          </div>
+        );
+      },
     }),
     paymentColumnHelper.accessor('counterpartyName', {
       header: 'الطرف المقابل',
@@ -420,9 +604,19 @@ const [formOpen, setFormOpen] = useState(false);
       cell: (info) => {
         const p = info.row.original;
         return (
-          <span className="min-w-0 truncate" title={info.getValue()}>
-            {info.getValue()} {p.unallocatedAmount > 0.005 && <span className="ms-1 rounded bg-amber-100 px-1 py-0.5 text-[10px] text-amber-800">مقدم <bdi dir="ltr" className="tabular-nums">{fmtNum(p.unallocatedAmount)}</bdi></span>}
-          </span>
+          <div className="flex min-w-0 flex-col items-start gap-1">
+            <span
+              className="min-w-0 max-w-full truncate font-warm-body text-warm-body-md font-semibold text-light-on-surface dark:text-dark-on-surface"
+              title={info.getValue()}
+            >
+              {info.getValue()}
+            </span>
+            {p.unallocatedAmount > 0.005 && (
+              <span className="inline-flex w-fit items-center gap-1 whitespace-nowrap rounded-full bg-light-warning-container px-2 py-0.5 font-warm-label text-warm-label-sm text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container">
+                مقدم <bdi dir="ltr" className="font-warm-mono tabular-nums">{fmtNum(p.unallocatedAmount)}</bdi>
+              </span>
+            )}
+          </div>
         );
       },
     }),
@@ -430,31 +624,82 @@ const [formOpen, setFormOpen] = useState(false);
       id: 'direction',
       header: 'النوع',
       meta: { className: 'hidden md:table-cell whitespace-nowrap' },
-      cell: (info) => <span>{info.row.original.direction === 'payable' ? 'دفع' : 'قبض'}</span>,
+      cell: (info) => {
+        const payable = info.row.original.direction === 'payable';
+        const Icon = payable ? ArrowUpRight : ArrowDownLeft;
+        return (
+          <span
+            title={payable ? 'دفع لمورد' : 'قبض من عميل'}
+            className={cn(
+              'inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 font-warm-label text-warm-label-sm',
+              payable
+                ? 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container'
+                : 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container',
+            )}
+          >
+            <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {payable ? 'دفع' : 'قبض'}
+          </span>
+        );
+      },
     }),
     paymentColumnHelper.accessor((p) => paymentMethods.find(m => m.value === p.method)?.label ?? p.method, {
       id: 'method',
       header: 'الطريقة',
       meta: { className: 'hidden lg:table-cell' },
-      cell: (info) => <span className="min-w-0 truncate" title={info.getValue()}>{info.getValue()}</span>,
+      cell: (info) => (
+        <span
+          className="block min-w-0 truncate font-warm-body text-warm-body-md text-light-on-surface dark:text-dark-on-surface"
+          title={info.getValue()}
+        >
+          {info.getValue()}
+        </span>
+      ),
     }),
     paymentColumnHelper.accessor('amount', {
-      header: 'المبلغ',
-      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
+      header: 'المبلغ والعملة',
+      meta: { className: 'text-end whitespace-nowrap' },
       cell: (info) => {
         const p = info.row.original;
-        return <span className="font-mono tabular-nums whitespace-nowrap"><bdi dir="ltr">{fmtCurrency(info.getValue())} {p.currency}</bdi></span>;
+        const showBase = p.baseAmount != null && !!baseCurrency && p.currency !== baseCurrency;
+        return (
+          <div className="flex flex-col items-end gap-0.5">
+            <span className="whitespace-nowrap font-warm-mono text-warm-mono-md font-semibold tabular-nums text-light-on-surface dark:text-dark-on-surface">
+              <bdi dir="ltr">{fmtCurrency(info.getValue())} {p.currency}</bdi>
+            </span>
+            {showBase && (
+              <span className="whitespace-nowrap font-warm-mono text-warm-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <bdi dir="ltr">≈ {fmtCurrency(p.baseAmount)} {baseCurrencyLabel}</bdi>
+              </span>
+            )}
+          </div>
+        );
       },
     }),
     paymentColumnHelper.accessor((p) => toDateSafe(p.paymentDate)?.getTime() ?? 0, {
       id: 'paymentDate',
       header: 'التاريخ',
       meta: { className: 'hidden md:table-cell whitespace-nowrap' },
-      cell: (info) => <bdi dir="ltr">{toDateSafe(info.row.original.paymentDate)?.toLocaleDateString('ar-EG') ?? '—'}</bdi>,
+      cell: (info) => {
+        const p = info.row.original;
+        const valueDate = toDateSafe(p.valueDate);
+        return (
+          <div className="flex flex-col gap-0.5">
+            <bdi dir="ltr" className="font-warm-mono text-warm-mono-sm tabular-nums text-light-on-surface dark:text-dark-on-surface">
+              {formatDate(p.paymentDate)}
+            </bdi>
+            {valueDate && (
+              <bdi dir="ltr" className="font-warm-mono text-warm-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                استحقاق: {formatDate(p.valueDate)}
+              </bdi>
+            )}
+          </div>
+        );
+      },
     }),
     paymentColumnHelper.accessor('status', {
       header: 'الحالة',
-      cell: (info) => <StatusBadge status={info.getValue()} />,
+      cell: (info) => <PaymentStatusPill status={info.getValue()} />,
     }),
     paymentColumnHelper.display({
       id: 'actions',
@@ -463,29 +708,47 @@ const [formOpen, setFormOpen] = useState(false);
         const p = info.row.original;
         return (
           <div className="flex shrink-0 flex-wrap justify-end gap-1">
-             <button onClick={() => setDetailsId(p.id)} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
-             <button onClick={() => setPrintId(p.id)} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">طباعة</button>
-             {canManage && p.status === 'draft' && (
+            <button type="button" onClick={() => setDetailsId(p.id)} aria-label="عرض" title="عرض" className={rowActionClass('neutral')}>
+              <Eye className="h-[18px] w-[18px]" aria-hidden="true" />
+            </button>
+            <button type="button" onClick={() => setPrintId(p.id)} aria-label="طباعة" title="طباعة السند" className={rowActionClass('neutral')}>
+              <Printer className="h-[18px] w-[18px]" aria-hidden="true" />
+            </button>
+            {canManage && p.status === 'draft' && (
               <>
-                <button onClick={() => openEdit(p)} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
+                <button type="button" onClick={() => openEdit(p)} aria-label="تعديل" title="تعديل" className={rowActionClass('neutral')}>
+                  <Pencil className="h-[18px] w-[18px]" aria-hidden="true" />
+                </button>
                 {canPost && (
                   <PostPaymentButton payment={p} />
                 )}
-                <button onClick={() => handleCancel(p.id)} disabled={cancelMutation.isPending} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">حذف</button>
+                <button type="button" onClick={() => handleCancel(p.id)} disabled={cancelMutation.isPending} aria-label="حذف" title="حذف المسودة" className={rowActionClass('danger')}>
+                  <Trash2 className="h-[18px] w-[18px]" aria-hidden="true" />
+                </button>
               </>
             )}
             {canPost && p.status === 'posted' && (
               <>
-                <button onClick={() => handleReverse(p.id)} disabled={reverseMutation.isPending} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-orange-600 hover:bg-orange-50">عكس</button>
-                <button onClick={() => handleMarkCleared(p.id)} disabled={markClearedMutation.isPending} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-emerald-700 hover:bg-emerald-50">تسوية</button>
-                <button onClick={() => setBouncedId(p.id)} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-red-600 hover:bg-red-50">مرتجع</button>
+                <button type="button" onClick={() => handleReverse(p.id)} disabled={reverseMutation.isPending} aria-label="عكس" title="عكس الدفعة" className={rowActionClass('warning')}>
+                  <Undo2 className="h-[18px] w-[18px]" aria-hidden="true" />
+                </button>
+                <button type="button" onClick={() => handleMarkCleared(p.id)} disabled={markClearedMutation.isPending} aria-label="تسوية" title="تسوية بنكية" className={rowActionClass('success')}>
+                  <Landmark className="h-[18px] w-[18px]" aria-hidden="true" />
+                </button>
+                <button type="button" onClick={() => setBouncedId(p.id)} aria-label="مرتجع" title="مرتجع بنكي" className={rowActionClass('danger')}>
+                  <CornerUpLeft className="h-[18px] w-[18px]" aria-hidden="true" />
+                </button>
               </>
             )}
             {canPost && p.status === 'posted' && p.unallocatedAmount > 0.005 && (
-              <button onClick={() => { setAdvancePaymentId(p.id); setAdvanceInvoiceId(''); setAdvanceAmount(Math.min(p.unallocatedAmount, 1000)); }} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-sky-700 hover:bg-sky-50">تطبيق مقدم</button>
+              <button type="button" onClick={() => { setAdvancePaymentId(p.id); setAdvanceInvoiceId(''); setAdvanceAmount(Math.min(p.unallocatedAmount, 1000)); }} aria-label="تطبيق مقدم" title="تطبيق مقدم" className={rowActionClass('info')}>
+                <Wallet className="h-[18px] w-[18px]" aria-hidden="true" />
+              </button>
             )}
             {canPost && p.status === 'cleared' && (
-              <button onClick={() => setBouncedId(p.id)} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-red-600 hover:bg-red-50">مرتجع</button>
+              <button type="button" onClick={() => setBouncedId(p.id)} aria-label="مرتجع" title="مرتجع بنكي" className={rowActionClass('danger')}>
+                <CornerUpLeft className="h-[18px] w-[18px]" aria-hidden="true" />
+              </button>
             )}
           </div>
         );
@@ -547,13 +810,13 @@ const [formOpen, setFormOpen] = useState(false);
     { label: 'المبلغ الأساسي', value: `${fmtCurrency(detailsPayment.baseAmount)} ${baseCurrencyLabel}` },
     { label: 'المرجع', value: detailsPayment.reference ?? '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsPayment.status} /> },
-    ...(detailsPayment.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsPayment.postedEntryId}`} className="inline-flex items-center gap-1 text-primary hover:underline">عرض القيد<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="inline-block rtl:scale-x-[-1]"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg></Link> }] : []),
+    ...(detailsPayment.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsPayment.postedEntryId}`} className="inline-flex items-center gap-1 text-light-primary dark:text-dark-primary hover:underline">عرض القيد<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="inline-block rtl:scale-x-[-1]"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg></Link> }] : []),
     { label: 'إجمالي الموزع', value: `${fmtCurrency(detailsPayment.totalAllocated)} ${detailsPayment.currency}` },
     { label: 'غير الموزع', value: `${fmtCurrency(detailsPayment.unallocatedAmount)} ${detailsPayment.currency}` },
     { label: 'التوزيعات', value: detailsPayment.allocations.length > 0 ? (
       <span className="flex flex-wrap gap-1">
         {detailsPayment.allocations.map((a) => (
-          <Link key={a.invoiceId} to={detailsPayment.direction === 'payable' ? '/accounting/supplier-invoices' : '/accounting/customer-invoices'} className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-primary hover:underline" title={`فتح قائمة الفواتير — ${a.invoiceNumber}`}>
+          <Link key={a.invoiceId} to={detailsPayment.direction === 'payable' ? '/accounting/supplier-invoices' : '/accounting/customer-invoices'} className="rounded bg-light-surface-container dark:bg-dark-surface-container-high px-1.5 py-0.5 font-mono text-xs text-light-primary dark:text-dark-primary hover:underline" title={`فتح قائمة الفواتير — ${a.invoiceNumber}`}>
             <bdi dir="ltr">{a.invoiceNumber}: {fmtCurrency(a.amountAllocated)}</bdi>
           </Link>
         ))}
@@ -595,54 +858,294 @@ const [formOpen, setFormOpen] = useState(false);
 
   const mutationLoading = createMutation.isPending || postMutation.isPending || cancelMutation.isPending || reverseMutation.isPending || applyAdvanceMutation.isPending || markClearedMutation.isPending || markBouncedMutation.isPending;
 
-  return (
-    <EntityPageLayout
-      title="المدفوعات"
-      description="إدارة مدفوعات الموردين وقبض العملاء — يدعم المقدمات والتسوية البنكية والمرتجعات"
-      actions={
-        <>
-          {canCreate && (
-            <button onClick={openCreate} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
-              إضافة دفعة
-            </button>
-          )}
-        </>
-      }
-    >
-      <div className="flex flex-wrap items-center gap-3">
-        <input value={search} onChange={e => { setSearch(e.target.value); resetPaging(); }} placeholder="بحث برقم الدفعة أو الطرف المقابل..." className="h-9 w-full sm:w-64 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
-        <select value={directionFilter} onChange={e => { const dir = e.target.value as PaymentDirection; setDirectionFilter(dir); form.reset(emptyDefaults(dir, baseCurrency ?? '')); resetPaging(); }} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
-          <option value="payable">دفع للموردين</option>
-          <option value="receivable">قبض من العملاء</option>
-        </select>
-        <select value={statusFilter} onChange={e => { setStatusFilter(e.target.value as PaymentStatus); resetPaging(); }} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
-          <option value="">جميع الحالات</option>
-          <option value="draft">مسودة</option>
-          <option value="posted">مرحل</option>
-          <option value="cleared">مصفاة</option>
-          <option value="bounced">مرتجع</option>
-          <option value="cancelled">ملغي</option>
-          <option value="reversed">معكوس</option>
-        </select>
-      </div>
+  const rows = table.getRowModel().rows;
+  const displayPageCount = Math.max(listData?.hasMore ? page + 2 : page + 1, 1);
+  const resetFilters = () => {
+    setSearch('');
+    setStatusFilter('');
+    setDirectionFilter('');
+    form.reset(emptyDefaults('payable', baseCurrency ?? ''));
+    resetPaging();
+  };
 
-      <DataTable
-        table={table}
-        isLoading={isLoading}
-        error={error instanceof Error ? error : null}
-        onRefresh={() => refetch()}
-        ariaLabel="جدول المدفوعات"
-        emptyMessage="لا توجد مدفوعات"
-        enableColumnResizing
-      />
-      <PaginationControls
-        pageIndex={page}
-        pageCount={listData?.hasMore ? page + 2 : page + 1}
-        totalItems={-1}
-        pageSize={pageSize}
-        onPageChange={setPage}
-        onPageSizeChange={(size) => { setPageSize(size); resetPaging(); }}
-      />
+  const pagerButtonClass = (disabled: boolean) =>
+    cn(
+      'inline-flex h-10 w-10 items-center justify-center rounded-warm border transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary',
+      disabled
+        ? 'cursor-not-allowed border-light-outline-variant text-light-on-surface-variant opacity-50 dark:border-dark-outline-variant dark:text-dark-on-surface-variant'
+        : 'border-light-outline-variant text-light-on-surface hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-on-surface dark:hover:bg-dark-surface-container',
+    );
+
+  return (
+    <div className="stitch-warm flex flex-col gap-gutter-lg bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+      {/* Page header */}
+      <header className="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div className="min-w-0">
+          <h1 className="font-warm-headline text-warm-headline-lg text-light-on-surface dark:text-dark-on-surface">المدفوعات</h1>
+          <p className="mt-gutter-xs font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            إدارة مدفوعات الموردين ومقبوضات العملاء، توزيع الفواتير، الدفعات المقدمة، التسوية البنكية والمرتجعات
+          </p>
+        </div>
+        {canCreate && (
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex min-h-[44px] items-center justify-center gap-gutter-xs rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-lg text-light-on-primary transition-colors duration-100 hover:bg-light-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary/90 dark:focus-visible:ring-dark-primary"
+          >
+            <Plus className="h-5 w-5" aria-hidden="true" />
+            <span>إضافة دفعة</span>
+          </button>
+        )}
+      </header>
+
+      {/* Toolbar: search, direction, status, page size */}
+      <section
+        aria-label="أدوات البحث والتصفية"
+        className="grid grid-cols-1 items-end gap-gutter-md rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md md:grid-cols-12 dark:border-dark-outline-variant dark:bg-dark-surface-container-low"
+      >
+        <div className="flex flex-col gap-1 md:col-span-4">
+          <label htmlFor="payments-search" className={fieldLabelClass}>بحث</label>
+          <div className="relative">
+            <Search className="pointer-events-none absolute end-3 top-1/2 h-5 w-5 -translate-y-1/2 text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true" />
+            <input
+              id="payments-search"
+              type="search"
+              value={search}
+              onChange={e => { setSearch(e.target.value); resetPaging(); }}
+              placeholder="بحث برقم الدفعة أو الطرف المقابل..."
+              className={cn(fieldClass, 'pe-10')}
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1 md:col-span-3">
+          <label htmlFor="payments-direction-filter" className={fieldLabelClass}>النوع / الاتجاه</label>
+          <select
+            id="payments-direction-filter"
+            value={directionFilter}
+            onChange={e => {
+              const dir = e.target.value as PaymentDirection | '';
+              setDirectionFilter(dir);
+              form.reset(emptyDefaults((dir || 'payable') as PaymentDirection, baseCurrency ?? ''));
+              resetPaging();
+            }}
+            className={fieldClass}
+          >
+            <option value="">جميع الاتجاهات</option>
+            <option value="payable">دفع للموردين</option>
+            <option value="receivable">قبض من العملاء</option>
+          </select>
+        </div>
+
+        <div className="flex flex-col gap-1 md:col-span-3">
+          <label htmlFor="payments-status-filter" className={fieldLabelClass}>الحالة</label>
+          <select
+            id="payments-status-filter"
+            value={statusFilter}
+            onChange={e => { setStatusFilter(e.target.value as PaymentStatus | ''); resetPaging(); }}
+            className={fieldClass}
+          >
+            <option value="">جميع الحالات</option>
+            <option value="draft">مسودة</option>
+            <option value="posted">مرحل</option>
+            <option value="cleared">مصفاة</option>
+            <option value="bounced">مرتجع</option>
+            <option value="cancelled">ملغي</option>
+            <option value="reversed">معكوس</option>
+          </select>
+        </div>
+
+        <div className="flex flex-col gap-1 md:col-span-2">
+          <label htmlFor="payments-page-size" className={fieldLabelClass}>صفوف لكل صفحة</label>
+          <select
+            id="payments-page-size"
+            value={pageSize}
+            onChange={e => { setPageSize(Number(e.target.value)); resetPaging(); }}
+            className={cn(fieldClass, 'font-warm-mono text-warm-mono-md')}
+          >
+            {[10, 20, 30, 50, 100].map(size => (
+              <option key={size} value={size}>{size}</option>
+            ))}
+          </select>
+        </div>
+      </section>
+
+      {/* Loading skeleton */}
+      {showSkeleton && (
+        <section
+          aria-busy="true"
+          aria-label="جارٍ تحميل المدفوعات"
+          className="overflow-hidden rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-low"
+        >
+          <div className="flex items-center gap-gutter-md border-b border-light-outline-variant bg-light-surface-container px-4 py-3 dark:border-dark-outline-variant dark:bg-dark-surface-container">
+            {['w-24', 'w-32', 'w-20', 'w-20', 'w-24', 'w-24'].map((w, i) => (
+              <div key={i} className={`h-3 ${w} animate-pulse rounded-warm-sm bg-light-surface-container-highest dark:bg-dark-surface-container-highest`} />
+            ))}
+          </div>
+          <div className="flex flex-col divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-gutter-md px-4 py-4">
+                <div className="h-4 w-24 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+                <div className="h-4 w-32 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+                <div className="hidden h-6 w-20 animate-pulse rounded-full bg-light-surface-container-high sm:block dark:bg-dark-surface-container-high" />
+                <div className="hidden h-4 w-20 animate-pulse rounded-warm-sm bg-light-surface-container-high md:block dark:bg-dark-surface-container-high" />
+                <div className="h-4 flex-1 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+                <div className="h-6 w-24 animate-pulse rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Error card with retry */}
+      {!showSkeleton && effectiveError && (
+        <div
+          role="alert"
+          className="flex flex-col items-center justify-center gap-gutter-md rounded-warm-md border border-light-error/40 bg-light-error-container/30 p-section text-center dark:border-dark-error/40 dark:bg-dark-error-container/30"
+        >
+          <CircleAlert className="h-9 w-9 text-light-error dark:text-dark-error" aria-hidden="true" />
+          <div>
+            <h2 className="font-warm-headline text-warm-title-md text-light-error dark:text-dark-error">تعذّر تحميل المدفوعات</h2>
+            <p className="mt-1 max-w-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {toUserMessage(effectiveError, { fallback: 'تعذّر تحميل البيانات.' })}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="inline-flex min-h-[44px] items-center justify-center rounded-warm bg-light-error px-gutter-lg font-warm-label text-warm-label-lg text-light-on-error transition-colors hover:bg-light-error/90 dark:bg-dark-error dark:text-dark-on-error"
+          >
+            إعادة المحاولة
+          </button>
+        </div>
+      )}
+
+      {/* Empty state */}
+      {!showSkeleton && !effectiveError && rows.length === 0 && (
+        <div className="flex flex-col items-center justify-center gap-gutter-sm rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-12 text-center dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+          <Inbox className="h-10 w-10 text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true" />
+          <h2 className="font-warm-headline text-warm-title-lg text-light-on-surface dark:text-dark-on-surface">لا توجد مدفوعات مطابقة</h2>
+          <p className="max-w-prose font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            لم يتم العثور على حركات دفع أو قبض تطابق معايير البحث أو التصفية الحالية.
+          </p>
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="mt-gutter-xs inline-flex min-h-[44px] items-center justify-center rounded-warm border border-light-outline-variant px-gutter-lg font-warm-label text-warm-label-md text-light-on-surface transition-colors hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-on-surface dark:hover:bg-dark-surface-container"
+          >
+            إعادة تعيين التصفية
+          </button>
+        </div>
+      )}
+
+      {/* Payments table */}
+      {!showSkeleton && !effectiveError && rows.length > 0 && (
+        <section className="overflow-hidden rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+          <div className="w-full overflow-x-auto">
+            <table className="w-full min-w-[1080px] border-collapse text-start" aria-label="جدول المدفوعات">
+              <caption className="sr-only">جدول المدفوعات</caption>
+              <thead className="border-b border-light-outline-variant bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container">
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <tr key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => {
+                      const canSort = header.column.getCanSort();
+                      const sorted = header.column.getIsSorted();
+                      const metaClass = (header.column.columnDef.meta as Record<string, unknown> | undefined)?.className as string | undefined;
+                      const sticky = header.column.id === 'actions';
+                      const headerContent = (
+                        <span className="flex items-center gap-1">
+                          {flexRender(header.column.columnDef.header, header.getContext())}
+                          {sorted === 'asc' ? <SortCaret direction="asc" /> : sorted === 'desc' ? <SortCaret direction="desc" /> : null}
+                        </span>
+                      );
+                      return (
+                        <th
+                          key={header.id}
+                          scope="col"
+                          aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : canSort ? 'none' : undefined}
+                          className={cn(
+                            'whitespace-nowrap px-3 py-3 text-start align-middle font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant',
+                            metaClass,
+                            sticky && 'sticky end-0 z-20 border-s border-light-outline-variant bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container',
+                          )}
+                        >
+                          {canSort ? (
+                            <button
+                              type="button"
+                              onClick={header.column.getToggleSortingHandler()}
+                              className="cursor-pointer select-none rounded-warm-sm hover:text-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:hover:text-dark-primary dark:focus-visible:ring-dark-primary"
+                            >
+                              {headerContent}
+                            </button>
+                          ) : headerContent}
+                        </th>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant align-middle dark:divide-dark-outline-variant">
+                {rows.map((row) => (
+                  <tr
+                    key={row.id}
+                    className="group bg-light-surface-container-lowest transition-colors duration-100 hover:bg-light-surface-container-low/60 dark:bg-dark-surface-container-lowest dark:hover:bg-dark-surface-container/40"
+                  >
+                    {row.getVisibleCells().map((cell) => {
+                      const metaClass = (cell.column.columnDef.meta as Record<string, unknown> | undefined)?.className as string | undefined;
+                      const sticky = cell.column.id === 'actions';
+                      return (
+                        <td
+                          key={cell.id}
+                          className={cn(
+                            'px-3 py-3 align-middle',
+                            metaClass,
+                            sticky && 'sticky end-0 z-10 border-s border-light-outline-variant bg-light-surface-container-lowest group-hover:bg-light-surface-container-low dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:group-hover:bg-dark-surface-container',
+                          )}
+                        >
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagination footer (server cursor paging) */}
+          <nav
+            aria-label="التنقل بين الصفحات"
+            className="flex flex-wrap items-center justify-between gap-gutter-md border-t border-light-outline-variant bg-light-surface-container-low px-4 py-3 dark:border-dark-outline-variant dark:bg-dark-surface-container"
+          >
+            <div className="flex min-w-0 flex-wrap items-center gap-gutter-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              <span>
+                عرض <span className="font-warm-mono font-semibold text-light-on-surface dark:text-dark-on-surface" dir="ltr">{rows.length}</span> دفعة
+              </span>
+            </div>
+
+            <div className="flex min-w-0 flex-wrap items-center justify-center gap-1">
+              <button type="button" onClick={() => setPage(0)} disabled={page === 0} aria-label="الصفحة الأولى" className={cn('hidden sm:inline-flex', pagerButtonClass(page === 0))}>
+                <PagerChevron direction="prev" double />
+              </button>
+              <button type="button" onClick={() => setPage(p => Math.max(0, p - 1))} disabled={page === 0} aria-label="الصفحة السابقة" className={pagerButtonClass(page === 0)}>
+                <PagerChevron direction="prev" />
+              </button>
+              <span role="status" className="flex items-center gap-1 px-1 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                الصفحة
+                <strong className="text-light-on-surface dark:text-dark-on-surface">{page + 1}</strong>
+                من
+                <strong className="text-light-on-surface dark:text-dark-on-surface">{displayPageCount}</strong>
+              </span>
+              <button type="button" onClick={() => setPage(p => p + 1)} disabled={!listData?.hasMore} aria-label="الصفحة التالية" className={pagerButtonClass(!listData?.hasMore)}>
+                <PagerChevron direction="next" />
+              </button>
+              <button type="button" onClick={() => setPage(displayPageCount - 1)} disabled={!listData?.hasMore} aria-label="الصفحة الأخيرة" className={cn('hidden sm:inline-flex', pagerButtonClass(!listData?.hasMore))}>
+                <PagerChevron direction="next" double />
+              </button>
+            </div>
+          </nav>
+        </section>
+      )}
 
       <FormDialog open={formOpen} onOpenChange={open => { setFormOpen(open); if (!open) { setEditingId(null); setFormError(null); } }} title={editingId ? 'تعديل دفعة' : 'إضافة دفعة'} description="أدخل بيانات الدفعة ووزعها على الفواتير المستحقة — اترك التوزيع فارغاً لإنشاء دفعة مقدمة" onSave={handleSave} isLoading={mutationLoading} error={formError} size="lg">
         <div className="grid gap-4 sm:grid-cols-2">
@@ -660,15 +1163,21 @@ const [formOpen, setFormOpen] = useState(false);
           <TextField label="المبلغ" type="number" {...form.register('amount', registerNumber)} placeholder="0" />
           <TextField label="المرجع" {...form.register('reference')} placeholder="رقم الشيك، مرجع التحويل..." />
         </div>
-        <div className="space-y-2">
-          <label className="text-sm font-medium">توزيع الدفعة على الفواتير (اختياري للمقدمات)</label>
-          <p className="text-sm text-muted-foreground">إن وُجد، يجب أن يساوي مجموع التوزيع مبلغ الدفعة: {fmtCurrency(Number(form.watch('amount') ?? 0))} {form.watch('currency')}</p>
+        <div className="stitch-warm flex flex-col gap-gutter-sm rounded-warm-md border border-light-outline-variant bg-light-surface-container-low p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container">
+          <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h3 className="font-warm-headline text-warm-title-sm text-light-on-surface dark:text-dark-on-surface">توزيع الدفعة على الفواتير (اختياري للمقدمات)</h3>
+              <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                إن وُجد، يجب أن يساوي مجموع التوزيع مبلغ الدفعة: {fmtCurrency(Number(form.watch('amount') ?? 0))} {form.watch('currency')}
+              </p>
+            </div>
+          </div>
           {outstandingTruncated && (
-            <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+            <p className="rounded-warm border border-light-warning/40 bg-light-warning-container px-3 py-2 font-warm-body text-warm-body-sm text-light-on-warning-container dark:border-dark-warning/40 dark:bg-dark-warning-container dark:text-dark-on-warning-container">
               تعرض القائمة أول 100 فاتورة مستحقة مرتبة بأقدم تاريخ استحقاق أولاً — قد لا تظهر الفواتير الأحدث هنا.
             </p>
           )}
-          <div className="space-y-2 max-h-60 overflow-y-auto">
+          <div className="flex max-h-60 flex-col gap-gutter-xs overflow-y-auto">
             {(form.watch('allocations') ?? []).map((alloc, idx) => {
               const inv = alloc.invoiceId ? (outstandingInvoices ?? []).find(o => o.id === alloc.invoiceId) : null;
               const invDateStr = inv ? toDateInputValue(inv.invoiceDate) : '';
@@ -693,7 +1202,7 @@ const [formOpen, setFormOpen] = useState(false);
                    (which cannot shrink below its longest option label), a `w-32`
                    amount and the delete button, in a 240px dialog body at 320px.
                    The amount and delete control were off screen. */
-                <div key={alloc.invoiceId ?? idx} className="flex flex-wrap items-end gap-2 rounded border p-2">
+                <div key={alloc.invoiceId ?? idx} className="flex flex-wrap items-end gap-2 rounded-warm border border-light-outline-variant p-2 dark:border-dark-outline-variant">
                   <SelectField
                     label="الفاتورة"
                     value={alloc.invoiceId ?? ''}
@@ -703,12 +1212,15 @@ const [formOpen, setFormOpen] = useState(false);
                     className="min-w-0 basis-full sm:basis-auto sm:flex-1"
                   />
                   <TextField label="المبلغ المخصص" type="number" value={alloc.amountAllocated} onChange={e => { const arr = form.getValues('allocations') ?? []; arr[idx] = { ...arr[idx], amountAllocated: parseFloat(e.target.value) || 0 }; form.setValue('allocations', arr); }} className="w-full sm:w-32" />
-                  <button type="button" onClick={() => form.setValue('allocations', (form.getValues('allocations') ?? []).filter((_, i) => i !== idx))} className="shrink-0 whitespace-nowrap text-destructive hover:text-destructive/80">حذف</button>
+                  <button type="button" onClick={() => form.setValue('allocations', (form.getValues('allocations') ?? []).filter((_, i) => i !== idx))} className="min-h-[44px] shrink-0 whitespace-nowrap px-2 font-warm-label text-warm-label-sm text-light-error hover:underline dark:text-dark-error">حذف</button>
                 </div>
               );
             })}
           </div>
-          <button type="button" className="mt-2 text-sm text-primary hover:underline" onClick={() => form.setValue('allocations', [...(form.getValues('allocations') ?? []), { invoiceId: '', invoiceNumber: '', counterpartyId: '', counterpartyName: '', amountAllocated: 0 }])}>إضافة توزيع</button>
+          <button type="button" className="mt-2 inline-flex min-h-[36px] w-fit items-center gap-1 rounded-warm border border-light-outline-variant px-gutter-sm font-warm-label text-warm-label-sm text-light-on-surface hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-on-surface dark:hover:bg-dark-surface-container" onClick={() => form.setValue('allocations', [...(form.getValues('allocations') ?? []), { invoiceId: '', invoiceNumber: '', counterpartyId: '', counterpartyName: '', amountAllocated: 0 }])}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            إضافة توزيع
+          </button>
         </div>
         <TextAreaField label="الوصف" {...form.register('description')} />
       </FormDialog>
@@ -746,6 +1258,6 @@ const [formOpen, setFormOpen] = useState(false);
       </ConfirmDialog>
 
       <DetailsDrawer open={!!detailsId} onOpenChange={() => setDetailsId(null)} title={detailsPayment?.paymentNumber ?? 'تفاصيل الدفعة'} fields={detailsFields} />
-    </EntityPageLayout>
+    </div>
   );
 }

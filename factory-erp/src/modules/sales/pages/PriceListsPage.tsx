@@ -1,21 +1,22 @@
 import { useState, useMemo } from 'react';
+import { AlertTriangle, Plus, Search, Tag, X } from 'lucide-react';
 import { usePriceLists, useCreatePriceEntry, useSetPriceActive } from '../hooks/usePriceLists';
 import { useSalesCustomers } from '../hooks/useSales';
 import { useProductList } from '../../../hooks/useProducts';
-import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
-import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { SelectField } from '../../../components/forms/SelectField';
 import { TextField } from '../../../components/forms/TextField';
-import { LoadingState } from '../../../components/feedback/LoadingState';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { customerOption, productOption } from '../../../lib/selectLabels';
 import { arDate, fmtNum } from '../../../lib/arLocale';
 import { useAuthStore } from '../../../stores/authStore';
 import { useBaseCurrency } from '../../../hooks/useBaseCurrency';
 import { toUserMessage } from '../../../lib/errorMessages';
+
+const CARD = 'rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-low';
+const PRIMARY_BTN = 'inline-flex min-h-[44px] items-center justify-center gap-gutter-xs rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-md text-light-on-primary transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:cursor-not-allowed disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary';
 
 export default function PriceListsPage() {
   const { hasPermission } = useAuthStore();
@@ -116,82 +117,183 @@ export default function PriceListsPage() {
   };
 
   return (
-    <EntityPageLayout
-      title="أسعار العملاء"
-      description="أسعار خاصة لكل عميل ومنتج مع نوافذ سريان — تُستخدم عند التسعير"
-      actions={canWrite ? (
-        <button onClick={() => { setCurrency(baseCurrency ?? ''); setFormOpen(true); }} className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          إضافة سعر
-        </button>
-      ) : undefined}
-    >
-      <TableToolbar searchValue={search} onSearchChange={setSearch} searchPlaceholder="بحث بالعميل أو المنتج..." />
-      {isLoading ? <LoadingState /> : filtered.length > 0 ? (
-        <div className="overflow-x-auto rounded-lg border">
+    <div className="stitch-warm flex flex-col gap-gutter-lg bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+      {/* Page header */}
+      <header className="flex flex-wrap items-start justify-between gap-gutter-md">
+        <div className="min-w-0">
+          <h1 className="font-warm-headline text-warm-headline-lg text-light-on-surface dark:text-dark-on-surface">
+            أسعار العملاء
+          </h1>
+          <p className="mt-gutter-xs font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            تحديد الأسعار المخصصة لكل عميل والأسعار الافتراضية وفترات السريان
+          </p>
+        </div>
+        {canWrite && (
+          <button
+            type="button"
+            onClick={() => { setCurrency(baseCurrency ?? ''); setFormOpen(true); }}
+            className={PRIMARY_BTN}
+          >
+            <Plus className="h-5 w-5" aria-hidden="true" />
+            إضافة سعر
+          </button>
+        )}
+      </header>
+
+      {/* Search toolbar */}
+      <section
+        aria-label="البحث في أسعار العملاء"
+        className={`${CARD} flex flex-wrap items-center justify-between gap-gutter-md p-gutter-md`}
+      >
+        <div className="relative flex w-full items-center sm:w-[360px]">
+          <Search
+            className="pointer-events-none absolute start-gutter-md h-5 w-5 text-light-on-surface-variant dark:text-dark-on-surface-variant"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="بحث بالعميل أو المنتج..."
+            aria-label="بحث بالعميل أو المنتج"
+            className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface-container-low pe-gutter-md ps-10 font-warm-body text-warm-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus:border-dark-primary dark:focus-visible:ring-dark-primary [&::-webkit-search-cancel-button]:appearance-none"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="مسح البحث"
+              className="absolute end-gutter-xs inline-flex h-8 w-8 items-center justify-center rounded-warm text-light-on-surface-variant hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container dark:focus-visible:ring-dark-primary"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        <span
+          role="status"
+          className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+        >
+          {`${filtered.length} سعر`}
+        </span>
+      </section>
+
+      {/* Price lists table */}
+      {isLoading ? (
+        <section
+          aria-busy="true"
+          aria-label="جارٍ تحميل أسعار العملاء"
+          className={`${CARD} p-gutter-lg`}
+        >
+          <div className="flex flex-col gap-gutter-md">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-gutter-md">
+                <div className="h-4 w-24 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+                <div className="h-4 flex-1 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+                <div className="hidden h-4 w-32 animate-pulse rounded-warm-sm bg-light-surface-container-high sm:block dark:bg-dark-surface-container-high" />
+                <div className="h-6 w-20 animate-pulse rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : filtered.length > 0 ? (
+        <section className={`${CARD} overflow-hidden`}>
           {/* `min-w-[640px]`: with only `w-full` the browser COMPRESSES the
               columns instead of engaging the horizontal scroller, so at 320px a
               6-column table gave ~45px per column. The minimum is what makes
               the wrapper actually scroll. */}
-          <table className="w-full min-w-[640px] text-sm">
-            <thead>
-              <tr className="border-b bg-muted/50">
-                {/* D3: `whitespace-nowrap` so Arabic headers stay one line and the
-                    header band matches the row height beneath it. */}
-                <th className="whitespace-nowrap px-3 py-2 text-start font-medium text-muted-foreground">العميل</th>
-                <th className="whitespace-nowrap px-3 py-2 text-start font-medium text-muted-foreground">المنتج</th>
-                <th className="whitespace-nowrap px-3 py-2 text-end font-medium text-muted-foreground">السعر</th>
-                <th className="whitespace-nowrap px-3 py-2 text-start font-medium text-muted-foreground">النافذة</th>
-                <th className="whitespace-nowrap px-3 py-2 text-start font-medium text-muted-foreground">الحالة</th>
-                {canWrite && <th className="whitespace-nowrap px-3 py-2 text-start font-medium text-muted-foreground">إجراء</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((e) => (
-                <tr key={e.id} className="border-b hover:bg-muted/30">
-                  <td className="px-3 py-2">{nameOf.c(e.customerId)}</td>
-                  <td className="px-3 py-2">{nameOf.p(e.productId)}</td>
-                  {/* D21: money column — `text-end tabular-nums whitespace-nowrap`
-                      so the figures line up and never wrap mid-number. */}
-                  <td className="whitespace-nowrap px-3 py-2 text-end font-medium tabular-nums">
-                    <bdi>{`${fmtNum(e.unitPrice)} ${e.currency ?? ''}`}</bdi>
-                  </td>
-                  {/* C12: `←` used as a range arrow is a bare LTR glyph in an RTL
-                      run; the two dates are isolated instead of joined by it. */}
-                  <td className="whitespace-nowrap px-3 py-2 text-xs">
-                    <bdi>{arDate(e.effectiveFrom)}</bdi>
-                    <span className="mx-1 text-muted-foreground" aria-hidden="true">←</span>
-                    <bdi>{arDate(e.effectiveTo)}</bdi>
-                  </td>
-                  <td className="px-3 py-2"><StatusBadge status={e.isActive === false ? 'inactive' : 'active'} /></td>
-                  {canWrite && (
-                    <td className="px-3 py-2">
-                      {e.isActive !== false ? (
-                        <button
-                          onClick={() => setDeactivateId(e.id)}
-                          className="inline-flex min-h-[44px] items-center justify-center rounded-md px-2 text-xs text-red-600 hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
-                        >
-                          إيقاف
-                        </button>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] border-collapse text-start">
+              <caption className="sr-only">أسعار العملاء</caption>
+              <thead className="border-b border-light-outline-variant bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container">
+                <tr>
+                  {/* D3: `whitespace-nowrap` so Arabic headers stay one line and the
+                      header band matches the row height beneath it. */}
+                  {['العميل', 'المنتج', 'السعر', 'النافذة', 'الحالة', ...(canWrite ? ['إجراء'] : [])].map((label) => (
+                    <th
+                      key={label}
+                      scope="col"
+                      className="whitespace-nowrap px-4 py-3 text-start font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                    >
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant/60 dark:divide-dark-outline-variant/60">
+                {filtered.map((e) => (
+                  <tr
+                    key={e.id}
+                    className="transition-colors hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container"
+                  >
+                    <td className="whitespace-nowrap px-4 py-3">
+                      {e.customerId === '*' ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-light-secondary-container px-2.5 py-0.5 font-warm-label text-warm-label-sm text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container">
+                          <Tag className="h-3 w-3" aria-hidden="true" />
+                          افتراضي (*)
+                        </span>
                       ) : (
-                        <button
-                          onClick={() => setActiveMutation.mutate({ id: e.id, isActive: true })}
-                          className="inline-flex min-h-[44px] items-center justify-center rounded-md px-2 text-xs text-emerald-700 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0 dark:text-emerald-400"
-                        >
-                          تفعيل
-                        </button>
+                        <span className="font-warm-body text-warm-body-sm">{nameOf.c(e.customerId)}</span>
                       )}
                     </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    <td className="px-4 py-3 font-warm-body text-warm-body-sm">{nameOf.p(e.productId)}</td>
+                    {/* D21: money column — `text-end tabular-nums whitespace-nowrap`
+                        so the figures line up and never wrap mid-number. */}
+                    <td className="whitespace-nowrap px-4 py-3 text-start font-warm-mono text-warm-mono-md tabular-nums">
+                      <bdi>{`${fmtNum(e.unitPrice)} ${e.currency ?? ''}`}</bdi>
+                    </td>
+                    {/* C12: `←` used as a range arrow is a bare LTR glyph in an RTL
+                        run; the two dates are isolated instead of joined by it. */}
+                    <td className="whitespace-nowrap px-4 py-3 font-warm-mono text-warm-mono-sm tabular-nums">
+                      <bdi>{arDate(e.effectiveFrom)}</bdi>
+                      <span className="mx-1 text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">←</span>
+                      <bdi>{arDate(e.effectiveTo)}</bdi>
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusBadge status={e.isActive === false ? 'inactive' : 'active'} />
+                    </td>
+                    {canWrite && (
+                      <td className="px-4 py-3">
+                        {e.isActive !== false ? (
+                          <button
+                            type="button"
+                            onClick={() => setDeactivateId(e.id)}
+                            className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm border border-light-error/50 px-gutter-sm font-warm-label text-warm-label-sm text-light-error transition-colors hover:bg-light-error-container/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error dark:border-dark-error/50 dark:text-dark-error dark:hover:bg-dark-error-container/30 dark:focus-visible:ring-dark-error"
+                          >
+                            إيقاف
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setActiveMutation.mutate({ id: e.id, isActive: true })}
+                            className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm border border-light-success/50 px-gutter-sm font-warm-label text-warm-label-sm text-light-success transition-colors hover:bg-light-success-container/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-success dark:border-dark-success/50 dark:text-dark-success dark:hover:bg-dark-success-container/30 dark:focus-visible:ring-dark-success"
+                          >
+                            تفعيل
+                          </button>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       ) : (
-        <p className="text-sm text-muted-foreground">لا توجد أسعار خاصة بعد — أضف سعراً افتراضياً (*) أو لعميل محدد.</p>
+        <div className={`${CARD} flex flex-col items-center justify-center gap-gutter-sm p-8 text-center`}>
+          <Tag className="h-10 w-10 text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true" />
+          <p className="font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            لا توجد أسعار خاصة بعد — أضف سعراً افتراضياً (*) أو لعميل محدد.
+          </p>
+        </div>
       )}
 
-      <FormDialog open={formOpen} onOpenChange={setFormOpen} title="إضافة سعر عميل" onSave={handleCreate} isLoading={createMutation.isPending}>
+      <FormDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        title="إضافة سعر عميل جديد"
+        onSave={handleCreate}
+        isLoading={createMutation.isPending}
+      >
         <div className="grid gap-4 sm:grid-cols-2">
           <SelectField label="العميل" options={customerOptions} value={customerId} onChange={(e) => setCustomerId(e.target.value)} placeholder="اختر..." />
           <SelectField label="المنتج" options={productOptions} value={productId} onChange={(e) => setProductId(e.target.value)} placeholder="اختر..." />
@@ -207,15 +309,27 @@ export default function PriceListsPage() {
           <TextField label="ساري حتى" type="date" value={effectiveTo} onChange={(e) => setEffectiveTo(e.target.value)} />
         </div>
         {overlappingEntries.length > 0 && (
-          <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-            {`تنبيه: يوجد ${overlappingEntries.length} سعر نشط متداخل لنفس العميل والمنتج`}
-            {overlappingEntries.slice(0, 3).map((e) => (
-              <span key={e.id}>
-                {` — ${fmtNum(e.unitPrice)} ${e.currency ?? ''} (${arDate(e.effectiveFrom)} ← ${arDate(e.effectiveTo)})`}
-              </span>
-            ))}
-            {'. يمكنك الحفظ مع ذلك.'}
-          </p>
+          <div
+            role="status"
+            className="flex items-start gap-2 rounded-warm-md border border-light-warning/50 bg-light-warning-container/40 p-3 dark:border-dark-warning/50 dark:bg-dark-warning-container/25"
+          >
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-light-warning dark:text-dark-warning" aria-hidden="true" />
+            <div className="font-warm-body text-warm-body-sm text-light-on-warning-container dark:text-dark-on-warning-container">
+              <p className="font-semibold">
+                {`تنبيه تداخل فترات الصلاحية: يوجد ${overlappingEntries.length} سعر نشط متداخل لنفس العميل والمنتج. سيُعتمد أحدث سعر عند التسعير.`}
+              </p>
+              <ul className="mt-1 flex flex-col gap-0.5">
+                {overlappingEntries.slice(0, 3).map((e) => (
+                  <li key={e.id} className="font-warm-mono text-warm-mono-sm">
+                    <bdi>
+                      {`${fmtNum(e.unitPrice)} ${e.currency ?? ''} (${arDate(e.effectiveFrom)} ← ${arDate(e.effectiveTo)})`}
+                    </bdi>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1">يمكنك الحفظ مع ذلك.</p>
+            </div>
+          </div>
         )}
       </FormDialog>
 
@@ -239,6 +353,6 @@ export default function PriceListsPage() {
         }}
         isLoading={setActiveMutation.isPending}
       />
-    </EntityPageLayout>
+    </div>
   );
 }

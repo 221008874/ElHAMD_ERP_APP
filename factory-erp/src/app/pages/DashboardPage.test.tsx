@@ -236,7 +236,8 @@ describe('DashboardPage module tiles (D14, D15, D16)', () => {
 
     const h1 = screen.getByRole('heading', { level: 1 });
     const h1Cls = (h1.getAttribute('class') ?? '').split(/\s+/);
-    expect(h1Cls).toEqual(expect.arrayContaining(['text-2xl', 'sm:text-3xl']));
+    // The warm type scale: the heading still steps down below `sm`.
+    expect(h1Cls).toEqual(expect.arrayContaining(['text-warm-headline-md', 'sm:text-warm-headline-lg']));
     expect(h1Cls).not.toContain('tracking-tight');
   });
 
