@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, flexRender, type SortingState } from '@tanstack/react-table';
 import { useSalesOrders, useSalesDeliveries, useSalesQuotations, useSalesCustomers, useConfirmSalesOrder, useCancelSalesOrder, useCreateDelivery, useShortCloseSalesOrder, useCustomerExposure } from '../hooks/useSales';
 import { useReferenceData } from '../../../hooks/useReferenceData';
+import { useUsersMap, userNameOf } from '../../../hooks/useUsers';
 import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
@@ -241,6 +242,7 @@ export default function SalesOrdersPage() {
   const canApprove = hasPermission('sales:approve');
   const canWrite = hasPermission('sales:write');
   const { customerName, warehousesMap, warehouseName } = useReferenceData();
+  const usersMap = useUsersMap();
   const { toast } = useToast();
   const fmtCurrency = useFormatCurrency();
   const defaultWarehouseId = useDefaultWarehouseId();
@@ -805,7 +807,7 @@ export default function SalesOrdersPage() {
                   customerId: customerName(o.customerId),
                   status: o.status,
                   total: o.total,
-                  orderedBy: o.orderedBy,
+                  orderedBy: userNameOf(usersMap, o.orderedBy),
                 })),
                 [
                   { key: 'soNumber', label: 'رقم أمر البيع' },

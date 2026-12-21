@@ -12,6 +12,28 @@ export const {
 } = makeEntityHooks<User>(usersService, 'users', 'displayName');
 
 /**
+ * `users/{uid}` -> display name, for every surface that shows WHO did something.
+ *
+ * A document stores the actor's uid (`orderedBy`, `createdBy`, `reportedBy`), and
+ * printing that uid is the same defect as printing a product id instead of its
+ * name: the reader cannot act on `CRfdtRcyikTOpC9hYPjT37qjejj1`. The staff list
+ * is small, so one bounded page covers it; an unresolved id falls back to the id
+ * itself rather than to a blank, so a gap stays visible.
+ */
+export function useUsersMap(): Map<string, string> {
+  const { data } = useUserList({ pageSize: 500 });
+  const map = new Map<string, string>();
+  for (const u of data?.data ?? []) map.set(u.id, u.displayName);
+  return map;
+}
+
+/** Resolve one uid to a display name (or '' when there is no uid). */
+export function userNameOf(map: Map<string, string>, uid?: string | null): string {
+  if (!uid) return '';
+  return map.get(uid) ?? uid;
+}
+
+/**
  * PHASE 5: restore a soft-deleted account.
  *
  * `useDeleteUser` only ever soft-deletes, so a deleted account had no way back
