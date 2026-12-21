@@ -57,46 +57,6 @@ const iconProps = {
   'aria-hidden': true,
 } as const;
 
-function LayersIcon({ className = '' }: { className?: string }) {
-  return (
-    <svg {...iconProps} className={className}>
-      <path d="m12 2 9 5-9 5-9-5 9-5Z" />
-      <path d="m3 12 9 5 9-5" />
-      <path d="m3 17 9 5 9-5" />
-    </svg>
-  );
-}
-
-function HourglassIcon({ className = '' }: { className?: string }) {
-  return (
-    <svg {...iconProps} className={className}>
-      <path d="M5 22h14" />
-      <path d="M5 2h14" />
-      <path d="M17 22v-4.17a2 2 0 0 0-.59-1.42L12 12l-4.41 4.41A2 2 0 0 0 7 17.83V22" />
-      <path d="M7 2v4.17a2 2 0 0 0 .59 1.42L12 12l4.41-4.41A2 2 0 0 0 17 6.17V2" />
-    </svg>
-  );
-}
-
-function FactoryIcon({ className = '' }: { className?: string }) {
-  return (
-    <svg {...iconProps} className={className}>
-      <path d="M2 20h20" />
-      <path d="M4 20V9l5 3V9l5 3V9l5 3v8" />
-      <path d="M9 20v-4h3v4" />
-    </svg>
-  );
-}
-
-function CheckCircleIcon({ className = '' }: { className?: string }) {
-  return (
-    <svg {...iconProps} className={className}>
-      <circle cx="12" cy="12" r="10" />
-      <path d="m8 12 3 3 5-6" />
-    </svg>
-  );
-}
-
 function AlertIcon({ className = '' }: { className?: string }) {
   return (
     <svg {...iconProps} className={className}>
@@ -136,28 +96,24 @@ export default function ProductionDashboardPage() {
       label: 'قوائم مواد نشطة',
       value: summary?.activeBoms ?? 0,
       hint: 'معتمدة للتشغيل الفعلي',
-      icon: LayersIcon,
       tone: 'text-light-secondary dark:text-dark-secondary',
     },
     {
       label: 'أوامر معلقة',
       value: summary?.pendingOrders ?? 0,
       hint: 'بانتظار الموافقة أو صرف الخامات',
-      icon: HourglassIcon,
       tone: 'text-light-warning dark:text-dark-warning',
     },
     {
       label: 'قيد التنفيذ',
       value: summary?.processingOrders ?? 0,
       hint: 'أوامر قيد التنفيذ حالياً',
-      icon: FactoryIcon,
       tone: 'text-light-primary dark:text-dark-primary',
     },
     {
       label: 'مكتمل اليوم',
       value: summary?.completedToday ?? 0,
       hint: 'أوامر اكتملت اليوم',
-      icon: CheckCircleIcon,
       tone: 'text-light-success dark:text-dark-success',
     },
   ];
@@ -270,14 +226,12 @@ export default function ProductionDashboardPage() {
       {/* Four KPI cards */}
       <section aria-label="مؤشرات الإنتاج" className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((card) => {
-          const Icon = card.icon;
           return (
             <article key={card.label} className={kpiCard}>
               <div className="flex items-center justify-between gap-gutter-sm">
                 <span className="font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   {card.label}
                 </span>
-                <Icon className={`h-[22px] w-[22px] shrink-0 ${card.tone}`} />
               </div>
               <div className={`font-warm-mono text-warm-headline-lg font-semibold tabular-nums ${card.tone}`}>
                 <bdi dir="ltr">{isLoading || loadError ? '-' : card.value}</bdi>

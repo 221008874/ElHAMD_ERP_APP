@@ -132,16 +132,6 @@ function CalculatorIcon() {
   );
 }
 
-function ClipboardListIcon() {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="8" y="2" width="8" height="4" rx="1" />
-      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
-      <path d="M9 12h6M9 16h6" />
-    </svg>
-  );
-}
-
 function ErrorIcon() {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-light-error dark:text-dark-error">
@@ -462,16 +452,13 @@ export default function MaintenanceDashboardPage() {
 
           {/* Quick links (counts from the loaded metrics only) */}
           <section aria-label="روابط سريعة" className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2 lg:grid-cols-5">
-            {quickLinks.map(({ title, description, to, Icon, tone }) => (
+            {quickLinks.map(({ title, description, to, tone }) => (
               <button
                 key={to}
                 type="button"
                 onClick={() => navigate(to)}
                 className={cn('flex min-h-[44px] items-center gap-3 rounded-warm-md border p-gutter-md text-start transition-colors', cardTone[tone])}
               >
-                <span className={cn('inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-warm-md', containerTone[tone])} aria-hidden="true">
-                  <Icon />
-                </span>
                 <span className="min-w-0">
                   <span className="block font-warm-label text-warm-label-md text-light-on-surface dark:text-dark-on-surface">{title}</span>
                   <span className="block font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
@@ -485,9 +472,6 @@ export default function MaintenanceDashboardPage() {
               onClick={() => navigate('/assets/work-orders')}
               className={cn('flex min-h-[44px] items-center gap-3 rounded-warm-md border p-gutter-md text-start transition-colors', cardTone.neutral)}
             >
-              <span className={cn('inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-warm-md', containerTone.neutral)} aria-hidden="true">
-                <ClipboardListIcon />
-              </span>
               <span className="min-w-0">
                 <span className="block font-warm-label text-warm-label-md text-light-on-surface dark:text-dark-on-surface">أوامر العمل</span>
                 <span className="block font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">

@@ -196,7 +196,6 @@ export function PermTable({
 
 export function ManualSection({
   id,
-  icon,
   title,
   subtitle,
   children,
@@ -204,7 +203,6 @@ export function ManualSection({
   onToggle,
 }: {
   id: string;
-  icon: string;
   title: string;
   subtitle?: string;
   children: ReactNode;
@@ -218,9 +216,6 @@ export function ManualSection({
         aria-expanded={open}
         className="flex w-full items-center gap-3 px-4 py-4 text-start sm:px-5"
       >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-warm-lg bg-light-primary/10 dark:bg-dark-primary/10 text-light-primary dark:text-dark-primary">
-          <ModuleIcon name={icon} />
-        </span>
         <span className="flex-1">
           <span className="block text-sm font-semibold">{title}</span>
           {subtitle && <span className="mt-0.5 block text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{subtitle}</span>}

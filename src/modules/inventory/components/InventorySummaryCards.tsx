@@ -1,4 +1,3 @@
-import { Boxes, ClipboardCheck, Clock, FileWarning, Package, TriangleAlert, type LucideIcon } from 'lucide-react';
 import type { InventorySummary } from '../../../services/InventoryService';
 import { fmtNum as arNum } from '../../../lib/arLocale';
 
@@ -9,31 +8,26 @@ interface InventorySummaryCardsProps {
 
 type Tone = 'primary' | 'secondary' | 'warning' | 'error' | 'info';
 
-/** Warm KPI accents: a 3px top rule, the icon and (where meaningful) the value. */
-const TONE: Record<Tone, { top: string; icon: string; value: string }> = {
+/** Warm KPI accents: a 3px top rule, and (where meaningful) the value. */
+const TONE: Record<Tone, { top: string; value: string }> = {
   primary: {
     top: 'border-t-light-primary dark:border-t-dark-primary',
-    icon: 'text-light-primary dark:text-dark-primary',
     value: 'text-light-on-surface dark:text-dark-on-surface',
   },
   secondary: {
     top: 'border-t-light-secondary dark:border-t-dark-secondary',
-    icon: 'text-light-secondary dark:text-dark-secondary',
     value: 'text-light-on-surface dark:text-dark-on-surface',
   },
   warning: {
     top: 'border-t-light-warning dark:border-t-dark-warning',
-    icon: 'text-light-warning dark:text-dark-warning',
     value: 'text-light-warning dark:text-dark-warning',
   },
   error: {
     top: 'border-t-light-error dark:border-t-dark-error',
-    icon: 'text-light-error dark:text-dark-error',
     value: 'text-light-error dark:text-dark-error',
   },
   info: {
     top: 'border-t-light-info dark:border-t-dark-info',
-    icon: 'text-light-info dark:text-dark-info',
     value: 'text-light-info dark:text-dark-info',
   },
 };
@@ -48,7 +42,6 @@ const BADGE: Record<'warning' | 'error', string> = {
 interface KpiCard {
   label: string;
   value: string;
-  icon: LucideIcon;
   tone: Tone;
   badge?: { label: string; tone: 'warning' | 'error' };
   title?: string;
@@ -102,12 +95,11 @@ export function InventorySummaryCards({ summary, isLoading }: InventorySummaryCa
   const negativeKnown = typeof summary.negativeStockCount === 'number';
 
   const cards: KpiCard[] = [
-    { label: 'إجمالي المنتجات', value: KNOWN(summary.totalProducts), icon: Package, tone: 'primary', title: partialTitle, muted: false },
-    { label: 'إجمالي العناصر', value: KNOWN(summary.totalItems), icon: Boxes, tone: 'secondary', title: partialTitle, muted: false },
+    { label: 'إجمالي المنتجات', value: KNOWN(summary.totalProducts), tone: 'primary', title: partialTitle, muted: false },
+    { label: 'إجمالي العناصر', value: KNOWN(summary.totalItems), tone: 'secondary', title: partialTitle, muted: false },
     {
       label: 'مخزون منخفض',
       value: KNOWN(summary.lowStockCount),
-      icon: TriangleAlert,
       tone: 'warning',
       // A badge is a claim, so it only appears for a real, known positive
       // count — never next to the "—" unknown placeholder.
@@ -118,7 +110,6 @@ export function InventorySummaryCards({ summary, isLoading }: InventorySummaryCa
     {
       label: 'مخزون سالب',
       value: KNOWN(summary.negativeStockCount),
-      icon: FileWarning,
       tone: 'error',
       badge: negativeKnown && (summary.negativeStockCount ?? 0) > 0 ? { label: 'حرج', tone: 'error' } : undefined,
       title: summary.negativeStockCount === null ? 'تعذّر حساب المخزون السالب' : undefined,
@@ -127,7 +118,6 @@ export function InventorySummaryCards({ summary, isLoading }: InventorySummaryCa
     {
       label: 'جرد دوري مستحق',
       value: summary.cycleCountsAvailable ? KNOWN(summary.cycleDueCount) : '—',
-      icon: ClipboardCheck,
       tone: 'info',
       title: summary.cycleCountsAvailable ? undefined : 'تعذّر حساب الجرد الدوري',
       muted: !summary.cycleCountsAvailable,
@@ -135,7 +125,6 @@ export function InventorySummaryCards({ summary, isLoading }: InventorySummaryCa
     {
       label: 'جرد متأخر',
       value: summary.cycleCountsAvailable ? KNOWN(summary.cycleOverdueCount) : '—',
-      icon: Clock,
       tone: 'error',
       title: summary.cycleCountsAvailable ? undefined : 'تعذّر حساب الجرد المتأخر',
       muted: !summary.cycleCountsAvailable,
@@ -160,7 +149,6 @@ export function InventorySummaryCards({ summary, isLoading }: InventorySummaryCa
       <div className="grid grid-cols-2 gap-gutter-md md:grid-cols-3 xl:grid-cols-6">
         {cards.map((card) => {
           const tone = TONE[card.tone];
-          const Icon = card.icon;
           return (
             <article
               key={card.label}
@@ -171,7 +159,6 @@ export function InventorySummaryCards({ summary, isLoading }: InventorySummaryCa
                 <span className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   {card.label}
                 </span>
-                <Icon className={`h-[18px] w-[18px] shrink-0 ${tone.icon}`} aria-hidden />
               </header>
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 {/*

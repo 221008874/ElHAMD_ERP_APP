@@ -1,17 +1,6 @@
-import { useMemo, type ComponentType, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  AlertTriangle,
-  ArrowLeft,
-  Banknote,
-  CircleCheck,
-  FilePenLine,
-  Hourglass,
-  ReceiptText,
-  RefreshCw,
-  ShoppingCart,
-  Truck,
-} from 'lucide-react';
+import { AlertTriangle, ArrowLeft } from 'lucide-react';
 import { useSalesDashboard, useSalesQuotations, useSalesOrders } from '../hooks/useSales';
 import { useAuthStore } from '../../../stores/authStore';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
@@ -26,15 +15,11 @@ const headerButton =
 const cardShell =
   'rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-low';
 
-type IconComponent = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
-
 interface KpiCard {
   key: string;
   label: string;
   value: string | number;
   hint: ReactNode;
-  Icon: IconComponent;
-  iconClass: string;
   valueClass: string;
 }
 
@@ -57,8 +42,6 @@ interface NavCard {
   description: string;
   cta: string;
   target: string;
-  Icon: IconComponent;
-  iconClass: string;
   ctaClass: string;
   hoverClass: string;
 }
@@ -92,8 +75,6 @@ export default function SalesDashboardPage() {
               <bdi className="font-warm-mono tabular-nums">{fmtCurrency(draftQuotationsValue)}</bdi>
             </>
           ),
-          Icon: FilePenLine,
-          iconClass: 'text-light-on-surface-variant dark:text-dark-on-surface-variant',
           valueClass: 'text-light-on-surface dark:text-dark-on-surface',
         },
         {
@@ -101,8 +82,6 @@ export default function SalesDashboardPage() {
           label: 'أوامر معلقة',
           value: summary.pendingOrders,
           hint: 'بانتظار الاعتماد',
-          Icon: Hourglass,
-          iconClass: 'text-light-warning dark:text-dark-warning',
           valueClass: 'text-light-warning dark:text-dark-warning',
         },
         {
@@ -110,8 +89,6 @@ export default function SalesDashboardPage() {
           label: 'قيد التنفيذ',
           value: summary.processingOrders,
           hint: 'جاري التجهيز والشحن',
-          Icon: RefreshCw,
-          iconClass: 'text-light-info dark:text-dark-info',
           valueClass: 'text-light-info dark:text-dark-info',
         },
         {
@@ -119,8 +96,6 @@ export default function SalesDashboardPage() {
           label: 'مكتملة',
           value: summary.completedOrders,
           hint: 'أوامر مكتملة ومسلَّمة',
-          Icon: CircleCheck,
-          iconClass: 'text-light-success dark:text-dark-success',
           valueClass: 'text-light-success dark:text-dark-success',
         },
         {
@@ -128,8 +103,6 @@ export default function SalesDashboardPage() {
           label: 'توصيلات معلقة',
           value: summary.pendingDeliveries,
           hint: 'جاهزة للالتقاط والتغليف',
-          Icon: Truck,
-          iconClass: 'text-light-primary dark:text-dark-primary',
           valueClass: 'text-light-primary dark:text-dark-primary',
         },
         {
@@ -137,8 +110,6 @@ export default function SalesDashboardPage() {
           label: 'إجمالي الإيرادات',
           value: fmtCurrency(summary.totalRevenue),
           hint: 'مجموع أوامر البيع المكتملة (كل الفترات) بالعملة الحالية',
-          Icon: Banknote,
-          iconClass: 'text-light-secondary dark:text-dark-secondary',
           valueClass: 'text-light-secondary dark:text-dark-secondary',
         },
       ]
@@ -216,9 +187,6 @@ export default function SalesDashboardPage() {
       description: 'إنشاء عروض متعددة البنود، التحقق من قوائم الأسعار والمخزون، والتحويل لأوامر بيع.',
       cta: 'فتح عروض الأسعار',
       target: '/sales/quotations',
-      Icon: ReceiptText,
-      iconClass:
-        'bg-light-primary-container text-light-on-primary-container dark:bg-dark-primary-container dark:text-dark-on-primary-container',
       ctaClass: 'text-light-primary dark:text-dark-primary',
       hoverClass: 'hover:border-light-primary dark:hover:border-dark-primary',
     },
@@ -228,9 +196,6 @@ export default function SalesDashboardPage() {
       description: 'إدارة ومتابعة أوامر البيع، تأكيدها، وإصدار التوصيلات منها.',
       cta: 'فتح أوامر البيع',
       target: '/sales/orders',
-      Icon: ShoppingCart,
-      iconClass:
-        'bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container',
       ctaClass: 'text-light-secondary dark:text-dark-secondary',
       hoverClass: 'hover:border-light-secondary dark:hover:border-dark-secondary',
     },
@@ -240,9 +205,6 @@ export default function SalesDashboardPage() {
       description: 'متابعة توصيل الطلبات للعملاء، الالتقاط والتغليف، وتأكيد التسليم.',
       cta: 'فتح التوصيلات',
       target: '/sales/deliveries',
-      Icon: Truck,
-      iconClass:
-        'bg-light-surface-container-high text-light-on-surface dark:bg-dark-surface-container-high dark:text-dark-on-surface',
       ctaClass: 'text-light-primary dark:text-dark-primary',
       hoverClass: 'hover:border-light-primary dark:hover:border-dark-primary',
     },
@@ -318,14 +280,12 @@ export default function SalesDashboardPage() {
               </div>
             ))
           : kpiCards.map((card) => {
-              const Icon = card.Icon;
               return (
                 <article key={card.key} className={`${cardShell} flex flex-col gap-1 p-gutter-md`}>
                   <div className="flex items-center justify-between gap-gutter-sm">
                     <span className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                       {card.label}
                     </span>
-                    <Icon className={`h-5 w-5 shrink-0 ${card.iconClass}`} aria-hidden />
                   </div>
                   <div className={`font-warm-mono text-warm-headline-md font-semibold tabular-nums ${card.valueClass}`}>
                     <bdi>{card.value}</bdi>
@@ -400,7 +360,6 @@ export default function SalesDashboardPage() {
         <h2 className="font-warm-headline text-warm-title-lg">التنقل السريع</h2>
         <div className="grid grid-cols-1 gap-gutter-md md:grid-cols-3">
           {navCards.map((card) => {
-            const Icon = card.Icon;
             return (
               <button
                 key={card.key}
@@ -408,11 +367,6 @@ export default function SalesDashboardPage() {
                 onClick={() => navigate(card.target)}
                 className={`flex flex-col justify-between gap-gutter-md rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg text-start transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:focus-visible:ring-dark-primary ${card.hoverClass}`}
               >
-                <div className="flex w-full items-start gap-gutter-sm">
-                  <span className={`flex h-11 w-11 items-center justify-center rounded-warm-md ${card.iconClass}`}>
-                    <Icon className="h-6 w-6" aria-hidden />
-                  </span>
-                </div>
                 <div>
                   <h3 className="font-warm-headline text-warm-title-md">{card.title}</h3>
                   <p className="mt-1 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">

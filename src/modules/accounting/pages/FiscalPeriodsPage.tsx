@@ -374,12 +374,6 @@ export default function FiscalPeriodsPage() {
                   {(periods ?? []).filter((p) => p.status === card.key).length}
                 </div>
               </div>
-              <span
-                aria-hidden="true"
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${card.iconClass}`}
-              >
-                {card.icon}
-              </span>
             </div>
           ))}
         </section>

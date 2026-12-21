@@ -8,87 +8,31 @@ import { useToast } from '../../components/feedback/toast/Toast';
 import { PageTransition } from '../../components/motion/PageTransition';
 import { arDateTime, fmtNum } from '../../lib/arLocale';
 
-/**
- * Warm (Stitch) surface tokens for this screen. Everything is namespaced
- * `light-*`/`dark-*` (see index.css) so these utilities cannot leak into the
- * rest of the ERP, which keeps the purple/IBM Plex theme.
- */
-const MARKS = {
-  primary: 'bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary',
-  secondary: 'bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary',
-  info: 'bg-light-info-container text-light-on-info-container dark:bg-dark-info-container dark:text-dark-on-info-container',
-  warning: 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container',
-  error: 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container',
-  success: 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container',
-  neutral: 'bg-light-surface-container-high text-light-on-surface dark:bg-dark-surface-container-high dark:text-dark-on-surface',
-} as const;
-
-/** Soft container tints for the KPI icon squares. */
-const TINTS = {
-  primary: 'bg-light-primary/10 text-light-primary dark:bg-dark-primary/15 dark:text-dark-primary',
-  info: 'bg-light-info-container text-light-info dark:bg-dark-info-container dark:text-dark-info',
-  warning: 'bg-light-warning-container text-light-warning dark:bg-dark-warning-container dark:text-dark-warning',
-  error: 'bg-light-error-container text-light-error dark:bg-dark-error-container dark:text-dark-error',
-  success: 'bg-light-success-container text-light-success dark:bg-dark-success-container dark:text-dark-success',
-};
-
 interface ModuleLink {
   label: string;
   description: string;
   to: string;
   permission?: string;
-  color: string;
-  /**
-   * Explicit 1–2 character mark. `label.charAt(0)` was the previous source:
-   * every one of these labels is Arabic, so every one of them begins with "ا"
-   * and all 11 module cards rendered an identical glyph.
-   */
-  mark: string;
 }
 
 const MODULE_LINKS: ModuleLink[] = [
-  { label: 'المخزون', description: 'مستويات المخزون والحركات والتحويلات', to: '/inventory/dashboard', permission: 'inventory:read', color: MARKS.primary, mark: 'مخ' },
-  { label: 'المشتريات', description: 'طلبات الشراء وأوامر الشراء والبضائع', to: '/procurement/dashboard', permission: 'procurement:read', color: MARKS.secondary, mark: 'مش' },
-  { label: 'الإنتاج', description: 'قوائم المواد وأوامر الإنتاج', to: '/production/dashboard', permission: 'production:read', color: MARKS.warning, mark: 'إن' },
-  { label: 'الجودة', description: 'الفحوصات وتقارير عدم المطابقة والإجراءات التصحيحية', to: '/quality/dashboard', permission: 'quality:read', color: MARKS.error, mark: 'جو' },
-  { label: 'الأصول والصيانة', description: 'الأصول وأوامر الصيانة وقطع الغيار', to: '/assets/dashboard', permission: 'assets:read', color: MARKS.info, mark: 'أص' },
-  { label: 'المبيعات', description: 'الطلبات والفواتير', to: '/sales/dashboard', permission: 'sales:read', color: MARKS.success, mark: 'مب' },
-  { label: 'المحاسبة', description: 'الدليل والقيود والفواتير والمدفوعات', to: '/accounting', permission: 'accounting:read', color: MARKS.neutral, mark: 'مح' },
-  { label: 'المستندات', description: 'مستندات الشركة والمرفقات', to: '/documents', permission: 'documents:read', color: MARKS.info, mark: 'وث' },
-  { label: 'التقارير', description: 'تقارير المخزون والإنتاج والمحاسبة', to: '/reports', permission: 'reports:read', color: MARKS.warning, mark: 'تق' },
-  { label: 'إدارة المستخدمين', description: 'المستخدمون والأدوار وسجل التدقيق', to: '/users', permission: 'users:read', color: MARKS.neutral, mark: 'إد' },
-  { label: 'دليل الاستخدام', description: 'شرح خطوة بخطوة لكل شاشات النظام', to: '/user-manual', color: MARKS.neutral, mark: 'دل' },
+  { label: 'المخزون', description: 'مستويات المخزون والحركات والتحويلات', to: '/inventory/dashboard', permission: 'inventory:read' },
+  { label: 'المشتريات', description: 'طلبات الشراء وأوامر الشراء والبضائع', to: '/procurement/dashboard', permission: 'procurement:read' },
+  { label: 'الإنتاج', description: 'قوائم المواد وأوامر الإنتاج', to: '/production/dashboard', permission: 'production:read' },
+  { label: 'الجودة', description: 'الفحوصات وتقارير عدم المطابقة والإجراءات التصحيحية', to: '/quality/dashboard', permission: 'quality:read' },
+  { label: 'الأصول والصيانة', description: 'الأصول وأوامر الصيانة وقطع الغيار', to: '/assets/dashboard', permission: 'assets:read' },
+  { label: 'المبيعات', description: 'الطلبات والفواتير', to: '/sales/dashboard', permission: 'sales:read' },
+  { label: 'المحاسبة', description: 'الدليل والقيود والفواتير والمدفوعات', to: '/accounting', permission: 'accounting:read' },
+  { label: 'المستندات', description: 'مستندات الشركة والمرفقات', to: '/documents', permission: 'documents:read' },
+  { label: 'التقارير', description: 'تقارير المخزون والإنتاج والمحاسبة', to: '/reports', permission: 'reports:read' },
+  { label: 'إدارة المستخدمين', description: 'المستخدمون والأدوار وسجل التدقيق', to: '/users', permission: 'users:read' },
+  { label: 'دليل الاستخدام', description: 'شرح خطوة بخطوة لكل شاشات النظام', to: '/user-manual' },
 ];
-
-/** Inline stroke icons for the KPI tiles (no icon font is loaded). */
-const ICONS: Record<string, string> = {
-  box: 'M21 8v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8m18 0-2-4H7L5 8m16 0H3M10 12h4',
-  layers: 'm12 2 9 5-9 5-9-5 9-5Zm9 10-9 5-9-5m18 5-9 5-9-5',
-  alert: 'M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0ZM12 9v4m0 4h.01',
-  factory: 'M2 22V4l6 4v4l6-4v4l6-4v12H2zM6 14h4v4H6z',
-  clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm0-14v5l3 2',
-  cart: 'M3 3h2l.4 2M7 13h10l4-8H5.4M7 13 5.4 5M7 13l-2.3 2.3c-.6.6-.2 1.7.7 1.7H17m0 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-8 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z',
-  shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
-  wrench: 'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z',
-  check: 'M22 11.08V12a10 10 0 1 1-5.93-9.14M22 4 12 14.01l-3-3',
-  tree: 'M3 21h18M5 21V7l7-4 7 4v14M9 9h1m4 0h1M9 13h1m4 0h1M9 17h1m4 0h1',
-  spark: 'M12 3v4m0 10v4M3 12h4m10 0h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8m0-12.8-2.8 2.8m-7.2 7.2-2.8 2.8',
-};
-
-function Icon({ name, size = 20 }: { name: string; size?: number }) {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={ICONS[name] ?? ICONS.box} />
-    </svg>
-  );
-}
 
 interface KpiCard {
   label: string;
   value: number | string;
   hint?: string;
-  icon: string;
-  tint: string;
   alert?: boolean;
   title?: string;
 }
@@ -183,15 +127,13 @@ export default function DashboardPage() {
     ? [
         ...(kpis.inventory
           ? [
-              { label: 'إجمالي المنتجات', value: kpis.inventory.totalProducts, hint: `مخزون منخفض: ${fmtNum(kpis.inventory.lowStockCount)}`, icon: 'box', tint: TINTS.primary },
-              { label: 'عناصر المخزون', value: fmtNum(kpis.inventory.totalItems), hint: `مخزون سالب: ${kpis.inventory.negativeStockCount ?? '—'}`, icon: 'layers', tint: TINTS.info },
-              { label: 'مخزون منخفض', value: kpis.inventory.lowStockCount, hint: 'أصناف تحت حد إعادة الطلب', icon: 'alert', tint: TINTS.warning, alert: kpis.inventory.lowStockCount > 0 },
+              { label: 'إجمالي المنتجات', value: kpis.inventory.totalProducts, hint: `مخزون منخفض: ${fmtNum(kpis.inventory.lowStockCount)}` },
+              { label: 'عناصر المخزون', value: fmtNum(kpis.inventory.totalItems), hint: `مخزون سالب: ${kpis.inventory.negativeStockCount ?? '—'}` },
+              { label: 'مخزون منخفض', value: kpis.inventory.lowStockCount, hint: 'أصناف تحت حد إعادة الطلب', alert: kpis.inventory.lowStockCount > 0 },
               {
                 label: 'مخزون سالب',
                 value: kpis.inventory.negativeStockCount ?? '—',
                 hint: 'يتطلب جرداً فورياً',
-                icon: 'alert',
-                tint: TINTS.error,
                 alert: (kpis.inventory.negativeStockCount ?? 0) > 0,
                 title: kpis.inventory.negativeStockCount === null ? 'تعذّر حساب المخزون السالب' : undefined,
               },
@@ -199,30 +141,30 @@ export default function DashboardPage() {
           : []),
         ...(kpis.production
           ? [
-              { label: 'أوامر الإنتاج قيد التنفيذ', value: kpis.production.processingOrders, hint: `معلقة: ${fmtNum(kpis.production.pendingOrders)}`, icon: 'factory', tint: TINTS.primary },
-              { label: 'أوامر إنتاج معلقة', value: kpis.production.pendingOrders, hint: 'بانتظار البدء', icon: 'clock', tint: TINTS.warning },
+              { label: 'أوامر الإنتاج قيد التنفيذ', value: kpis.production.processingOrders, hint: `معلقة: ${fmtNum(kpis.production.pendingOrders)}` },
+              { label: 'أوامر إنتاج معلقة', value: kpis.production.pendingOrders, hint: 'بانتظار البدء' },
             ]
           : []),
         ...(kpis.procurement
           ? [
-              { label: 'طلبات شراء مفتوحة', value: kpis.procurement.openRequisitions, hint: 'بانتظار التحويل إلى أوامر شراء', icon: 'cart', tint: TINTS.info },
+              { label: 'طلبات شراء مفتوحة', value: kpis.procurement.openRequisitions, hint: 'بانتظار التحويل إلى أوامر شراء' },
             ]
           : []),
         ...(kpis.quality
           ? [
-              { label: 'NCRs مفتوحة', value: kpis.quality.openNcrs, hint: 'تقارير عدم مطابقة', icon: 'shield', tint: TINTS.error, alert: kpis.quality.openNcrs > 0 },
-              { label: 'إجراءات تصحيحية متأخرة', value: kpis.quality.overdueCapas, hint: 'CAPA تجاوزت موعدها', icon: 'clock', tint: TINTS.error, alert: kpis.quality.overdueCapas > 0 },
+              { label: 'NCRs مفتوحة', value: kpis.quality.openNcrs, hint: 'تقارير عدم مطابقة', alert: kpis.quality.openNcrs > 0 },
+              { label: 'إجراءات تصحيحية متأخرة', value: kpis.quality.overdueCapas, hint: 'CAPA تجاوزت موعدها', alert: kpis.quality.overdueCapas > 0 },
             ]
           : []),
         ...(kpis.maintenance
           ? [
-              { label: 'أوامر صيانة متأخرة', value: kpis.maintenance.overdueWorkOrders, hint: 'تجاوزت الخطة الزمنية', icon: 'wrench', tint: TINTS.error, alert: kpis.maintenance.overdueWorkOrders > 0 },
-              { label: 'معدل التوفر', value: kpis.maintenance.availability > 0 ? `${kpis.maintenance.availability}%` : '--', hint: 'توفر المعدات', icon: 'check', tint: TINTS.success },
+              { label: 'أوامر صيانة متأخرة', value: kpis.maintenance.overdueWorkOrders, hint: 'تجاوزت الخطة الزمنية', alert: kpis.maintenance.overdueWorkOrders > 0 },
+              { label: 'معدل التوفر', value: kpis.maintenance.availability > 0 ? `${kpis.maintenance.availability}%` : '--', hint: 'توفر المعدات' },
             ]
           : []),
         ...(kpis.mrp
           ? [
-              { label: 'عناصر مخططة (MRP)', value: kpis.mrp.pendingPlannedOrders, hint: 'أوامر مخططة معلقة', icon: 'tree', tint: TINTS.info },
+              { label: 'عناصر مخططة (MRP)', value: kpis.mrp.pendingPlannedOrders, hint: 'أوامر مخططة معلقة' },
             ]
           : []),
       ]
@@ -266,18 +208,6 @@ export default function DashboardPage() {
   const authUnavailable = kpis?.authUnavailable ?? false;
 
   const visibleModules = MODULE_LINKS.filter((m) => !m.permission || hasPermission(m.permission as never));
-
-  const alertToneClass: Record<AlertItem['tone'], string> = {
-    error: 'text-light-error dark:text-dark-error',
-    warning: 'text-light-warning dark:text-dark-warning',
-    info: 'text-light-info dark:text-dark-info',
-  };
-
-  const alertIcon: Record<AlertItem['tone'], string> = {
-    error: 'alert',
-    warning: 'alert',
-    info: 'clock',
-  };
 
   // The mockup's "حالة خطوط الإنتاج" is line-level (WO ids, per-line %) and the
   // app has no production-line entity, so the block is backed by the real
@@ -351,9 +281,6 @@ export default function DashboardPage() {
                           <bdi dir="ltr">{card.value}</bdi>
                         </p>
                       </div>
-                      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-warm ${card.tint}`} aria-hidden="true">
-                        <Icon name={card.icon} />
-                      </span>
                     </header>
                     <div className="flex items-center justify-between gap-gutter-sm border-t border-light-outline-variant pt-gutter-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:border-dark-outline-variant dark:text-dark-on-surface-variant">
                       {card.hint ? (
@@ -429,9 +356,6 @@ export default function DashboardPage() {
                         className="flex flex-wrap items-start justify-between gap-gutter-md p-gutter-lg"
                       >
                         <div className="flex min-w-0 items-start gap-gutter-md">
-                          <span className={`mt-[2px] shrink-0 ${alertToneClass[alert.tone]}`} aria-hidden="true">
-                            <Icon name={alertIcon[alert.tone]} size={22} />
-                          </span>
                           <div className="min-w-0">
                             <span className="font-warm-title text-warm-title-md text-light-on-surface dark:text-dark-on-surface">
                               {alert.title}
@@ -527,18 +451,13 @@ export default function DashboardPage() {
                       className="group flex flex-col gap-gutter-sm rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg text-start transition-colors hover:border-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:hover:border-dark-primary dark:focus-visible:ring-dark-primary"
                     >
                       <header className="flex items-center gap-gutter-sm">
-                        <div className="flex min-w-0 items-center gap-gutter-md">
-                          <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-warm ${mod.color} transition-transform group-hover:scale-105`}>
-                            <span className="font-warm-label text-warm-label-lg" aria-hidden="true">{mod.mark}</span>
-                          </span>
-                          <div className="min-w-0">
-                            <h3 className="truncate font-warm-title text-warm-title-md text-light-on-surface dark:text-dark-on-surface" title={mod.label}>{mod.label}</h3>
-                            {/* `line-clamp-2` + `title`: cards stay equal height
-                                and truncated Arabic stays readable. */}
-                            <p className="line-clamp-2 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={mod.description}>
-                              {mod.description}
-                            </p>
-                          </div>
+                        <div className="min-w-0">
+                          <h3 className="truncate font-warm-title text-warm-title-md text-light-on-surface dark:text-dark-on-surface" title={mod.label}>{mod.label}</h3>
+                          {/* `line-clamp-2` + `title`: cards stay equal height
+                              and truncated Arabic stays readable. */}
+                          <p className="line-clamp-2 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={mod.description}>
+                            {mod.description}
+                          </p>
                         </div>
                       </header>
                     </button>
