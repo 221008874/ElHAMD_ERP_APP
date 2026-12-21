@@ -297,6 +297,9 @@ describe('AccountingSettingsService.saveSettings', () => {
     ['defaultCostOfGoodsSoldAccountId', 'asset'],
     ['defaultLaborClearingAccountId', 'asset'],
     ['defaultAccumulatedDepreciationAccountId', 'expense'],
+    ['defaultPayrollExpenseAccountId', 'liability'],
+    ['defaultPayrollBenefitsExpenseAccountId', 'revenue'],
+    ['defaultPayrollPayableAccountId', 'asset'],
   ])('rejects an incompatible accountType for %s', async (field, accountType) => {
     seedAccount('acc-invalid', accountType as 'asset' | 'liability' | 'equity' | 'revenue' | 'expense');
 
@@ -315,6 +318,41 @@ describe('AccountingSettingsService.saveSettings', () => {
 
     expect(result.defaultDisposalGainLossAccountId).toBe('acc-gain');
     expect(result.defaultExchangeGainLossAccountId).toBe('acc-gain');
+  });
+
+  it('accepts payroll accounts of their own expected types', async () => {
+    seedAccount('acc-payroll-expense', 'expense');
+    seedAccount('acc-payroll-benefits', 'expense');
+    seedAccount('acc-payroll-payable', 'liability');
+
+    const result = await accountingSettingsService.saveSettings({
+      defaultPayrollExpenseAccountId: 'acc-payroll-expense',
+      defaultPayrollBenefitsExpenseAccountId: 'acc-payroll-benefits',
+      defaultPayrollPayableAccountId: 'acc-payroll-payable',
+    });
+
+    expect(result.defaultPayrollExpenseAccountId).toBe('acc-payroll-expense');
+    expect(result.defaultPayrollBenefitsExpenseAccountId).toBe('acc-payroll-benefits');
+    expect(result.defaultPayrollPayableAccountId).toBe('acc-payroll-payable');
+  });
+
+  it('reports every invalid mapping in one error instead of only the first', async () => {
+    // A liability is wrong for both cash (asset) and receivables (asset).
+    seedAccount('acc-wrong', 'liability');
+
+    const error = await accountingSettingsService
+      .saveSettings({
+        defaultCashAccountId: 'acc-wrong',
+        defaultReceivablesAccountId: 'acc-wrong',
+      })
+      .then(() => null)
+      .catch((e: unknown) => e as Error);
+
+    expect(error).toBeInstanceOf(Error);
+    const message = error!.message;
+    expect(message).toContain('حساب النقدية');
+    expect(message).toContain('حساب العملاء (قبض)');
+    expect(message.split('\n').filter(Boolean).length).toBeGreaterThanOrEqual(2);
   });
 
   it('does not write when accounting write permission is denied', async () => {
