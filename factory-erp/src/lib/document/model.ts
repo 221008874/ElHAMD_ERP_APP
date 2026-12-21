@@ -183,6 +183,18 @@ function toNumber(raw: unknown): number | null {
   return null;
 }
 
+/**
+ * Parse a formatted cell or total back to a number.
+ *
+ * The canonical model stores display TEXT (grouped, with the project's decimal
+ * separators), so anything that needs the numeric value again -- the tafqeet
+ * line on the print sheet, for one -- must read it through the same tolerant
+ * parser the model itself used, never a second ad-hoc regex.
+ */
+export function parseFormattedNumber(text: string): number | null {
+  return toNumber(text);
+}
+
 /** Extract a Date from a Date, a Firestore Timestamp, an epoch, or a string. */
 function toDate(raw: unknown): Date | null {
   if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? null : raw;

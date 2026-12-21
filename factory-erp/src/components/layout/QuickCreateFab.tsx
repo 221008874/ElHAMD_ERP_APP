@@ -96,7 +96,7 @@ export function QuickCreateFab() {
   if (allowedActions.length === 0) return null;
 
   return (
-    <div className="fixed bottom-6 end-6 z-40">
+    <div className="fixed bottom-6 end-6 z-40 print:hidden">
       {open && (
         <>
           <div className="fixed inset-0 z-40 bg-black/20 backdrop-blur-xs" onClick={close} aria-hidden="true" />

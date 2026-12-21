@@ -21,6 +21,25 @@ import { buildFacts, buildFooter, buildLetterhead } from './chrome';
 import type { FactoryDocumentIdentity } from './identity';
 import type { CanonicalDocumentModel } from './model';
 
+/**
+ * The shared palette is 8-digit ARGB (`FFE6E6E6`) because that is what Excel
+ * takes. pdfmake/pdfkit do NOT understand it: `_normalizeColor` only parses a
+ * string that starts with `#` (or a named colour), everything else normalises
+ * to `null`, and the drawing then silently keeps the CURRENT fill -- black.
+ * That is exactly how the table header band printed as a solid black bar with
+ * invisible labels, while the same document looked correct in the browser.
+ */
+function pdfColor(argb: string): string {
+  const hex = argb.replace(/^#/, '');
+  const rgb = hex.length === 8 ? hex.slice(2) : hex;
+  return `#${rgb}`;
+}
+
+/** The same palette, in the only colour format pdfmake accepts. */
+const pdfPalette = Object.fromEntries(
+  Object.entries(palette).map(([key, value]) => [key, pdfColor(value)]),
+) as Record<keyof typeof palette, string>;
+
 /** Registered pdfmake family name. */
 export const PDF_FONT_FAMILY = 'IBMPlex';
 
@@ -84,7 +103,7 @@ export function buildPdfDocDefinition(
       margin: [0, 0, 0, rhythm.afterLetterhead],
     });
     content.push({
-      canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 2, lineColor: palette.ink }],
+      canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 2, lineColor: pdfPalette.ink }],
       margin: [0, 0, 0, 4],
     });
   }
@@ -112,7 +131,7 @@ export function buildPdfDocDefinition(
       margin: [0, 0, 0, rhythm.afterFacts],
     });
     content.push({
-      canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.5, lineColor: palette.rule }],
+      canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.5, lineColor: pdfPalette.rule }],
     });
   }
 
@@ -181,30 +200,30 @@ export function buildPdfDocDefinition(
   return {
     content,
     styles: {
-      letterheadName: { fontSize: typeScale.letterheadName, bold: true, alignment: 'right', color: palette.ink },
-      letterheadDetail: { fontSize: typeScale.letterheadDetail, alignment: 'right', color: palette.muted },
-      letterheadContact: { fontSize: typeScale.letterheadDetail, alignment: 'left', color: palette.muted },
-      docTitle: { fontSize: typeScale.docTitle, bold: true, alignment: 'right', color: palette.ink },
-      docSubtitle: { fontSize: typeScale.docSubtitle, alignment: 'right', color: palette.body },
-      factLabel: { fontSize: typeScale.factLabel, alignment: 'center', color: palette.muted },
-      factValue: { fontSize: typeScale.factValue, bold: true, alignment: 'center', color: palette.ink },
+      letterheadName: { fontSize: typeScale.letterheadName, bold: true, alignment: 'right', color: pdfPalette.ink },
+      letterheadDetail: { fontSize: typeScale.letterheadDetail, alignment: 'right', color: pdfPalette.muted },
+      letterheadContact: { fontSize: typeScale.letterheadDetail, alignment: 'left', color: pdfPalette.muted },
+      docTitle: { fontSize: typeScale.docTitle, bold: true, alignment: 'right', color: pdfPalette.ink },
+      docSubtitle: { fontSize: typeScale.docSubtitle, alignment: 'right', color: pdfPalette.body },
+      factLabel: { fontSize: typeScale.factLabel, alignment: 'center', color: pdfPalette.muted },
+      factValue: { fontSize: typeScale.factValue, bold: true, alignment: 'center', color: pdfPalette.ink },
       th: {
         fontSize: typeScale.tableHeader,
         bold: true,
         alignment: 'center',
-        fillColor: palette.headerFill,
-        color: palette.ink,
+        fillColor: pdfPalette.headerFill,
+        color: pdfPalette.ink,
       },
       totalCell: {
         fontSize: typeScale.totalsCell,
         bold: true,
         alignment: 'right',
-        fillColor: palette.totalFill,
-        color: palette.ink,
+        fillColor: pdfPalette.totalFill,
+        color: pdfPalette.ink,
       },
-      footerStatus: { fontSize: typeScale.footerRef, bold: true, alignment: 'right', color: palette.ink },
-      footerRef: { fontSize: typeScale.footerRef, alignment: 'right', color: palette.muted },
-      footerNote: { fontSize: typeScale.footerNote, bold: true, alignment: 'right', color: palette.ink },
+      footerStatus: { fontSize: typeScale.footerRef, bold: true, alignment: 'right', color: pdfPalette.ink },
+      footerRef: { fontSize: typeScale.footerRef, alignment: 'right', color: pdfPalette.muted },
+      footerNote: { fontSize: typeScale.footerNote, bold: true, alignment: 'right', color: pdfPalette.ink },
     },
     defaultStyle: {
       font: PDF_FONT_FAMILY,
@@ -212,7 +231,7 @@ export function buildPdfDocDefinition(
       // Right alignment throughout: the document is Arabic, and numeric cells
       // are individually flipped to the left edge where they line up in a column.
       alignment: 'right',
-      color: palette.body,
+      color: pdfPalette.body,
       lineHeight: 1.15,
     },
     pageSize: 'A4',

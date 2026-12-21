@@ -77,6 +77,39 @@ describe('print sheet', () => {
     expect(table.querySelector('thead')).not.toBeNull();
   });
 
+  it('states the total in words (تفقيط) when the document has one monetary column', async () => {
+    const { model, identity } = await sheet();
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    // The fixture has a single numeric column (`debit`), whose derived total is 200.
+    expect(container.textContent).toContain('تفقيط الإجمالي');
+    expect(container.textContent).toContain('فقط مائتان لا غير');
+  });
+
+  it('carries the currency into the words when the caller knows it', async () => {
+    const { model, identity } = await sheet();
+    const { container } = render(
+      <DocumentPrintSheet model={model} identity={identity} currencyName="جنيه مصري" />,
+    );
+    expect(container.textContent).toContain('فقط مائتان جنيه مصري لا غير');
+  });
+
+  it('omits the words when the total is ambiguous (two monetary columns)', async () => {
+    const model = buildCanonicalDocument({
+      ...data(),
+      columns: [
+        { key: 'code', label: 'رقم الحساب' },
+        { key: 'debit', label: 'مدين', type: 'number' },
+        { key: 'credit', label: 'دائن', type: 'number' },
+      ],
+      rows: [{ code: '1141', debit: 200, credit: 200 }],
+    });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    // Two numeric columns: which one is "the" total is unknowable, so nothing
+    // is stated in words rather than stating the wrong figure.
+    expect(container.textContent).not.toContain('تفقيط الإجمالي');
+  });
+
   it('repeats the header and never splits a row, via print CSS in the stylesheet', async () => {
     const { model, identity } = await sheet();
     render(<DocumentPrintSheet model={model} identity={identity} />);

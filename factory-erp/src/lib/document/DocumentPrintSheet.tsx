@@ -30,6 +30,8 @@ import { QRCodeSVG } from 'qrcode.react';
 import { footerCopy, rhythm, typeScale } from './theme';
 import { buildVerificationQrValue, type FactoryDocumentIdentity } from './identity';
 import { buildFacts, buildFooter, buildLetterhead } from './chrome';
+import { tafqeet } from './tafqeet';
+import { parseFormattedNumber } from './model';
 import type { CanonicalCell, CanonicalDocumentModel } from './model';
 
 // The sheet root is `dir="rtl"`, so these are written as LOGICAL utilities
@@ -40,6 +42,27 @@ const alignClass = (align: string): string =>
   align === 'center' ? 'text-center' : align === 'end' ? 'text-end' : 'text-start';
 
 const NUMERIC_TYPES = new Set(['integer', 'number', 'currency', 'percent']);
+
+/**
+ * The one amount a document's total can be spoken as, or null.
+ *
+ * تفقيط states a single figure in words, so it is only printed when the
+ * document has exactly ONE monetary column -- a currency column if it has any,
+ * otherwise the single numeric one. With several monetary columns there is no
+ * way to know which total is "the" total, and confident words about the wrong
+ * number are worse than no words at all.
+ */
+function grandTotalAmount(model: CanonicalDocumentModel): number | null {
+  if (!model.totals) return null;
+  const currencyColumns = model.columns.filter((c) => c.type === 'currency');
+  const candidates = currencyColumns.length > 0
+    ? currencyColumns
+    : model.columns.filter((c) => c.type === 'number' || c.type === 'integer');
+  if (candidates.length !== 1) return null;
+  const text = model.totals.byKey[candidates[0]!.key];
+  if (!text) return null;
+  return parseFormattedNumber(text);
+}
 
 /**
  * Render a cell's text, isolating numeric runs from the RTL paragraph.
@@ -68,14 +91,18 @@ function renderCellText(cell: CanonicalCell | undefined, text: string | undefine
 export function DocumentPrintSheet({
   model,
   identity,
+  currencyName,
 }: {
   model: CanonicalDocumentModel;
   identity: FactoryDocumentIdentity;
+  /** Currency as it should read in the tafqeet line, e.g. "جنيه مصري". */
+  currencyName?: string;
 }) {
   const letterhead = buildLetterhead(identity);
   const facts = buildFacts(model, identity);
   const footer = buildFooter(identity);
   const totals = model.totals;
+  const totalAmount = grandTotalAmount(model);
 
   return (
     <div
@@ -177,19 +204,19 @@ export function DocumentPrintSheet({
       {/* ── 2. Facts that scope it (two-column metadata grid) ───────── */}
       {facts.length > 0 && (
         <dl
-          className="grid grid-cols-1 gap-2 rounded border border-neutral-400 bg-neutral-50 p-3 sm:grid-cols-2"
+          className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
           style={{ marginBottom: rhythm.afterFacts }}
         >
           {facts.map((fact) => (
             <div
               key={fact.label}
-              className="flex min-w-0 flex-col gap-0.5 rounded border border-neutral-300 bg-white px-2.5 py-1.5"
+              className="flex min-w-0 items-center justify-between gap-2 rounded-warm-md border border-light-outline-variant bg-light-surface-container-low px-3 py-2"
             >
-              <dt className="m-0 text-neutral-500" style={{ fontSize: typeScale.factLabel }}>
+              <dt className="m-0 shrink-0 font-medium text-light-on-surface-variant" style={{ fontSize: typeScale.factLabel }}>
                 {fact.label}
               </dt>
               <dd
-                className="m-0 font-semibold text-neutral-900"
+                className="m-0 min-w-0 truncate text-end font-bold text-light-on-surface"
                 style={{ fontSize: typeScale.factValue }}
               >
                 <bdi>{fact.value}</bdi>
@@ -206,12 +233,12 @@ export function DocumentPrintSheet({
       <div className="-mx-1 overflow-x-auto px-1 print:mx-0 print:overflow-visible print:px-0">
         <table className="doc-print-table w-full border-collapse border border-black">
           <thead>
-            <tr>
+            <tr className="border-b-2 border-light-on-surface">
               {model.columns.map((column) => (
                 <th
                   key={column.key}
                   scope="col"
-                  className="border border-black bg-neutral-200 px-1.5 py-2 text-center font-bold"
+                  className="border border-light-outline-variant bg-light-surface-container-high px-2.5 py-2 text-center font-bold"
                   style={{ fontSize: typeScale.tableHeader }}
                 >
                   {column.label}
@@ -268,7 +295,18 @@ export function DocumentPrintSheet({
           omitted rather than filled with invented copy; the totals box
           restates the table's totals row in the document's summary area. */}
       {totals && (
-        <section className="mt-3 flex flex-wrap items-start justify-end gap-4">
+        <section className="mt-3 flex flex-wrap items-start justify-between gap-4">
+          {/* تفقيط: the total stated in words, which is what survives a bad
+              photocopy. Rendered only when the document has one unambiguous
+              monetary total (see grandTotalAmount). */}
+          <div className="min-w-[240px] flex-1">
+            {totalAmount !== null && (
+              <div className="leading-relaxed" style={{ fontSize: typeScale.totalsCell }}>
+                <span className="font-bold">تفقيط الإجمالي: </span>
+                <span>{tafqeet(totalAmount, currencyName ? { currencyName } : {})}</span>
+              </div>
+            )}
+          </div>
           <div className="w-full max-w-[280px] rounded border border-black p-3">
             <div
               className="flex justify-between gap-2 border-b-2 border-black pb-1 font-bold"
@@ -302,36 +340,39 @@ export function DocumentPrintSheet({
           names are invented -- there is no reviewer/approver in the model. */}
       <section
         aria-label="بيانات الإصدار"
-        className="mt-4 grid grid-cols-1 gap-4 border-t border-black pt-3 text-center sm:grid-cols-3"
+        className="mt-4 grid grid-cols-1 gap-6 border-t-2 border-light-on-surface pt-4 text-center sm:grid-cols-3"
       >
-        <div>
-          <div className="text-neutral-500" style={{ fontSize: typeScale.factLabel }}>
+        <div className="flex flex-col gap-8">
+          <div className="border-t border-light-outline-variant pt-1 font-semibold text-light-on-surface-variant" style={{ fontSize: typeScale.factLabel }}>
             أصدره
           </div>
           <div
-            className="mt-1 border-t border-black pt-1 font-semibold"
+            className="border-b border-dotted border-light-outline pb-1 font-semibold"
             style={{ fontSize: typeScale.factValue }}
           >
             {identity.user?.displayName ?? 'النظام'}
           </div>
         </div>
-        <div>
-          <div className="text-neutral-500" style={{ fontSize: typeScale.factLabel }}>
+        <div className="flex flex-col gap-8">
+          <div className="border-t border-light-outline-variant pt-1 font-semibold text-light-on-surface-variant" style={{ fontSize: typeScale.factLabel }}>
             تاريخ الإصدار
           </div>
-          <div className="mt-1 border-t border-black pt-1" style={{ fontSize: typeScale.factValue }}>
+          <div
+            className="border-b border-dotted border-light-outline pb-1 font-mono"
+            style={{ fontSize: typeScale.factValue }}
+          >
             <bdi dir="ltr">{identity.generatedAtLabel}</bdi>
           </div>
         </div>
-        <div>
-          <div className="text-neutral-500" style={{ fontSize: typeScale.factLabel }}>
-            الاعتماد
+        <div className="flex flex-col gap-8">
+          <div className="border-t border-light-outline-variant pt-1 font-semibold text-light-on-surface-variant" style={{ fontSize: typeScale.factLabel }}>
+            الاعتماد (ختم حي)
           </div>
           <div
-            className="mt-1 border-t border-black pt-1 text-neutral-500"
+            className="border-b border-dotted border-light-outline pb-1 text-light-on-surface-variant"
             style={{ fontSize: typeScale.factValue }}
           >
-            ....................
+            .................................
           </div>
         </div>
       </section>

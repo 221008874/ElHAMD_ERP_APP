@@ -598,6 +598,15 @@ html[dir="ltr"] body {
     display: none !important;
   }
 
+  /* Printing is monochrome paper. The app theme (and, in the worst case, a
+     dark-mode body) must not be able to paint anything dark behind or around
+     the sheet: a dark body background showed through as solid black bands on
+     the printed page, and a dark table band swallowed its own header text. */
+  body.print-doc-open {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
   body.print-doc-open .doc-print-sheet {
     position: static !important;
     width: 100% !important;
@@ -605,6 +614,29 @@ html[dir="ltr"] body {
     margin: 0 !important;
     padding: 0 !important;
     box-shadow: none !important;
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  /* B&W printer contract, taken from the unified print-document template:
+     every element on the sheet prints as black ink on white paper. This is what
+     a factory laser/inkjet printer actually produces, and it removes any
+     dependence on the app theme, the OS colour scheme or the browser's
+     "background graphics" setting -- the three things that made the same
+     document print differently on different machines.
+
+     The header row keeps its separation with a rule instead of a fill, which is
+     exactly how the template draws it. */
+  body.print-doc-open .doc-print-sheet *,
+  body.print-doc-open #print-root * {
+    color: #000 !important;
+    border-color: #000 !important;
+    background-color: #fff !important;
+    box-shadow: none !important;
+  }
+
+  body.print-doc-open .doc-print-table thead th {
+    border-bottom: 2px solid #000 !important;
   }
 
   /* The column header repeats on EVERY page. This is the browser-native
@@ -617,5 +649,33 @@ html[dir="ltr"] body {
   .doc-print-table tr {
     page-break-inside: avoid;
     break-inside: avoid;
+  }
+
+  /* ── Printing a page directly (no dedicated print document) ──────────────
+     Some screens call `window.print()` on the ordinary page -- the journal
+     entry detail and the user manual. That prints the whole application
+     shell: the sidebar, the top bar, the floating action button, and the
+     `overflow` main region clipped to a single screen. None of it is content,
+     and the dark chrome is what produced solid black bands on paper. */
+  #app-sidebar,
+  main > header {
+    display: none !important;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  /* The shell sizes itself to the viewport and scrolls internally; on paper
+     the content must be allowed to flow onto as many pages as it needs. */
+  main,
+  #main-content {
+    display: block !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
   }
 }

@@ -181,7 +181,17 @@ describe('PDF document definition', () => {
       expect(b, `${hex} must be greyscale`).toBe(r);
     }
     // No saturated colour may appear anywhere in the definition.
-    expect(styles).not.toMatch(/#[0-9a-f]*(?:[0-9a-f])(?:[0-9a-f])(?:[0-9a-f])(?:[0-9a-f])(?:[0-9a-f])(?:[0-9a-f])/i);
+    // No saturated colour may appear anywhere in the definition: every hex
+    // colour it carries must be a grey (R == G == B). Previously the styles
+    // held ARGB strings with no leading '#', so this could only assert their
+    // absence; now that pdfmake gets proper '#RRGGBB' values, the actual
+    // property can be checked.
+    const hexColors = styles.match(/#[0-9a-f]{6}/gi) ?? [];
+    const nonGrey = hexColors.filter((hex) => {
+      const [r, g, b] = [hex.slice(1, 3), hex.slice(3, 5), hex.slice(5, 7)];
+      return g !== r || b !== r;
+    });
+    expect(nonGrey).toEqual([]);
     for (const value of Object.values(doc.styles ?? {})) {
       const colour = value.color as string | undefined;
       if (colour && colour.startsWith('#')) {
