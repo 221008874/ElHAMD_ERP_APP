@@ -87,18 +87,6 @@ function PlusIcon({ className = '' }: { className?: string }) {
   );
 }
 
-function PostAddIcon({ className = '' }: { className?: string }) {
-  return (
-    <svg {...iconProps} className={className}>
-      <path d="M16 3h5v5" />
-      <path d="M21 3 12 12" />
-      <path d="M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6" />
-      <path d="M8 14h8" />
-      <path d="M8 18h5" />
-    </svg>
-  );
-}
-
 function AlertIcon({ className = '' }: { className?: string }) {
   return (
     <svg {...iconProps} className={className}>
@@ -276,12 +264,6 @@ export default function OpeningEntriesPage() {
       ) : isEmpty ? (
         /* Empty guidance card */
         <section className="flex flex-col items-center gap-gutter-md rounded-warm-md border-2 border-dashed border-light-outline-variant bg-light-surface-container-low p-gutter-xl text-center dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
-          <span
-            aria-hidden="true"
-            className="flex h-12 w-12 items-center justify-center rounded-warm bg-light-primary/10 text-light-primary dark:bg-dark-primary/15 dark:text-dark-primary"
-          >
-            <PostAddIcon className="h-6 w-6" />
-          </span>
           <div className="flex max-w-lg flex-col gap-1">
             <h2 className="font-warm-headline text-warm-title-lg text-light-on-surface dark:text-dark-on-surface">
               لم تُسجَّل قيود افتتاحية بعد

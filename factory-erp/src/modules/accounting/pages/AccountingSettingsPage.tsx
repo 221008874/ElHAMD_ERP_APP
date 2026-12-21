@@ -3,20 +3,14 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   AlertTriangle,
-  ArrowLeftRight,
   CalendarDays,
   Check,
   Coins,
-  Factory,
-  Landmark,
   Lock,
   ReceiptText,
   RotateCcw,
   Save,
   ShieldCheck,
-  Users,
-  Wallet,
-  Zap,
 } from 'lucide-react';
 import { useAuthStore } from '../../../stores/authStore';
 import {
@@ -100,13 +94,11 @@ function Field({
 function SettingsCard({
   title,
   description,
-  icon,
   children,
   className,
 }: {
   title: string;
   description?: string;
-  icon: React.ReactNode;
   children: React.ReactNode;
   className?: string;
 }) {
@@ -120,9 +112,6 @@ function SettingsCard({
     >
       <div className="flex flex-col gap-1">
         <h2 className="flex items-center gap-gutter-sm font-warm-headline text-warm-title-lg text-light-on-surface dark:text-dark-on-surface">
-          <span className="flex h-8 w-8 items-center justify-center rounded-warm bg-light-primary/10 text-light-primary dark:bg-dark-primary/15 dark:text-dark-primary">
-            {icon}
-          </span>
           {title}
         </h2>
         {description && (
@@ -337,7 +326,6 @@ export default function AccountingSettingsPage() {
           <SettingsCard
             title="العملة والسنة المالية"
             description="الأساسيات التي تعتمد عليها القيود والتقارير"
-            icon={<Coins className="h-4 w-4" aria-hidden="true" />}
           >
             <div className="grid grid-cols-1 gap-gutter-md md:grid-cols-2">
               <Field id="currency" label="العملة الأساسية" error={errors.currency?.message}>
@@ -387,7 +375,6 @@ export default function AccountingSettingsPage() {
           <SettingsCard
             title="الحسابات الافتراضية"
             description="تُستخدم تلقائياً عند ترحيل المعاملات التشغيلية (مبيعات، مشتريات، إنتاج، مخزون)"
-            icon={<Wallet className="h-4 w-4" aria-hidden="true" />}
           >
             <div className="grid grid-cols-1 gap-gutter-md md:grid-cols-2 lg:grid-cols-3">
               <Field id="defaultCashAccountId" label="حساب النقدية">
@@ -497,7 +484,6 @@ export default function AccountingSettingsPage() {
           <SettingsCard
             title="حسابات الإنتاج"
             description="الحسابات المرتبطة بالدورة الإنتاجية — صرف المواد، تكلفة التحويل، البضائع التامة"
-            icon={<Factory className="h-4 w-4" aria-hidden="true" />}
           >
             <div className="grid grid-cols-1 gap-gutter-md md:grid-cols-2 lg:grid-cols-3">
               <Field id="defaultWorkInProgressAccountId" label="حساب المخزون تحت التشغيل (WIP)">
@@ -568,7 +554,6 @@ export default function AccountingSettingsPage() {
             <SettingsCard
               title="حسابات الأصول الثابتة"
               description="حسابات الإهلاك والتخلص من الأصول — الإهلاك التراكمي ومصروف الإهلاك وربح/خسارة التخلص"
-              icon={<Landmark className="h-4 w-4" aria-hidden="true" />}
             >
               <div className="grid grid-cols-1 gap-gutter-md">
                 <Field id="defaultAccumulatedDepreciationAccountId" label="حساب الإهلاك التراكمي">
@@ -612,7 +597,6 @@ export default function AccountingSettingsPage() {
             <SettingsCard
               title="حسابات العملات الأجنبية"
               description="يُستخدم في قيد إعادة تقييم العملة عند إقفال الفترة، لتسجيل الفرق بين القيمة الدفترية للفاتورة وقيمتها بسعر الإقفال. بدونه لا يمكن إعادة التقييم."
-              icon={<ArrowLeftRight className="h-4 w-4" aria-hidden="true" />}
             >
               <div className="grid grid-cols-1 gap-gutter-md">
                 <Field
@@ -639,7 +623,6 @@ export default function AccountingSettingsPage() {
           <SettingsCard
             title="الرواتب والموارد البشرية"
             description="تُستخدم في قيد كشوف الرواتب المعتمدة: رواتب مستحقة (دائن)، ومزايا الموظفين لحصة صاحب العمل من الاشتراكات. بدون حساب الرواتب المستحقة لن يمكن ترحيل كشف رواتب."
-            icon={<Users className="h-4 w-4" aria-hidden="true" />}
           >
             <p className="rounded-warm border border-light-outline-variant bg-light-surface-container-low p-3 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">
               <span className="font-warm-label text-warm-label-md text-light-on-surface dark:text-dark-on-surface">
@@ -754,7 +737,6 @@ export default function AccountingSettingsPage() {
           <SettingsCard
             title="الترحيل التلقائي للقيود"
             description="عند التفعيل، تُنشأ القيود تلقائياً عند اكتمال المعاملات التشغيلية"
-            icon={<Zap className="h-4 w-4" aria-hidden="true" />}
           >
             <label
               htmlFor="autoPostEnabled"

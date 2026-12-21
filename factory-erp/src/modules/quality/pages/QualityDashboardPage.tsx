@@ -1,8 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
-  ClipboardCheck,
-  ClipboardList,
   TriangleAlert,
 } from 'lucide-react';
 import { useQualityDashboard } from '../hooks/useQuality';
@@ -69,24 +67,18 @@ export default function QualityDashboardPage() {
       title: 'فحوصات الجودة',
       description: 'جدولة وإجراء وتتبع فحوصات الجودة للمواد والمنتجات قيد المعالجة والنهائية.',
       to: '/quality/inspections',
-      Icon: ClipboardCheck,
-      iconTone: 'bg-light-primary-container text-light-on-primary-container dark:bg-dark-primary-container dark:text-dark-on-primary-container',
       hover: 'hover:border-light-primary dark:hover:border-dark-primary',
     },
     {
       title: 'تقارير عدم المطابقة',
       description: 'توثيق وتتبع انحرافات الجودة، والتحقيق في الأسباب الجذرية، وإدارة الإجراءات.',
       to: '/quality/ncrs',
-      Icon: TriangleAlert,
-      iconTone: 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container',
       hover: 'hover:border-light-primary dark:hover:border-dark-primary',
     },
     {
       title: 'الإجراءات التصحيحية والوقائية',
       description: 'تتبع تحليل الأسباب الجذرية، وبنود الإجراءات، والتحقق من فعالية تحسينات الجودة.',
       to: '/quality/capas',
-      Icon: ClipboardList,
-      iconTone: 'bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container',
       hover: 'hover:border-light-secondary dark:hover:border-dark-secondary',
     },
   ];
@@ -252,7 +244,7 @@ export default function QualityDashboardPage() {
 
         {/* Quick-link cards */}
         <section className={cn('flex flex-col gap-gutter-md', trend.length === 0 && 'lg:col-span-3 lg:grid lg:grid-cols-3')}>
-          {quickLinkCards.map(({ title, description, to, Icon, iconTone, hover }) => (
+          {quickLinkCards.map(({ title, description, to, hover }) => (
             <button
               key={title}
               type="button"
@@ -262,9 +254,6 @@ export default function QualityDashboardPage() {
                 hover,
               )}
             >
-              <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-warm', iconTone)}>
-                <Icon className="h-[22px] w-[22px]" aria-hidden="true" />
-              </div>
               <div className="min-w-0 flex-1">
                 <h3 className="font-warm-headline text-warm-title-sm">{title}</h3>
                 <p className="mt-0.5 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{description}</p>
