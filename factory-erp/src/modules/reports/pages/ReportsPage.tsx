@@ -6,6 +6,7 @@ import { qualityService } from '../../../services/QualityService';
 import { procurementService } from '../../../services/ProcurementService';
 import { useFactoryKpis } from '../../../hooks/useAnalytics';
 import { useReferenceData } from '../../../hooks/useReferenceData';
+import { useUsersMap, userNameOf } from '../../../hooks/useUsers';
 import { toGovernedReportData } from '../services/reportExport';
 import { useAuthStore } from '../../../stores/authStore';
 import { LoadingState } from '../../../components/feedback/LoadingState';
@@ -681,6 +682,7 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
 
 function QualityTab({ canExport }: { canExport: boolean }) {
   const { productName } = useReferenceData();
+  const usersMap = useUsersMap();
   const [inspectionsPage, setInspectionsPage] = useState(0);
   const [inspectionCursors, setInspectionCursors] = useState<unknown[]>([]);
   const [ncrsPage, setNcrsPage] = useState(0);
@@ -736,7 +738,7 @@ function QualityTab({ canExport }: { canExport: boolean }) {
                     type: i.inspectionType,
                     status: i.status,
                     result: i.result ?? '',
-                    inspectorId: i.inspectorId,
+                    inspector: userNameOf(usersMap, i.inspectorId as string | undefined),
                     scheduledDate: i.scheduledDate ?? '',
                     performedDate: i.performedDate ?? '',
                   })),
@@ -745,7 +747,7 @@ function QualityTab({ canExport }: { canExport: boolean }) {
                     { key: 'type', label: 'النوع' },
                     { key: 'status', label: 'الحالة' },
                     { key: 'result', label: 'النتيجة' },
-                    { key: 'inspectorId', label: 'الفاحص' },
+                    { key: 'inspector', label: 'الفاحص' },
                     { key: 'scheduledDate', label: 'المجدول' },
                     { key: 'performedDate', label: 'المكتمل' },
                   ],
@@ -801,7 +803,7 @@ function QualityTab({ canExport }: { canExport: boolean }) {
                     status: n.status,
                     source: n.source,
                     product: n.productId ? productName(String(n.productId)) : '',
-                    reportedBy: n.reportedBy,
+                    reportedBy: userNameOf(usersMap, n.reportedBy as string | undefined),
                     reportedDate: n.reportedDate ?? '',
                     disposition: n.disposition ?? '',
                   })),
@@ -867,6 +869,7 @@ function ProcurementTab({ canExport }: { canExport: boolean }) {
     placeholderData: (prev) => prev,
   });
   const { supplierName } = useReferenceData();
+  const usersMap = useUsersMap();
   const purchaseOrders = query.data?.data;
 
   const goToPage = (next: number) => {
@@ -895,7 +898,7 @@ function ProcurementTab({ canExport }: { canExport: boolean }) {
                   status: po.status,
                   total: po.total,
                   expectedDelivery: po.expectedDelivery ?? '',
-                  createdBy: po.orderedBy,
+                  createdBy: userNameOf(usersMap, po.orderedBy),
                 })),
                 [
                   { key: 'orderNumber', label: 'رقم أمر الشراء' },

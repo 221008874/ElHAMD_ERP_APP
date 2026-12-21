@@ -104,6 +104,13 @@ vi.mock('../../../hooks/useCurrencySymbol', () => ({
   useFormatCurrency: () => (v: number) => `${v}`,
 }));
 
+// The page resolves actor uids to names for its exports; the real hook reads the
+// users collection, which this suite has no client for.
+vi.mock('../../../hooks/useUsers', () => ({
+  useUsersMap: () => new Map([['u-1', 'مستخدم تجريبي']]),
+  userNameOf: (map: Map<string, string>, uid?: string | null) => (uid ? map.get(uid) ?? uid : ''),
+}));
+
 beforeEach(() => {
   cleanup();
 });
