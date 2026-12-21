@@ -833,7 +833,7 @@ export default function PaymentsPage() {
         { label: 'تاريخ الدفعة', value: toDateSafe(printPayment.paymentDate)?.toLocaleDateString('ar-EG') ?? '-' },
         { label: 'الطريقة', value: paymentMethods.find((m) => m.value === printPayment.method)?.label ?? printPayment.method },
         { label: 'الحساب', value: `${printPayment.accountCode} — ${printPayment.accountName}` },
-        { label: 'الحالة', value: printPayment.status },
+        { label: 'الحالة', value: statusLabelsAr[String(printPayment.status).toLowerCase()] ?? printPayment.status },
       ]
     : [];
   const printLines = printPayment
