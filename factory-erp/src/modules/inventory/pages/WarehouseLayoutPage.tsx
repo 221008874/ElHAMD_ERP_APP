@@ -676,9 +676,9 @@ export default function WarehouseLayoutPage() {
             leaving ~45px of usable typing space per field, and the native text
             input clipped its own value. One column per field below `sm`. */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <TextField label="الممر" value={binForm.aisle} onChange={(e) => setBinForm({ ...binForm, aisle: e.target.value })} placeholder="الممر" />
-          <TextField label="الحامل" value={binForm.rack} onChange={(e) => setBinForm({ ...binForm, rack: e.target.value })} placeholder="الحامل" />
-          <TextField label="الرف" value={binForm.shelf} onChange={(e) => setBinForm({ ...binForm, shelf: e.target.value })} placeholder="الرف" />
+          <TextField label="الممر" value={binForm.aisle} onChange={(e) => setBinForm({ ...binForm, aisle: e.target.value })} />
+          <TextField label="الحامل" value={binForm.rack} onChange={(e) => setBinForm({ ...binForm, rack: e.target.value })} />
+          <TextField label="الرف" value={binForm.shelf} onChange={(e) => setBinForm({ ...binForm, shelf: e.target.value })} />
         </div>
         {formError && <p role="alert" className="font-warm-body text-warm-body-sm text-light-error dark:text-dark-error">{formError}</p>}
       </FormDialog>

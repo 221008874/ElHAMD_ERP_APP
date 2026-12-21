@@ -1,4 +1,4 @@
-﻿import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -64,15 +64,6 @@ function SearchIcon({ className = '' }: { className?: string }) {
     <svg {...iconProps} className={className}>
       <circle cx="11" cy="11" r="8" />
       <path d="m21 21-4.3-4.3" />
-    </svg>
-  );
-}
-
-function PlusIcon({ className = '' }: { className?: string }) {
-  return (
-    <svg {...iconProps} className={className}>
-      <path d="M12 5v14" />
-      <path d="M5 12h14" />
     </svg>
   );
 }
@@ -420,7 +411,6 @@ export default function CategoriesPage() {
             onClick={() => { openCreate(); handleFormOpenChange(true); }}
             className="inline-flex min-h-[44px] items-center justify-center gap-gutter-xs whitespace-nowrap rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary"
           >
-            <PlusIcon className="h-5 w-5" />
             <span>إضافة فئة</span>
           </button>
         )}
