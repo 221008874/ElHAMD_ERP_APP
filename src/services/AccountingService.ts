@@ -118,6 +118,16 @@ const SETTING_ACCOUNT_TYPES: Record<string, readonly AccountType[]> = {
   defaultDepreciationExpenseAccountId: ['expense'],
   defaultDisposalGainLossAccountId: ['expense', 'revenue'],
   defaultExchangeGainLossAccountId: ['expense', 'revenue'],
+  /**
+   * The payroll trio needs an entry here like every other field. Without it
+   * `expectedTypes` is `[]`, so ANY selected account failed with the
+   * message "نوع الحساب غير متوافق (...)؛ الأنواع المتوقعة: " (an empty list)
+   * and the settings screen could never be saved once a payroll account was
+   * set.
+   */
+  defaultPayrollExpenseAccountId: ['expense'],
+  defaultPayrollBenefitsExpenseAccountId: ['expense'],
+  defaultPayrollPayableAccountId: ['liability'],
 };
 
 /**
@@ -559,11 +569,14 @@ export class AccountingSettingsService extends BaseService<AccountingSettings> {
       ...data,
       updatedBy: data.updatedBy ?? auth.userId,
     };
-    for (const field of ACCOUNT_SETTING_FIELDS) {
-      const value = raw[field];
-      if (value !== undefined && value !== null && typeof value !== 'string') {
-        throw new Error(`قيمة ${ACCOUNT_FIELD_LABELS[field] ?? field} غير صالحة`);
-      }
+    const invalidIncoming = ACCOUNT_SETTING_FIELDS
+      .filter((field) => {
+        const value = raw[field];
+        return value !== undefined && value !== null && typeof value !== 'string';
+      })
+      .map((field) => `قيمة ${ACCOUNT_FIELD_LABELS[field] ?? field} غير صالحة`);
+    if (invalidIncoming.length > 0) {
+      throw new Error(invalidIncoming.join('\n'));
     }
 
     // Clearing a mapping means REMOVING the key, never storing `null`. The
@@ -627,12 +640,23 @@ export class AccountingSettingsService extends BaseService<AccountingSettings> {
           if (effective[field] === null) effective[field] = undefined;
         }
         const configuredFields: Array<{ field: string; accountId: string }> = [];
+        /**
+         * Every problem found in this save, reported TOGETHER.
+         *
+         * The checks below used to `throw` on the first offending mapping, so
+         * an administrator fixing a mis-typed chart saw one error per save:
+         * fix the depreciation account, save, learn the FX account is wrong
+         * too, save, learn the payroll one is... Collecting them turns that
+         * loop into a single actionable list.
+         */
+        const settingIssues: string[] = [];
 
         for (const field of ACCOUNT_SETTING_FIELDS) {
           const value = effective[field];
           if (value === undefined || value === null || value === '') continue;
           if (typeof value !== 'string') {
-            throw new Error(`قيمة ${ACCOUNT_FIELD_LABELS[field] ?? field} غير صالحة`);
+            settingIssues.push(`قيمة ${ACCOUNT_FIELD_LABELS[field] ?? field} غير صالحة`);
+            continue;
           }
           const accountId = value.trim();
           if (accountId) configuredFields.push({ field, accountId });
@@ -653,22 +677,29 @@ export class AccountingSettingsService extends BaseService<AccountingSettings> {
           const label = ACCOUNT_FIELD_LABELS[field] ?? field;
           const accountSnapshot = accountById.get(accountId);
           if (!accountSnapshot?.exists() || !accountSnapshot.data()) {
-            throw new Error(`${label}: الحساب غير موجود (${accountId})`);
+            settingIssues.push(`${label}: الحساب غير موجود (${accountId})`);
+            continue;
           }
           const accountData = accountSnapshot.data() as Record<string, unknown>;
           const account = { id: accountId, ...accountData } as Account;
           if (!account.isActive || account.deletedAt != null) {
-            throw new Error(`${label}: الحساب غير نشط أو محذوف (${accountId})`);
+            settingIssues.push(`${label}: الحساب غير نشط أو محذوف (${accountId})`);
+            continue;
           }
           if (account.isGroup || !account.allowPosting) {
-            throw new Error(`${label}: يجب أن يكون الحساب حساب ترحيل تفصيلي (${accountId})`);
+            settingIssues.push(`${label}: يجب أن يكون الحساب حساب ترحيل تفصيلي (${accountId})`);
+            continue;
           }
           const expectedTypes = SETTING_ACCOUNT_TYPES[field] ?? [];
           if (!expectedTypes.includes(account.accountType)) {
-            throw new Error(
-              `${label}: نوع الحساب غير متوافق (${account.accountType})؛ الأنواع المتوقعة: ${expectedTypes.join('، ')}`,
+            settingIssues.push(
+              `${label}: نوع الحساب غير متوافق (${account.accountType})؛ الأنواع المتوقعة: ${expectedTypes.join('، ') || 'غير محددة'}`,
             );
           }
+        }
+
+        if (settingIssues.length > 0) {
+          throw new Error(settingIssues.join('\n'));
         }
 
         // A `deleteField()` sentinel is legal only inside ctx.update: on the
