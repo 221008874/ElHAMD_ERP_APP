@@ -67,7 +67,7 @@ test.describe('Master data', () => {
     await expectHeading(page, 'المنتجات');
 
     const name = `E2E Product ${uniqueSuffix()}`;
-    await page.getByRole('button', { name: 'إضافة منتج' }).click();
+    await page.getByRole('button', { name: 'إضافة صنف جديد' }).click();
     const dialog = page.getByRole('dialog');
 
     // SKU (الكود) is auto-generated from the next PRD-… code and is editable

@@ -5,7 +5,7 @@ test.describe('Inventory', () => {
   test('stock levels render seed data', async ({ page }) => {
     await login(page, USERS.admin);
     await page.goto('/inventory/stock-levels');
-    await expectHeading(page, 'مستويات المخزون');
+    await expectHeading(page, 'أرصدة المخزون');
     await expect(page.getByText('Steel Sheet A').first()).toBeVisible();
     await expect(page.getByText('Widget X100').first()).toBeVisible();
   });

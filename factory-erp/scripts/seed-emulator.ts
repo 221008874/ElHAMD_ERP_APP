@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { ALL_PERMISSIONS } from '../src/constants/permissions';
 
 /** The live production project. This script must NEVER be able to target it. */
@@ -146,6 +146,53 @@ const STOCK = [
   { productId: 'WG-200', productName: 'Widget X200', warehouseId: 'WH-002', quantity: 75, minimumStockLevel: 10, reservedQuantity: 0, availableQuantity: 75 },
 ];
 
+/**
+ * Minimal chart of accounts for the transactional flows.
+ *
+ * Without it no business transaction can be exercised end to end: posting a
+ * goods receipt, a delivery or an invoice writes a journal entry, and the
+ * posting handler refuses when the accounts it needs are not configured. The
+ * codes follow the hierarchy documented on `Account`, and only the accounts a
+ * flow actually resolves are seeded -- a fuller chart belongs in the app's own
+ * Chart of Accounts screen, not in a test seeder.
+ */
+const ACCOUNTS = [
+  { code: '1000', name: 'الأصول', accountType: 'asset', isGroup: true },
+  { code: '1100', name: 'الأصول المتداولة', accountType: 'asset', isGroup: true, parentId: '1000' },
+  { code: '1110', name: 'النقدية', accountType: 'asset', parentId: '1100', category: 'current_asset', cashFlowCategory: 'operating' },
+  { code: '1120', name: 'البنك', accountType: 'asset', parentId: '1100', category: 'current_asset', cashFlowCategory: 'operating' },
+  { code: '1130', name: 'العملاء (مدينة)', accountType: 'asset', parentId: '1100', category: 'current_asset', cashFlowCategory: 'operating' },
+  { code: '1141', name: 'المخزون', accountType: 'asset', parentId: '1100', category: 'current_asset', isInventory: true, cashFlowCategory: 'operating' },
+  { code: '2000', name: 'الالتزامات', accountType: 'liability', isGroup: true },
+  { code: '2110', name: 'الموردون (دائنة)', accountType: 'liability', parentId: '2000', category: 'current_liability', cashFlowCategory: 'operating' },
+  { code: '2130', name: 'ضريبة القيمة المضافة المستحقة', accountType: 'liability', parentId: '2000', category: 'current_liability', cashFlowCategory: 'operating' },
+  { code: '3000', name: 'حقوق الملكية', accountType: 'equity', isGroup: true },
+  { code: '3200', name: 'الأرباح المحتجزة', accountType: 'equity', parentId: '3000', category: 'equity' },
+  { code: '4000', name: 'الإيرادات', accountType: 'revenue', isGroup: true },
+  { code: '4100', name: 'إيرادات المبيعات', accountType: 'revenue', parentId: '4000', category: 'revenue', cashFlowCategory: 'operating' },
+  { code: '5000', name: 'المصروفات', accountType: 'expense', isGroup: true },
+  { code: '5100', name: 'تكلفة المبيعات', accountType: 'expense', parentId: '5000', category: 'cogs', cashFlowCategory: 'operating' },
+  { code: '5200', name: 'مصروفات تشغيلية', accountType: 'expense', parentId: '5000', category: 'operating_expense', cashFlowCategory: 'operating' },
+];
+
+/** Account mappings every posting flow resolves. */
+const ACCOUNTING_SETTINGS = {
+  currency: 'EGP',
+  fiscalYearStartMonth: 1,
+  autoPostEnabled: true,
+  defaultCashAccountId: '1110',
+  defaultBankAccountId: '1120',
+  defaultReceivablesAccountId: '1130',
+  defaultPayablesAccountId: '2110',
+  defaultInventoryAccountId: '1141',
+  defaultRetainedEarningsAccountId: '3200',
+  defaultRevenueAccountId: '4100',
+  defaultCostOfGoodsSoldAccountId: '5100',
+  defaultVatReceivableAccountId: '2130',
+  defaultVatPayableAccountId: '2130',
+  defaultExchangeGainLossAccountId: '5200',
+};
+
 async function seed() {
   if (!app) throw new SeedTargetError('seeder was imported without being run directly; refusing to seed.');
   const auth = getAuth(app);
@@ -215,6 +262,54 @@ async function seed() {
     await db.collection('stock_levels').add({ ...s, createdAt: new Date(), updatedAt: new Date() });
   }
   console.log(`  ${STOCK.length} stock levels`);
+
+  // ── Ledger configuration ──────────────────────────────────────────────────
+  // Posting any transactional document writes a journal entry, so the
+  // emulator needs a chart, the settings that map events to accounts, and an
+  // OPEN fiscal period covering today.
+  const levelOf = new Map<string, number>();
+  for (const a of ACCOUNTS) {
+    const level = a.parentId ? (levelOf.get(a.parentId) ?? 1) + 1 : 1;
+    levelOf.set(a.code, level);
+    await db.collection('accounts').doc(a.code).set({
+      ...a,
+      id: a.code,
+      level,
+      isGroup: a.isGroup ?? false,
+      allowPosting: !(a.isGroup ?? false),
+      isActive: true,
+      deletedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      createdBy: 'seed',
+    });
+  }
+  console.log(`  ${ACCOUNTS.length} accounts`);
+
+  await db.collection('accounting_settings').doc('default').set({
+    ...ACCOUNTING_SETTINGS,
+    createdAt: new Date(),
+    createdBy: 'seed',
+    updatedAt: new Date(),
+    updatedBy: 'seed',
+  });
+  console.log('  accounting settings');
+
+  const year = new Date().getFullYear();
+  await db.collection('fiscal_periods').doc(String(year)).set({
+    id: String(year),
+    periodNumber: String(year),
+    name: `السنة المالية ${year}`,
+    startDate: Timestamp.fromDate(new Date(year, 0, 1)),
+    endDate: Timestamp.fromDate(new Date(year, 11, 31, 23, 59, 59)),
+    granularity: 'yearly',
+    status: 'open',
+    deletedAt: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    createdBy: 'seed',
+  });
+  console.log(`  fiscal period ${year} (open)`);
 
   console.log('\n=== Seed complete! ===\n');
   USERS.forEach(u => console.log(`  ${u.email} / ${u.password}  (${u.roleId})`));
