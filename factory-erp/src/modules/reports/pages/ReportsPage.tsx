@@ -285,8 +285,9 @@ function StockTab({ canExport }: { canExport: boolean }) {
             getData={() =>
               toGovernedReportData(
                 (levels ?? []).map((l) => ({
-                   productId: l.productId,
-                   warehouseId: l.warehouseId,
+                   // The id is not a name: resolve exactly what the table shows.
+                   product: productName(l.productId),
+                   warehouse: warehouseName(l.warehouseId),
                    locationBin: l.locationBin ?? '',
                    quantity: l.quantity,
                    minimumStockLevel: l.minimumStockLevel,
@@ -295,8 +296,8 @@ function StockTab({ canExport }: { canExport: boolean }) {
                    expiryDate: l.expiryDate ?? '',
                  })),
                 [
-                  { key: 'productId', label: 'رقم المنتج' },
-                  { key: 'warehouseId', label: 'المستودع' },
+                  { key: 'product', label: 'المنتج' },
+                  { key: 'warehouse', label: 'المستودع' },
                   { key: 'locationBin', label: 'الموقع' },
                   { key: 'quantity', label: 'الكمية' },
                   { key: 'minimumStockLevel', label: 'الحد الأدنى' },
@@ -591,7 +592,7 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
               toGovernedReportData(
                 (orders ?? []).map((o) => ({
                   orderNumber: o.orderNumber,
-                  productId: o.productId,
+                  product: productName(o.productId),
                   status: o.status,
                   quantity: o.quantity,
                   producedQuantity: o.producedQuantity,
@@ -607,7 +608,7 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
                 })),
                 [
                   { key: 'orderNumber', label: 'رقم الأمر' },
-                  { key: 'productId', label: 'المنتج' },
+                  { key: 'product', label: 'المنتج' },
                   { key: 'status', label: 'الحالة' },
                   { key: 'quantity', label: 'الكمية' },
                   { key: 'producedQuantity', label: 'المنتج الفعلي' },
@@ -679,6 +680,7 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
 }
 
 function QualityTab({ canExport }: { canExport: boolean }) {
+  const { productName } = useReferenceData();
   const [inspectionsPage, setInspectionsPage] = useState(0);
   const [inspectionCursors, setInspectionCursors] = useState<unknown[]>([]);
   const [ncrsPage, setNcrsPage] = useState(0);
@@ -798,7 +800,7 @@ function QualityTab({ canExport }: { canExport: boolean }) {
                     severity: n.severity,
                     status: n.status,
                     source: n.source,
-                    productId: n.productId ?? '',
+                    product: n.productId ? productName(String(n.productId)) : '',
                     reportedBy: n.reportedBy,
                     reportedDate: n.reportedDate ?? '',
                     disposition: n.disposition ?? '',
@@ -809,7 +811,7 @@ function QualityTab({ canExport }: { canExport: boolean }) {
                     { key: 'severity', label: 'الخطورة' },
                     { key: 'status', label: 'الحالة' },
                     { key: 'source', label: 'المصدر' },
-                    { key: 'productId', label: 'المنتج' },
+                    { key: 'product', label: 'المنتج' },
                     { key: 'reportedBy', label: 'المبلِّغ' },
                     { key: 'reportedDate', label: 'التاريخ' },
                     { key: 'disposition', label: 'الإجراء' },
@@ -889,7 +891,7 @@ function ProcurementTab({ canExport }: { canExport: boolean }) {
               toGovernedReportData(
                 (purchaseOrders ?? []).map((po) => ({
                   orderNumber: po.poNumber,
-                  supplierId: po.supplierId,
+                  supplier: supplierName(po.supplierId),
                   status: po.status,
                   total: po.total,
                   expectedDelivery: po.expectedDelivery ?? '',
@@ -897,7 +899,7 @@ function ProcurementTab({ canExport }: { canExport: boolean }) {
                 })),
                 [
                   { key: 'orderNumber', label: 'رقم أمر الشراء' },
-                  { key: 'supplierId', label: 'المورد' },
+                  { key: 'supplier', label: 'المورد' },
                   { key: 'status', label: 'الحالة' },
                   { key: 'total', label: 'المبلغ' },
                   { key: 'expectedDelivery', label: 'التسليم المتوقع' },
