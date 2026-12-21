@@ -1,0 +1,306 @@
+{
+  "generatedAt": "2026-09-28T08:29:29.850Z",
+  "allByteExact": true,
+  "documents": [
+    {
+      "collection": "fiscal_periods",
+      "id": "2026",
+      "byteExactRoundTrip": true,
+      "fieldTypes": [
+        "name:string",
+        "periodNumber:string",
+        "startDate:Timestamp(1767225600.0)",
+        "endDate:Timestamp(1798761599.0)",
+        "updatedAt:Timestamp(1789239140.120000000)",
+        "granularity:string",
+        "createdAt:Timestamp(1789239140.120000000)",
+        "status:string"
+      ],
+      "createTime": "2026-09-12T18:52:21.538214Z",
+      "updateTime": "2026-09-12T18:52:21.538214Z",
+      "writePayload": {
+        "name": "2026",
+        "periodNumber": "2026",
+        "startDate": {
+          "_seconds": 1767225600,
+          "_nanoseconds": 0
+        },
+        "endDate": {
+          "_seconds": 1798761599,
+          "_nanoseconds": 0
+        },
+        "updatedAt": {
+          "_seconds": 1789239140,
+          "_nanoseconds": 120000000
+        },
+        "granularity": "yearly",
+        "createdAt": {
+          "_seconds": 1789239140,
+          "_nanoseconds": 120000000
+        },
+        "status": "open"
+      }
+    },
+    {
+      "collection": "fiscal_periods",
+      "id": "2027",
+      "byteExactRoundTrip": true,
+      "fieldTypes": [
+        "startDate:Timestamp(1798761600.0)",
+        "granularity:string",
+        "status:string",
+        "endDate:Timestamp(1830297599.0)",
+        "updatedAt:Timestamp(1789239140.120000000)",
+        "createdAt:Timestamp(1789239140.120000000)",
+        "name:string",
+        "periodNumber:string"
+      ],
+      "createTime": "2026-09-12T18:52:21.538141Z",
+      "updateTime": "2026-09-12T18:52:21.538141Z",
+      "writePayload": {
+        "startDate": {
+          "_seconds": 1798761600,
+          "_nanoseconds": 0
+        },
+        "granularity": "yearly",
+        "status": "open",
+        "endDate": {
+          "_seconds": 1830297599,
+          "_nanoseconds": 0
+        },
+        "updatedAt": {
+          "_seconds": 1789239140,
+          "_nanoseconds": 120000000
+        },
+        "createdAt": {
+          "_seconds": 1789239140,
+          "_nanoseconds": 120000000
+        },
+        "name": "2027",
+        "periodNumber": "2027"
+      }
+    },
+    {
+      "collection": "warehouses",
+      "id": "3IE7h5ny5x2KAbG5DDBG",
+      "byteExactRoundTrip": true,
+      "fieldTypes": [
+        "notes:string",
+        "createdBy:string",
+        "negativeStockPolicy:string",
+        "name:string",
+        "address:Map(line2,postalCode,country,line1,state,city)",
+        "isActive:boolean",
+        "createdAt:Timestamp(1789466803.295000000)",
+        "updatedAt:Timestamp(1789466803.295000000)",
+        "deletedAt:null",
+        "code:string"
+      ],
+      "createTime": "2026-09-15T10:06:43.379412Z",
+      "updateTime": "2026-09-15T10:06:43.379412Z",
+      "writePayload": {
+        "notes": "",
+        "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+        "negativeStockPolicy": "inherit",
+        "name": "مقر المصنع",
+        "address": {
+          "line2": "",
+          "postalCode": "",
+          "country": "مصر",
+          "line1": "الاقصر- البغدادي- الوحدة 30",
+          "state": "البغدادي",
+          "city": "الاقصر"
+        },
+        "isActive": true,
+        "createdAt": {
+          "_seconds": 1789466803,
+          "_nanoseconds": 295000000
+        },
+        "updatedAt": {
+          "_seconds": 1789466803,
+          "_nanoseconds": 295000000
+        },
+        "deletedAt": null,
+        "code": "WH-003"
+      }
+    },
+    {
+      "collection": "categories",
+      "id": "xQ0bDMNXEO1ITQNtqS0o",
+      "byteExactRoundTrip": true,
+      "fieldTypes": [
+        "description:string",
+        "createdAt:Timestamp(1789466368.516000000)",
+        "updatedAt:Timestamp(1789466368.516000000)",
+        "createdBy:string",
+        "deletedAt:null",
+        "isActive:boolean",
+        "name:string"
+      ],
+      "createTime": "2026-09-15T09:59:28.602959Z",
+      "updateTime": "2026-09-15T09:59:28.602959Z",
+      "writePayload": {
+        "description": "",
+        "createdAt": {
+          "_seconds": 1789466368,
+          "_nanoseconds": 516000000
+        },
+        "updatedAt": {
+          "_seconds": 1789466368,
+          "_nanoseconds": 516000000
+        },
+        "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+        "deletedAt": null,
+        "isActive": true,
+        "name": "المواد الخام"
+      }
+    },
+    {
+      "collection": "customers",
+      "id": "B0zq4buugknHZfEsFfwP",
+      "byteExactRoundTrip": true,
+      "fieldTypes": [
+        "updatedAt:Timestamp(1789466745.962000000)",
+        "paymentTerms:string",
+        "phone:string",
+        "name:string",
+        "taxId:string",
+        "address:Map(postalCode,city,line2,country,line1,state)",
+        "isActive:boolean",
+        "createdBy:string",
+        "createdAt:Timestamp(1789466745.962000000)",
+        "email:string",
+        "code:string",
+        "notes:string",
+        "deletedAt:null",
+        "contactPerson:string"
+      ],
+      "createTime": "2026-09-15T10:05:46.043326Z",
+      "updateTime": "2026-09-15T10:05:46.043326Z",
+      "writePayload": {
+        "updatedAt": {
+          "_seconds": 1789466745,
+          "_nanoseconds": 962000000
+        },
+        "paymentTerms": "Net 15",
+        "phone": "01000848831",
+        "name": "البان الخير",
+        "taxId": "",
+        "address": {
+          "postalCode": "",
+          "city": "الاقصر",
+          "line2": "",
+          "country": "مصر",
+          "line1": "الاقصر- العوامية",
+          "state": "العوامية"
+        },
+        "isActive": true,
+        "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+        "createdAt": {
+          "_seconds": 1789466745,
+          "_nanoseconds": 962000000
+        },
+        "email": "",
+        "code": "CUS-003",
+        "notes": "",
+        "deletedAt": null,
+        "contactPerson": "محمود جمعة"
+      }
+    },
+    {
+      "collection": "suppliers",
+      "id": "vHQ0Jg0AUyg5pTsqQT0s",
+      "byteExactRoundTrip": true,
+      "fieldTypes": [
+        "createdBy:string",
+        "deletedAt:null",
+        "name:string",
+        "address:Map(postalCode,line1,state,country,city,line2)",
+        "notes:string",
+        "phone:string",
+        "paymentTerms:string",
+        "createdAt:Timestamp(1789466576.588000000)",
+        "isActive:boolean",
+        "email:string",
+        "code:string",
+        "taxId:string",
+        "updatedAt:Timestamp(1789466576.588000000)",
+        "contactPerson:string"
+      ],
+      "createTime": "2026-09-15T10:02:56.639558Z",
+      "updateTime": "2026-09-15T10:02:56.639558Z",
+      "writePayload": {
+        "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+        "deletedAt": null,
+        "name": "شركة توريدة للاستيراد",
+        "address": {
+          "postalCode": "",
+          "line1": "القاهرة - مدينة نصر",
+          "state": "",
+          "country": "مصر",
+          "city": "القاهرة",
+          "line2": ""
+        },
+        "notes": "",
+        "phone": "01021877059",
+        "paymentTerms": "",
+        "createdAt": {
+          "_seconds": 1789466576,
+          "_nanoseconds": 588000000
+        },
+        "isActive": true,
+        "email": "",
+        "code": "SUP-004",
+        "taxId": "",
+        "updatedAt": {
+          "_seconds": 1789466576,
+          "_nanoseconds": 588000000
+        },
+        "contactPerson": "هالة"
+      }
+    },
+    {
+      "collection": "products",
+      "id": "cExJiu7CsVCfHgIXirWS",
+      "byteExactRoundTrip": true,
+      "fieldTypes": [
+        "name:string",
+        "deletedAt:null",
+        "unit:string",
+        "updatedAt:Timestamp(1789466434.734000000)",
+        "categoryId:string",
+        "notes:string",
+        "code:string",
+        "createdBy:string",
+        "barcode:string",
+        "description:string",
+        "createdAt:Timestamp(1789466434.734000000)",
+        "isActive:boolean",
+        "abcClass:string"
+      ],
+      "createTime": "2026-09-15T10:00:34.823827Z",
+      "updateTime": "2026-09-15T10:00:34.823827Z",
+      "writePayload": {
+        "name": "بي جي بي ار",
+        "deletedAt": null,
+        "unit": "كجم",
+        "updatedAt": {
+          "_seconds": 1789466434,
+          "_nanoseconds": 734000000
+        },
+        "categoryId": "xQ0bDMNXEO1ITQNtqS0o",
+        "notes": "",
+        "code": "PRD-004",
+        "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+        "barcode": "",
+        "description": "",
+        "createdAt": {
+          "_seconds": 1789466434,
+          "_nanoseconds": 734000000
+        },
+        "isActive": true,
+        "abcClass": "A"
+      }
+    }
+  ]
+}

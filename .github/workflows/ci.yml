@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Lint
+        # Previously absent from CI, so a lint regression could merge green.
+        # There is also no formatter or stylistic rule configured, which is why
+        # `npx eslint .` staying clean is a deliberate gate rather than a
+        # formality.
+        run: npm run lint
+      - name: Typecheck app
+        run: npx tsc -b
+      - name: Typecheck Vercel functions
+        run: npx tsc -p api/tsconfig.json
+      - name: Validate firestore.indexes.json (parse + no duplicates)
+        # The dedupe key includes queryScope because Firestore treats a
+        # COLLECTION-scope and a COLLECTION_GROUP-scope index over identical
+        # fields as two DISTINCT indexes. Omitting it would fail a legitimate
+        # pair (maintenance_work_orders declares :status ASC, scheduledDate ASC
+        # both ways).
+        run: node -e "const f=require('./firestore.indexes.json');const s=new Set();for(const i of f.indexes){const k=(i.queryScope||'COLLECTION')+':'+i.collectionGroup+':'+i.fields.map(x=>x.fieldPath+':'+x.order).join(',');if(s.has(k)){console.error('DUPLICATE INDEX: '+k);process.exit(1)}s.add(k)}console.log('indexes OK: '+f.indexes.length)"
+      - name: Composite index coverage (query shapes vs firestore.indexes.json)
+        run: node scripts/check-indexes.mjs
+      - name: Read-budget guard (no unbounded read on a user-facing path)
+        run: node scripts/check-read-budget.mjs
+      - name: Read-scope guard (registry proved; no NEW unbounded reads)
+        # Phase 1 read-budget work. The ratchet in scripts/read-budget-baseline.json
+        # fails if the number of unbounded reads carrying no registered scope goes
+        # UP, so the backlog can shrink but a new unbounded read cannot land. The
+        # registry itself is checked for a structural proof per entry, and can
+        # never name a transactional collection (NEVER_EXEMPT).
+        run: node scripts/check-read-scopes.mjs
+      - name: Currency-default guard (no hardcoded currency anywhere in src/)
+        # The company currency is configuration. It was hardcoded as 'SAR' in the
+        # invoice/payment/price-list form defaults and in nine service fallbacks,
+        # so an EGP deployment created documents labelled SAR — and because
+        # 'SAR' !== 'EGP', those documents took the foreign-currency conversion
+        # branch when posted, translating base-currency amounts.
+        run: node scripts/check-currency-defaults.mjs
+      - name: Validation guards (date writes, parent refs, journal account validation)
+        # Audited: 15 methods write a parent id without reading the parent; 44
+        # methods set a date field with no validation. firestore.rules calls
+        # exists() once in 4k lines. This guard catches all three classes:
+        # RULE1: date writes require assertNotInFuture/assertOnOrAfter/etc.
+        # RULE2: foreign keys require readParent/assertParentExists/getById.
+        # RULE3: journal postings require resolvePostingAccounts/getPostingAccounts.
+        run: node scripts/check-validation-guards.mjs
+      - name: Read-budget census is published (docs/READ-BUDGET.md)
+        run: node audit/static/generate-read-budget-doc.mjs --check
+      - name: Offline Firestore-I/O guard (static; no network)
+        run: npm run audit:offline
+      - name: Unit tests (Firestore-free project only)
+        # `vitest.config.ts` declares two projects. A bare `vitest run` selects
+        # BOTH, which includes the emulator-backed security rules, so
+        # `src/tests/firestore-io-gate.globalSetup.ts` refuses the session before
+        # any test file is collected. The Firestore-free project must be named.
+        run: npm run test:unit-only
+      - name: Security rules on the Firestore emulator
+        # This step genuinely performs Firestore I/O, so it must both select the
+        # `emulator` project explicitly and carry the gate's opt-in. The gate is a
+        # policy default, not a prohibition on the project that owns these tests.
+        #
+        # BOTH emulator files must be named. `vitest.config.ts` declares two, and
+        # this step previously ran only SecurityRules.test.ts, leaving
+        # SalesConfirm.rules.test.ts unexecuted in CI. That file is the regression
+        # guard for a bug that ALREADY REACHED PRODUCTION: `&& data.id ==
+        # reservationId` sat inside a named rules function where `{reservationId}`
+        # is out of scope, so the rule raised a Null-value error and the entire
+        # sales-order confirm transaction was denied atomically. A one-word change
+        # to validInventoryReservationSchema() would re-break sales-order
+        # confirmation while CI stayed green.
+        run: npx firebase emulators:exec --project demo-factory-erp --only firestore "FACTORY_ERP_ALLOW_FIRESTORE_IO=1 npx vitest run --project emulator"
+      - name: Build
+        run: npm run build

@@ -1,0 +1,347 @@
+<!DOCTYPE html><html lang="ar" dir="rtl" class="overflow-x-clip"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>الملف الشخصي — ELHAMD ERP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="b17b34dfc7c028c1===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#903F00',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B45309',
+        'light-on-primary-container': '#FFF1EB',
+        'light-secondary': '#006A63',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#99EFE5',
+        'light-on-secondary-container': '#006F67',
+        'light-tertiary': '#56565D',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#6F6E76',
+        'light-on-tertiary-container': '#F4F2FB',
+        'light-error': '#B91C1C',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000B',
+        'light-background': '#FFF8F5',
+        'light-on-background': '#1F1B17',
+        'light-surface': '#FFF8F5',
+        'light-surface-dim': '#E2D8D2',
+        'light-surface-bright': '#FFF8F5',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FCF2EB',
+        'light-surface-container': '#F6ECE6',
+        'light-surface-container-high': '#F0E6E0',
+        'light-surface-container-highest': '#EAE1DA',
+        'light-on-surface': '#1F1B17',
+        'light-surface-variant': '#FADDCE',
+        'light-on-surface-variant': '#564338',
+        'light-outline': '#897267',
+        'light-outline-variant': '#DDC1B3',
+        'light-inverse-surface': '#342F2B',
+        'light-inverse-on-surface': '#F9EFE8',
+        'light-inverse-primary': '#FFB68E',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'light-success': '#006D30',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#95F8A7',
+        'light-on-success-container': '#00210A',
+        'light-warning': '#AC3400',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FFDBD0',
+        'light-on-warning-container': '#390C00',
+        'light-info': '#006399',
+        'light-on-info': '#FFFFFF',
+        'light-info-container': '#CDE5FF',
+        'light-on-info-container': '#001D32',
+        'dark-primary': '#FFB68E',
+        'dark-on-primary': '#532200',
+        'dark-primary-container': '#B45309',
+        'dark-on-primary-container': '#FFF1EB',
+        'dark-secondary': '#80D5CB',
+        'dark-on-secondary': '#003733',
+        'dark-secondary-container': '#007068',
+        'dark-on-secondary-container': '#9AF0E5',
+        'dark-tertiary': '#C7C5CE',
+        'dark-on-tertiary': '#303037',
+        'dark-tertiary-container': '#6F6E76',
+        'dark-on-tertiary-container': '#F4F2FB',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000B',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#17130F',
+        'dark-on-background': '#EAE1DA',
+        'dark-surface': '#17130F',
+        'dark-surface-dim': '#17130F',
+        'dark-surface-bright': '#3E3834',
+        'dark-surface-container-lowest': '#110D0A',
+        'dark-surface-container-low': '#1F1B17',
+        'dark-surface-container': '#231F1B',
+        'dark-surface-container-high': '#2E2925',
+        'dark-surface-container-highest': '#393430',
+        'dark-on-surface': '#EAE1DA',
+        'dark-surface-variant': '#564338',
+        'dark-on-surface-variant': '#DDC1B3',
+        'dark-outline': '#A48C7F',
+        'dark-outline-variant': '#564338',
+        'dark-inverse-surface': '#EAE1DA',
+        'dark-inverse-on-surface': '#342F2B',
+        'dark-inverse-primary': '#9B4500',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+        'dark-success': '#79DB8D',
+        'dark-on-success': '#003916',
+        'dark-success-container': '#005323',
+        'dark-on-success-container': '#95F8A7',
+        'dark-warning': '#FFB59D',
+        'dark-on-warning': '#5D1800',
+        'dark-warning-container': '#832600',
+        'dark-on-warning-container': '#FFDBD0',
+        'dark-info': '#94CCFF',
+        'dark-on-info': '#003352',
+        'dark-info-container': '#004B74',
+        'dark-on-info-container': '#CDE5FF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alexandria"', 'sans-serif'],
+        'headline': ['"Alexandria"', 'sans-serif'],
+        'title': ['"Noto Sans Arabic"', 'sans-serif'],
+        'body': ['"Noto Sans Arabic"', 'sans-serif'],
+        'label': ['"Noto Sans Arabic"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '0px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body min-h-screen flex overflow-x-clip">
+
+  <aside id="app-sidebar" class="w-[264px] shrink-0 min-h-screen border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low hidden lg:flex flex-col justify-between">
+    <div class="flex flex-col">
+      <div class="h-16 px-gutter-lg flex items-center border-b border-light-outline-variant dark:border-dark-outline-variant">
+        <div class="flex items-center gap-gutter-sm">
+          <div class="w-8 h-8 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center font-headline text-title-md" aria-hidden="true">ح</div>
+          <div>
+            <div class="font-headline text-title-sm">ELHAMD ERP</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">v4.2 PLANT</div>
+          </div>
+        </div>
+      </div>
+      <nav aria-label="القائمة الرئيسية" class="p-gutter-md flex flex-col gap-gutter-lg">
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الرئيسية</div>
+          <a href="../dashboard/Dashboard.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span><span class="font-body text-body-md">لوحة التحكم</span></a>
+        </div>
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الإدارة والإعدادات</div>
+          <div class="flex flex-col gap-1 rounded-md bg-light-surface-container/60 dark:bg-dark-surface-container/60 p-1">
+            <a href="../users-roles/UsersRoles.html" class="flex items-center justify-between px-gutter-sm py-gutter-sm rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary">
+              <span class="flex items-center gap-gutter-sm"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">admin_panel_settings</span><span class="font-label text-label-md">الإدارة والإعدادات</span></span>
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">expand_less</span>
+            </a>
+            <div class="flex flex-col gap-0.5 pr-4 border-r border-light-outline-variant dark:border-dark-outline-variant mr-3">
+              <a href="../users-roles/UsersRoles.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">المستخدمون والصلاحيات</a>
+              <a href="../audit-logs/AuditLogs.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">سجل التدقيق</a>
+              <a href="#" aria-current="page" class="px-gutter-sm py-1.5 rounded font-label text-label-sm text-light-primary dark:text-dark-primary bg-light-primary/10 dark:bg-dark-primary/15">الملف الشخصي</a>
+              <a href="../change-password/ChangePassword.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">تغيير كلمة المرور</a>
+              <a href="../notifications/Notifications.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">الإشعارات</a>
+              <a href="../general-settings/GeneralSettings.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">الإعدادات العامة</a>
+            </div>
+          </div>
+        </div>
+      </nav>
+    </div>
+    <div class="p-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="material-symbols-outlined text-[20px] text-light-secondary dark:text-dark-secondary" aria-hidden="true">shield_person</span>
+        <div>
+          <div class="font-label text-label-sm">دور: مدير المصنع</div>
+          <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">13 / 14 وحدة مفعّلة</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="flex-1 flex flex-col min-w-0">
+    <header class="h-16 px-gutter-md sm:px-gutter-xl border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex items-center justify-between gap-gutter-md sticky top-0 z-20">
+      <div class="flex items-center gap-gutter-sm min-w-0">
+        <button type="button" onclick="toggleMobileNav()" aria-label="فتح القائمة" class="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded border border-light-outline-variant dark:border-dark-outline-variant"><span class="material-symbols-outlined text-[20px]">menu</span></button>
+        <nav aria-label="مسار التنقل" class="flex items-center gap-gutter-xs font-label text-label-md flex-wrap">
+          <a href="../dashboard/Dashboard.html" class="text-light-on-surface-variant dark:text-dark-on-surface-variant">الرئيسية</a>
+          <span aria-hidden="true">›</span>
+          <span>الإعدادات</span>
+          <span aria-hidden="true">›</span>
+          <span>الملف الشخصي</span>
+        </nav>
+      </div>
+      <div class="flex items-center gap-gutter-md shrink-0">
+        <button type="button" onclick="document.documentElement.classList.toggle(&#39;dark&#39;)" aria-label="تبديل الوضع" class="inline-flex items-center justify-center w-10 h-10 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px]">contrast</span></button>
+        <div class="flex items-center gap-gutter-sm pr-gutter-sm border-r border-light-outline-variant dark:border-dark-outline-variant">
+          <div class="w-8 h-8 rounded-full bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container flex items-center justify-center font-label text-label-md">طم</div>
+          <div class="hidden sm:block">
+            <div class="font-label text-label-sm">م. طارق المنصور</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">EMP-1042</div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="p-gutter-md sm:p-gutter-xl pb-24 flex flex-col gap-gutter-lg max-w-4xl">
+      <div>
+        <h1 class="font-headline text-headline-lg" data-design-text-token="headline-lg">الملف الشخصي</h1>
+        <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">عرض بيانات الهوية الوظيفية وتحديث الاسم ورقم الهاتف</p>
+      </div>
+
+      <!-- Success / Error Banners -->
+      <div id="profile-success" hidden class="p-gutter-md rounded-md border border-light-success/40 bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container flex items-center gap-2">
+        <span class="material-symbols-outlined">check_circle</span>
+        <span class="font-body text-body-md">تم حفظ تعديلات الملف الشخصي بنجاح.</span>
+      </div>
+      <div id="profile-error" hidden class="p-gutter-md rounded-md border border-light-error/40 bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container flex items-center gap-2">
+        <span class="material-symbols-outlined">error</span>
+        <span id="profile-error-msg" class="font-body text-body-md">يرجى إدخال الاسم الكامل ورقم هاتف صحيح.</span>
+      </div>
+
+      <!-- Identity Card -->
+      <section class="p-gutter-lg rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-gutter-md">
+        <div class="flex items-center gap-gutter-md">
+          <div class="w-14 h-14 rounded-full bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container flex items-center justify-center font-headline text-title-lg">طم</div>
+          <div>
+            <h2 class="font-headline text-title-lg">م. طارق المنصور</h2>
+            <span class="px-2.5 py-0.5 rounded-full bg-light-primary-container text-light-on-primary-container dark:bg-dark-primary-container dark:text-dark-on-primary-container font-label text-label-sm">مدير المصنع</span>
+          </div>
+        </div>
+        <dl class="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md pt-gutter-sm border-t border-light-outline-variant dark:border-dark-outline-variant">
+          <div>
+            <dt class="font-label text-label-sm text-light-on-surface-variant">البريد الإلكتروني</dt>
+            <dd class="font-mono text-body-md" dir="ltr">t.mansour@elhamd-erp.eg</dd>
+          </div>
+          <div>
+            <dt class="font-label text-label-sm text-light-on-surface-variant">الدور الوظيفي</dt>
+            <dd class="font-body text-body-md">مدير المصنع (Plant Manager)</dd>
+          </div>
+          <div>
+            <dt class="font-label text-label-sm text-light-on-surface-variant">تاريخ إنشاء الحساب</dt>
+            <dd class="font-mono text-body-md" dir="ltr">2024-03-12</dd>
+          </div>
+        </dl>
+      </section>
+
+      <!-- Edit Card -->
+      <section class="p-gutter-lg rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-gutter-md">
+        <h2 class="font-headline text-title-lg">تعديل البيانات الشخصية</h2>
+        <form onsubmit="saveProfile(event)" onreset="hideBanners()" class="flex flex-col gap-gutter-md">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+            <div class="flex flex-col gap-1">
+              <label for="p-name" class="font-label text-label-sm">الاسم الكامل</label>
+              <input id="p-name" type="text" value="م. طارق المنصور" class="min-h-[44px] px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-body text-body-md">
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="p-phone" class="font-label text-label-sm">رقم الهاتف</label>
+              <input id="p-phone" type="tel" dir="ltr" value="+20 100 452 8890" class="min-h-[44px] px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-mono text-body-md">
+            </div>
+          </div>
+          <div class="flex justify-end gap-gutter-sm pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+            <button type="reset" class="min-h-[44px] px-gutter-lg rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md">إعادة تعيين</button>
+            <button type="submit" class="min-h-[44px] px-gutter-lg rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-lg">حفظ التعديلات</button>
+          </div>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <div id="mobile-nav" hidden class="fixed inset-0 z-50 bg-black/50 lg:hidden flex">
+    <div class="w-[264px] bg-light-surface-container-low dark:bg-dark-surface-container-low h-full p-gutter-md flex flex-col gap-2">
+      <div class="flex items-center justify-between pb-2 border-b border-light-outline-variant"><span class="font-headline text-title-sm">ELHAMD ERP</span><button type="button" onclick="toggleMobileNav()"><span class="material-symbols-outlined">close</span></button></div>
+      <a href="../audit-logs/AuditLogs.html" class="px-3 py-2 rounded font-body text-body-md">سجل التدقيق</a>
+      <a href="#" class="px-3 py-2 rounded bg-light-primary text-light-on-primary font-label text-label-md">الملف الشخصي</a>
+    </div>
+  </div>
+
+  <script>
+    function toggleMobileNav() { document.getElementById('mobile-nav').hidden = !document.getElementById('mobile-nav').hidden; }
+    function hideBanners() {
+      document.getElementById('profile-success').hidden = true;
+      document.getElementById('profile-error').hidden = true;
+    }
+    function saveProfile(e) {
+      e.preventDefault();
+      hideBanners();
+      const n = document.getElementById('p-name').value.trim();
+      const p = document.getElementById('p-phone').value.trim();
+      if (!n || p.length < 8) {
+        document.getElementById('profile-error').hidden = false;
+        return;
+      }
+      document.getElementById('profile-success').hidden = false;
+    }
+  </script>
+
+
+</body></html>

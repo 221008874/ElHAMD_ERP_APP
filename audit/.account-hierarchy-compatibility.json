@@ -1,0 +1,1214 @@
+{
+  "generatedAt": "2026-09-29T03:20:12.371Z",
+  "project": "elhamd-erp-b755a",
+  "mode": "READ_ONLY_INVESTIGATION",
+  "step1_staticTrace": {
+    "enforcementSites": [
+      {
+        "method": "createAccount",
+        "line": 153,
+        "source": "if (!code.startsWith(parent.code)) {",
+        "throws": "throw new Error( `رقم الحساب \"${code}\" يجب أن يبدأ بـ \"${parent.code}\" (رمز الحساب الأب)` ); }"
+      },
+      {
+        "method": "updateAccount",
+        "line": 207,
+        "source": "if (parent && !code.startsWith(parent.code)) {",
+        "throws": "throw new Error( `رقم الحساب \"${code}\" يجب أن يبدأ بـ \"${parent.code}\" (رمز الحساب الأب)` ); }"
+      }
+    ],
+    "enforcementCount": 2,
+    "rulesAccountsBlock": {
+      "line": 2522,
+      "body": "      allow read: if hasPerm('accounting:read');\n      allow create: if hasPerm('accounting:write');\n      allow update: if hasPerm('accounting:write');\n      // No hard delete. Posted journal entries reference account ids, and\n      // AccountingReportService.getReportAccounts() synthesises a placeholder\n      // with an empty accountType for any account id missing from the chart;\n      // every report section filter requires a real accountType, so a deleted\n      // account's balance silently vanishes from the balance sheet and income\n      // statement while remaining in the trial balance. AccountingService only\n      // ever soft-deletes, and it refuses first when the account has journal\n      // references or a non-zero balance.\n      allow delete: if false;"
+    },
+    "rulesConstrainHierarchy": false,
+    "seedChart": {
+      "totalEntries": 40,
+      "parentedPairs": 35,
+      "prefixViolations": [
+        {
+          "child": "1100",
+          "parent": "1000",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "1110",
+          "parent": "1100",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "1120",
+          "parent": "1100",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "1130",
+          "parent": "1100",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "1140",
+          "parent": "1100",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "1160",
+          "parent": "1100",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "1141",
+          "parent": "1140",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "1145",
+          "parent": "1140",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "1150",
+          "parent": "1140",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "1200",
+          "parent": "1000",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "1210",
+          "parent": "1200",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "1220",
+          "parent": "1200",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "1230",
+          "parent": "1200",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "1290",
+          "parent": "1000",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "1291",
+          "parent": "1290",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "1292",
+          "parent": "1290",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "1293",
+          "parent": "1290",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "2100",
+          "parent": "2000",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "2110",
+          "parent": "2100",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "2120",
+          "parent": "2100",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "2130",
+          "parent": "2100",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "2200",
+          "parent": "2000",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "2210",
+          "parent": "2200",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "3100",
+          "parent": "3000",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "3200",
+          "parent": "3000",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "4100",
+          "parent": "4000",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "5100",
+          "parent": "5000",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "5200",
+          "parent": "5000",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "5300",
+          "parent": "5000",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "5400",
+          "parent": "5000",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "5500",
+          "parent": "5000",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "5600",
+          "parent": "5000",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "5700",
+          "parent": "5000",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "5800",
+          "parent": "5000",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        },
+        {
+          "child": "5900",
+          "parent": "5000",
+          "startsWith": false,
+          "parentDeclaredInChart": true
+        }
+      ],
+      "verdict": "DEFAULT_CHART itself contains 35 pair(s) the validator would reject"
+    }
+  },
+  "step2_liveChart": {
+    "accountCount": 30,
+    "noParentId": [
+      "5Le42VrEiHoEKAfX0oPd",
+      "BQyHJ9khRlCtMepJSOm3",
+      "JCb2AxJvB5UKi6gjLWF1"
+    ],
+    "parented": 27,
+    "danglingParent": [
+      {
+        "childId": "0fpuyZrrNamSZyQzi6aj",
+        "childCode": "53003",
+        "childName": "رواتب المشرفين",
+        "parentId": "Rq0Js5Ze7jYgRQqCVTeN",
+        "parentCode": null,
+        "parentName": null,
+        "parentResolves": false,
+        "startsWith": null,
+        "level": 3,
+        "isGroup": true
+      },
+      {
+        "childId": "1PvQN7CQ2jFbFl7QFqja",
+        "childCode": "2200",
+        "childName": "الخصوم غير المتداولة",
+        "parentId": "cobJEhshVEB4NDG2bFot",
+        "parentCode": null,
+        "parentName": null,
+        "parentResolves": false,
+        "startsWith": null,
+        "level": 2,
+        "isGroup": true
+      },
+      {
+        "childId": "1wZ3qeitaTKvEuOsp9ND",
+        "childCode": "2100",
+        "childName": "الخصوم المتداولة",
+        "parentId": "cobJEhshVEB4NDG2bFot",
+        "parentCode": null,
+        "parentName": null,
+        "parentResolves": false,
+        "startsWith": null,
+        "level": 2,
+        "isGroup": true
+      },
+      {
+        "childId": "3DC66E0rj5BIVYBaLSYR",
+        "childCode": "1160",
+        "childName": "ضريبة القيمة المضافة المدينة",
+        "parentId": "j4FHgRyxMKdYMgyPGKhC",
+        "parentCode": null,
+        "parentName": null,
+        "parentResolves": false,
+        "startsWith": null,
+        "level": 3,
+        "isGroup": false
+      },
+      {
+        "childId": "5YQ9SC1lw2X36TS3yh2o",
+        "childCode": "1140",
+        "childName": "المخزون",
+        "parentId": "j4FHgRyxMKdYMgyPGKhC",
+        "parentCode": null,
+        "parentName": null,
+        "parentResolves": false,
+        "startsWith": null,
+        "level": 3,
+        "isGroup": true
+      },
+      {
+        "childId": "EHc8HIKSlUrJwzL29LZE",
+        "childCode": "1292",
+        "childName": "إهلاك الآلات والمعدات",
+        "parentId": "Q4cJANrinLfeSgKXBKs0",
+        "parentCode": null,
+        "parentName": null,
+        "parentResolves": false,
+        "startsWith": null,
+        "level": 3,
+        "isGroup": false
+      },
+      {
+        "childId": "Ep35bqfpWT1Fo0sVvLBa",
+        "childCode": "1130",
+        "childName": "حسابات القبض",
+        "parentId": "j4FHgRyxMKdYMgyPGKhC",
+        "parentCode": null,
+        "parentName": null,
+        "parentResolves": false,
+        "startsWith": null,
+        "level": 3,
+        "isGroup": false
+      },
+      {
+        "childId": "KTkT31unw7iuqeT7AWXK",
+        "childCode": "1220",
+        "childName": "الآلات والمعدات",
+        "parentId": "jVjOAyybskmwG1T3Ssmn",
+        "parentCode": null,
+        "parentName": null,
+        "parentResolves": false,
+        "startsWith": null,
+        "level": 3,
+        "isGroup": false
+      }
+    ],
+    "prefixViolations": [
+      {
+        "childId": "0XRyzV5JvwlyjKTimKor",
+        "childCode": "5800",
+        "childName": "مصروف الإهلاك",
+        "parentId": "5Le42VrEiHoEKAfX0oPd",
+        "parentCode": "5000",
+        "parentName": "المصروفات",
+        "parentResolves": true,
+        "startsWith": false,
+        "level": 2,
+        "isGroup": false
+      },
+      {
+        "childId": "1sRd7VT9cxyXaJWAHeg6",
+        "childCode": "2110",
+        "childName": "حسابات الدفع",
+        "parentId": "1wZ3qeitaTKvEuOsp9ND",
+        "parentCode": "2100",
+        "parentName": "الخصوم المتداولة",
+        "parentResolves": true,
+        "startsWith": false,
+        "level": 3,
+        "isGroup": false
+      },
+      {
+        "childId": "2qNunSgHxQF7JKySEWq5",
+        "childCode": "2120",
+        "childName": "الاستحقاقات",
+        "parentId": "1wZ3qeitaTKvEuOsp9ND",
+        "parentCode": "2100",
+        "parentName": "الخصوم المتداولة",
+        "parentResolves": true,
+        "startsWith": false,
+        "level": 3,
+        "isGroup": false
+      },
+      {
+        "childId": "3xBGmVSx0DJ5b4Gzvoq8",
+        "childCode": "5600",
+        "childName": "البواقي الإنتاجية",
+        "parentId": "5Le42VrEiHoEKAfX0oPd",
+        "parentCode": "5000",
+        "parentName": "المصروفات",
+        "parentResolves": true,
+        "startsWith": false,
+        "level": 2,
+        "isGroup": false
+      },
+      {
+        "childId": "4XIwyTeSElOqSnYTwCiF",
+        "childCode": "5900",
+        "childName": "خسارة التخلص من الأصول",
+        "parentId": "5Le42VrEiHoEKAfX0oPd",
+        "parentCode": "5000",
+        "parentName": "المصروفات",
+        "parentResolves": true,
+        "startsWith": false,
+        "level": 2,
+        "isGroup": false
+      },
+      {
+        "childId": "AvIhBSINRPYQPRJjHd8F",
+        "childCode": "5700",
+        "childName": "فروقات التكلفة الإنتاجية",
+        "parentId": "5Le42VrEiHoEKAfX0oPd",
+        "parentCode": "5000",
+        "parentName": "المصروفات",
+        "parentResolves": true,
+        "startsWith": false,
+        "level": 2,
+        "isGroup": false
+      },
+      {
+        "childId": "BTaXkUhXxSIVM0OQFIz8",
+        "childCode": "5400",
+        "childName": "الإيجار والمرافق",
+        "parentId": "5Le42VrEiHoEKAfX0oPd",
+        "parentCode": "5000",
+        "parentName": "المصروفات",
+        "parentResolves": true,
+        "startsWith": false,
+        "level": 2,
+        "isGroup": false
+      },
+      {
+        "childId": "D310EUwrROcD7A0pvaG8",
+        "childCode": "1145",
+        "childName": "المخزون تحت التشغيل (WIP)",
+        "parentId": "5YQ9SC1lw2X36TS3yh2o",
+        "parentCode": "1140",
+        "parentName": "المخزون",
+        "parentResolves": true,
+        "startsWith": false,
+        "level": 4,
+        "isGroup": false
+      },
+      {
+        "childId": "H3nMYedoiDqgMptGq4XF",
+        "childCode": "2210",
+        "childName": "القروض طويلة الأجل",
+        "parentId": "1PvQN7CQ2jFbFl7QFqja",
+        "parentCode": "2200",
+        "parentName": "الخصوم غير المتداولة",
+        "parentResolves": true,
+        "startsWith": false,
+        "level": 3,
+        "isGroup": false
+      },
+      {
+        "childId": "Hj1VzSZOHpKplhIot3sz",
+        "childCode": "5500",
+        "childName": "مصروفات التصنيع",
+        "parentId": "5Le42VrEiHoEKAfX0oPd",
+        "parentCode": "5000",
+        "parentName": "المصروفات",
+        "parentResolves": true,
+        "startsWith": false,
+        "level": 2,
+        "isGroup": false
+      }
+    ],
+    "conforming": [
+      {
+        "childId": "1jAwOIxJMhP8z1JMDu3S",
+        "childCode": "55004",
+        "childName": "صيانة المصنع",
+        "parentId": "Hj1VzSZOHpKplhIot3sz",
+        "parentCode": "5500",
+        "parentName": "مصروفات التصنيع",
+        "parentResolves": true,
+        "startsWith": true,
+        "level": 3,
+        "isGroup": true
+      },
+      {
+        "childId": "5322kktRsNan9NhY7UrK",
+        "childCode": "54002",
+        "childName": "كهرباء ومياه",
+        "parentId": "BTaXkUhXxSIVM0OQFIz8",
+        "parentCode": "5400",
+        "parentName": "الإيجار والمرافق",
+        "parentResolves": true,
+        "startsWith": true,
+        "level": 3,
+        "isGroup": true
+      },
+      {
+        "childId": "7VY2DLpQmJ7KcshdEC7S",
+        "childCode": "55003",
+        "childName": "كهرباء ومياه للمصنع",
+        "parentId": "Hj1VzSZOHpKplhIot3sz",
+        "parentCode": "5500",
+        "parentName": "مصروفات التصنيع",
+        "parentResolves": true,
+        "startsWith": true,
+        "level": 3,
+        "isGroup": true
+      },
+      {
+        "childId": "80eQsiiyq0JChNlZLA5m",
+        "childCode": "11401",
+        "childName": "مواد التعبئة والتغليف",
+        "parentId": "5YQ9SC1lw2X36TS3yh2o",
+        "parentCode": "1140",
+        "parentName": "المخزون",
+        "parentResolves": true,
+        "startsWith": true,
+        "level": 4,
+        "isGroup": true
+      },
+      {
+        "childId": "8w8Tm9ZTes6K3aF8FQuF",
+        "childCode": "55006",
+        "childName": "مصروفات صناعية اخري",
+        "parentId": "Hj1VzSZOHpKplhIot3sz",
+        "parentCode": "5500",
+        "parentName": "مصروفات التصنيع",
+        "parentResolves": true,
+        "startsWith": true,
+        "level": 3,
+        "isGroup": true
+      },
+      {
+        "childId": "9FqQ83T27wHgsSxMfoJX",
+        "childCode": "54004",
+        "childName": "انترنت واتصالات",
+        "parentId": "BTaXkUhXxSIVM0OQFIz8",
+        "parentCode": "5400",
+        "parentName": "الإيجار والمرافق",
+        "parentResolves": true,
+        "startsWith": true,
+        "level": 3,
+        "isGroup": true
+      },
+      {
+        "childId": "9y5X6uB09NkLdZEVg7J9",
+        "childCode": "54001",
+        "childName": "ايجار المصنع",
+        "parentId": "BTaXkUhXxSIVM0OQFIz8",
+        "parentCode": "5400",
+        "parentName": "الإيجار والمرافق",
+        "parentResolves": true,
+        "startsWith": true,
+        "level": 3,
+        "isGroup": true
+      },
+      {
+        "childId": "AidaAyueFt5rquED8whR",
+        "childCode": "55002",
+        "childName": "أجور صناعية غير مباشرة",
+        "parentId": "Hj1VzSZOHpKplhIot3sz",
+        "parentCode": "5500",
+        "parentName": "مصروفات التصنيع",
+        "parentResolves": true,
+        "startsWith": true,
+        "level": 3,
+        "isGroup": true
+      },
+      {
+        "childId": "FsXzTPvDHbuU0TTeUcTZ",
+        "childCode": "54005",
+        "childName": "خدمات ومرافق اخري",
+        "parentId": "BTaXkUhXxSIVM0OQFIz8",
+        "parentCode": "5400",
+        "parentName": "الإيجار والمرافق",
+        "parentResolves": true,
+        "startsWith": true,
+        "level": 3,
+        "isGroup": true
+      }
+    ],
+    "totals": {
+      "parented": 27,
+      "prefixViolations": 10,
+      "danglingParent": 8,
+      "conforming": 9,
+      "violationRateOfResolvable": 0.5263157894736842
+    }
+  },
+  "step3_recoveredChart": [
+    {
+      "id": "j4FHgRyxMKdYMgyPGKhC",
+      "present": true,
+      "code": "1100",
+      "name": "الأصول المتداولة",
+      "accountType": "asset",
+      "level": 2,
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "parentId": "kiRqcLHJBbdb2y1Y61Rm",
+      "parentCode": "1000",
+      "parentName": "الأصول",
+      "parentIdResolvesInSnapshot": true,
+      "parentIdResolvesLive": false,
+      "parentIdInRestoreSet": false,
+      "accountTypeMatchesParent": true,
+      "childStartsWithParent": false,
+      "parentIsGroup": true,
+      "payloadSha256": "079897ba5dad2b653aa4d9db6de8a0e1c6115ba322b7105371ec6005f90c3373"
+    },
+    {
+      "id": "YUOvA3l80OYR1ArEGStH",
+      "present": true,
+      "code": "1110",
+      "name": "النقدية",
+      "accountType": "asset",
+      "level": 3,
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "parentId": "j4FHgRyxMKdYMgyPGKhC",
+      "parentCode": "1100",
+      "parentName": "الأصول المتداولة",
+      "parentIdResolvesInSnapshot": true,
+      "parentIdResolvesLive": false,
+      "parentIdInRestoreSet": true,
+      "accountTypeMatchesParent": true,
+      "childStartsWithParent": false,
+      "parentIsGroup": true,
+      "payloadSha256": "5396d56893e857a224a41fcbc870bd17f87deaeb33884277d8bde4469bc6a72f"
+    },
+    {
+      "id": "rqpvvWgJ1Yomx9FefAMq",
+      "present": true,
+      "code": "1120",
+      "name": "البنوك",
+      "accountType": "asset",
+      "level": 3,
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "parentId": "j4FHgRyxMKdYMgyPGKhC",
+      "parentCode": "1100",
+      "parentName": "الأصول المتداولة",
+      "parentIdResolvesInSnapshot": true,
+      "parentIdResolvesLive": false,
+      "parentIdInRestoreSet": true,
+      "accountTypeMatchesParent": true,
+      "childStartsWithParent": false,
+      "parentIsGroup": true,
+      "payloadSha256": "b8e40d00ddeb11a07f8addd7e4171675a8dffeecb02ab9c0e466df7c22b1b84c"
+    },
+    {
+      "id": "nBMrm9Uxq9dBgIghg6uq",
+      "present": true,
+      "code": "1141",
+      "name": "المواد الخام",
+      "accountType": "asset",
+      "level": 4,
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "parentId": "5YQ9SC1lw2X36TS3yh2o",
+      "parentCode": "1140",
+      "parentName": "المخزون",
+      "parentIdResolvesInSnapshot": true,
+      "parentIdResolvesLive": true,
+      "parentIdInRestoreSet": false,
+      "accountTypeMatchesParent": true,
+      "childStartsWithParent": false,
+      "parentIsGroup": true,
+      "payloadSha256": "9e1dccc8d0dc020f1aaf61dd0064404f1832ba3d0a05de02798584ea6a543777"
+    },
+    {
+      "id": "aVQjFgk5DdgVFid0n331",
+      "present": true,
+      "code": "1150",
+      "name": "البضائع التامة الصنع",
+      "accountType": "asset",
+      "level": 4,
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "parentId": "5YQ9SC1lw2X36TS3yh2o",
+      "parentCode": "1140",
+      "parentName": "المخزون",
+      "parentIdResolvesInSnapshot": true,
+      "parentIdResolvesLive": true,
+      "parentIdInRestoreSet": false,
+      "accountTypeMatchesParent": true,
+      "childStartsWithParent": false,
+      "parentIsGroup": true,
+      "payloadSha256": "63759fb6c93e1bcac978cf08a72620a55e78833a31df4e5e2b071f78cb0c56f3"
+    },
+    {
+      "id": "hesd3YwJ2wtBmpo4d1ej",
+      "present": true,
+      "code": "3200",
+      "name": "الأرباح المحتجزة",
+      "accountType": "equity",
+      "level": 2,
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "parentId": "JCb2AxJvB5UKi6gjLWF1",
+      "parentCode": "3000",
+      "parentName": "حقوق الملكية",
+      "parentIdResolvesInSnapshot": true,
+      "parentIdResolvesLive": true,
+      "parentIdInRestoreSet": false,
+      "accountTypeMatchesParent": true,
+      "childStartsWithParent": false,
+      "parentIsGroup": true,
+      "payloadSha256": "1c8538e5ab92864a61e9fe26008cc0f6441e6c3fcb3cc89db42bc60f7ff81cff"
+    },
+    {
+      "id": "ktKAnOYOuoEzxIkVXRZP",
+      "present": true,
+      "code": "4100",
+      "name": "إيرادات المبيعات",
+      "accountType": "revenue",
+      "level": 2,
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "parentId": "BQyHJ9khRlCtMepJSOm3",
+      "parentCode": "4000",
+      "parentName": "الإيرادات",
+      "parentIdResolvesInSnapshot": true,
+      "parentIdResolvesLive": true,
+      "parentIdInRestoreSet": false,
+      "accountTypeMatchesParent": true,
+      "childStartsWithParent": false,
+      "parentIsGroup": true,
+      "payloadSha256": "5e61fcba3196bcc1fe0e3c5314b31dbd3042d3ebf3e04685015d74e2e617148b"
+    },
+    {
+      "id": "bseoSi9aAwSX1rCcnuf1",
+      "present": true,
+      "code": "5100",
+      "name": "تكلفة البضاعة المباعة",
+      "accountType": "expense",
+      "level": 2,
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "parentId": "5Le42VrEiHoEKAfX0oPd",
+      "parentCode": "5000",
+      "parentName": "المصروفات",
+      "parentIdResolvesInSnapshot": true,
+      "parentIdResolvesLive": true,
+      "parentIdInRestoreSet": false,
+      "accountTypeMatchesParent": true,
+      "childStartsWithParent": false,
+      "parentIsGroup": true,
+      "payloadSha256": "c872c8789d9ba8e1168cb636f295cb7d76c02e094c8fd1856f0e76f85fb52fa3"
+    },
+    {
+      "id": "wABKimc8m5M2RMO9XWua",
+      "present": true,
+      "code": "2130",
+      "name": "ضريبة القيمة المضافة الدائنة",
+      "accountType": "liability",
+      "level": 3,
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "parentId": "1wZ3qeitaTKvEuOsp9ND",
+      "parentCode": "2100",
+      "parentName": "الخصوم المتداولة",
+      "parentIdResolvesInSnapshot": true,
+      "parentIdResolvesLive": true,
+      "parentIdInRestoreSet": false,
+      "accountTypeMatchesParent": true,
+      "childStartsWithParent": false,
+      "parentIsGroup": true,
+      "payloadSha256": "8ee4bc9db26ff59349fb5dcdba9a10deb6033f142b8836619f1e02fa2dc52381"
+    }
+  ],
+  "step5_simulation": {
+    "note": "The createAccount source is executed verbatim. parentAvailable=false means the prefix check never ran because the parent was not present, so ACCEPTED there is an environment artefact, not a validation pass.",
+    "parentFirst": [
+      {
+        "id": "j4FHgRyxMKdYMgyPGKhC",
+        "code": "1100",
+        "name": "الأصول المتداولة",
+        "order": "parent-first",
+        "parentIdProvided": null,
+        "outcome": "ACCEPTED",
+        "reason": null
+      },
+      {
+        "id": "YUOvA3l80OYR1ArEGStH",
+        "code": "1110",
+        "name": "النقدية",
+        "order": "parent-first",
+        "parentIdProvided": "sim-001",
+        "outcome": "REJECTED",
+        "reason": "رقم الحساب \"1110\" يجب أن يبدأ بـ \"1100\" (رمز الحساب الأب)"
+      },
+      {
+        "id": "rqpvvWgJ1Yomx9FefAMq",
+        "code": "1120",
+        "name": "البنوك",
+        "order": "parent-first",
+        "parentIdProvided": "sim-001",
+        "outcome": "REJECTED",
+        "reason": "رقم الحساب \"1120\" يجب أن يبدأ بـ \"1100\" (رمز الحساب الأب)"
+      },
+      {
+        "id": "nBMrm9Uxq9dBgIghg6uq",
+        "code": "1141",
+        "name": "المواد الخام",
+        "order": "parent-first",
+        "parentIdProvided": null,
+        "outcome": "ACCEPTED",
+        "reason": null
+      },
+      {
+        "id": "aVQjFgk5DdgVFid0n331",
+        "code": "1150",
+        "name": "البضائع التامة الصنع",
+        "order": "parent-first",
+        "parentIdProvided": null,
+        "outcome": "ACCEPTED",
+        "reason": null
+      },
+      {
+        "id": "hesd3YwJ2wtBmpo4d1ej",
+        "code": "3200",
+        "name": "الأرباح المحتجزة",
+        "order": "parent-first",
+        "parentIdProvided": null,
+        "outcome": "ACCEPTED",
+        "reason": null
+      },
+      {
+        "id": "ktKAnOYOuoEzxIkVXRZP",
+        "code": "4100",
+        "name": "إيرادات المبيعات",
+        "order": "parent-first",
+        "parentIdProvided": null,
+        "outcome": "ACCEPTED",
+        "reason": null
+      },
+      {
+        "id": "bseoSi9aAwSX1rCcnuf1",
+        "code": "5100",
+        "name": "تكلفة البضاعة المباعة",
+        "order": "parent-first",
+        "parentIdProvided": null,
+        "outcome": "ACCEPTED",
+        "reason": null
+      },
+      {
+        "id": "wABKimc8m5M2RMO9XWua",
+        "code": "2130",
+        "name": "ضريبة القيمة المضافة الدائنة",
+        "order": "parent-first",
+        "parentIdProvided": null,
+        "outcome": "ACCEPTED",
+        "reason": null
+      }
+    ],
+    "withLiveParentsPreSeeded": [
+      {
+        "id": "YUOvA3l80OYR1ArEGStH",
+        "code": "1110",
+        "name": "النقدية",
+        "scenario": "live parents pre-seeded",
+        "parentIdProvided": null,
+        "outcome": "ACCEPTED",
+        "reason": null
+      },
+      {
+        "id": "rqpvvWgJ1Yomx9FefAMq",
+        "code": "1120",
+        "name": "البنوك",
+        "scenario": "live parents pre-seeded",
+        "parentIdProvided": null,
+        "outcome": "ACCEPTED",
+        "reason": null
+      },
+      {
+        "id": "nBMrm9Uxq9dBgIghg6uq",
+        "code": "1141",
+        "name": "المواد الخام",
+        "scenario": "live parents pre-seeded",
+        "parentIdProvided": "live-5YQ9SC1lw2X36TS3yh2o",
+        "outcome": "REJECTED",
+        "reason": "رقم الحساب \"1141\" يجب أن يبدأ بـ \"1140\" (رمز الحساب الأب)"
+      },
+      {
+        "id": "aVQjFgk5DdgVFid0n331",
+        "code": "1150",
+        "name": "البضائع التامة الصنع",
+        "scenario": "live parents pre-seeded",
+        "parentIdProvided": "live-5YQ9SC1lw2X36TS3yh2o",
+        "outcome": "REJECTED",
+        "reason": "رقم الحساب \"1150\" يجب أن يبدأ بـ \"1140\" (رمز الحساب الأب)"
+      },
+      {
+        "id": "hesd3YwJ2wtBmpo4d1ej",
+        "code": "3200",
+        "name": "الأرباح المحتجزة",
+        "scenario": "live parents pre-seeded",
+        "parentIdProvided": "live-JCb2AxJvB5UKi6gjLWF1",
+        "outcome": "REJECTED",
+        "reason": "رقم الحساب \"3200\" يجب أن يبدأ بـ \"3000\" (رمز الحساب الأب)"
+      },
+      {
+        "id": "ktKAnOYOuoEzxIkVXRZP",
+        "code": "4100",
+        "name": "إيرادات المبيعات",
+        "scenario": "live parents pre-seeded",
+        "parentIdProvided": "live-BQyHJ9khRlCtMepJSOm3",
+        "outcome": "REJECTED",
+        "reason": "رقم الحساب \"4100\" يجب أن يبدأ بـ \"4000\" (رمز الحساب الأب)"
+      },
+      {
+        "id": "bseoSi9aAwSX1rCcnuf1",
+        "code": "5100",
+        "name": "تكلفة البضاعة المباعة",
+        "scenario": "live parents pre-seeded",
+        "parentIdProvided": "live-5Le42VrEiHoEKAfX0oPd",
+        "outcome": "REJECTED",
+        "reason": "رقم الحساب \"5100\" يجب أن يبدأ بـ \"5000\" (رمز الحساب الأب)"
+      },
+      {
+        "id": "wABKimc8m5M2RMO9XWua",
+        "code": "2130",
+        "name": "ضريبة القيمة المضافة الدائنة",
+        "scenario": "live parents pre-seeded",
+        "parentIdProvided": "live-1wZ3qeitaTKvEuOsp9ND",
+        "outcome": "REJECTED",
+        "reason": "رقم الحساب \"2130\" يجب أن يبدأ بـ \"2100\" (رمز الحساب الأب)"
+      }
+    ],
+    "withFullRecoveredChart": [
+      {
+        "id": "j4FHgRyxMKdYMgyPGKhC",
+        "code": "1100",
+        "name": "الأصول المتداولة",
+        "scenario": "full recovered 62-account chart pre-seeded",
+        "parentAvailable": true,
+        "parentCode": "1000",
+        "outcome": "REJECTED",
+        "reason": "رقم الحساب \"1100\" يجب أن يبدأ بـ \"1000\" (رمز الحساب الأب)"
+      },
+      {
+        "id": "YUOvA3l80OYR1ArEGStH",
+        "code": "1110",
+        "name": "النقدية",
+        "scenario": "full recovered 62-account chart pre-seeded",
+        "parentAvailable": false,
+        "parentCode": "1100",
+        "outcome": "ACCEPTED",
+        "reason": null
+      },
+      {
+        "id": "rqpvvWgJ1Yomx9FefAMq",
+        "code": "1120",
+        "name": "البنوك",
+        "scenario": "full recovered 62-account chart pre-seeded",
+        "parentAvailable": false,
+        "parentCode": "1100",
+        "outcome": "ACCEPTED",
+        "reason": null
+      },
+      {
+        "id": "nBMrm9Uxq9dBgIghg6uq",
+        "code": "1141",
+        "name": "المواد الخام",
+        "scenario": "full recovered 62-account chart pre-seeded",
+        "parentAvailable": true,
+        "parentCode": "1140",
+        "outcome": "REJECTED",
+        "reason": "رقم الحساب \"1141\" يجب أن يبدأ بـ \"1140\" (رمز الحساب الأب)"
+      },
+      {
+        "id": "aVQjFgk5DdgVFid0n331",
+        "code": "1150",
+        "name": "البضائع التامة الصنع",
+        "scenario": "full recovered 62-account chart pre-seeded",
+        "parentAvailable": true,
+        "parentCode": "1140",
+        "outcome": "REJECTED",
+        "reason": "رقم الحساب \"1150\" يجب أن يبدأ بـ \"1140\" (رمز الحساب الأب)"
+      },
+      {
+        "id": "hesd3YwJ2wtBmpo4d1ej",
+        "code": "3200",
+        "name": "الأرباح المحتجزة",
+        "scenario": "full recovered 62-account chart pre-seeded",
+        "parentAvailable": true,
+        "parentCode": "3000",
+        "outcome": "REJECTED",
+        "reason": "رقم الحساب \"3200\" يجب أن يبدأ بـ \"3000\" (رمز الحساب الأب)"
+      },
+      {
+        "id": "ktKAnOYOuoEzxIkVXRZP",
+        "code": "4100",
+        "name": "إيرادات المبيعات",
+        "scenario": "full recovered 62-account chart pre-seeded",
+        "parentAvailable": true,
+        "parentCode": "4000",
+        "outcome": "REJECTED",
+        "reason": "رقم الحساب \"4100\" يجب أن يبدأ بـ \"4000\" (رمز الحساب الأب)"
+      },
+      {
+        "id": "bseoSi9aAwSX1rCcnuf1",
+        "code": "5100",
+        "name": "تكلفة البضاعة المباعة",
+        "scenario": "full recovered 62-account chart pre-seeded",
+        "parentAvailable": true,
+        "parentCode": "5000",
+        "outcome": "REJECTED",
+        "reason": "رقم الحساب \"5100\" يجب أن يبدأ بـ \"5000\" (رمز الحساب الأب)"
+      },
+      {
+        "id": "wABKimc8m5M2RMO9XWua",
+        "code": "2130",
+        "name": "ضريبة القيمة المضافة الدائنة",
+        "scenario": "full recovered 62-account chart pre-seeded",
+        "parentAvailable": true,
+        "parentCode": "2100",
+        "outcome": "REJECTED",
+        "reason": "رقم الحساب \"2130\" يجب أن يبدأ بـ \"2100\" (رمز الحساب الأب)"
+      }
+    ],
+    "definitiveVerdict": [
+      {
+        "id": "j4FHgRyxMKdYMgyPGKhC",
+        "code": "1100",
+        "verdict": "REJECTED_BY_PREFIX_RULE",
+        "evidence": "scenario C (real parent present)"
+      },
+      {
+        "id": "YUOvA3l80OYR1ArEGStH",
+        "code": "1110",
+        "verdict": "REJECTED_BY_PREFIX_RULE",
+        "evidence": "scenario A (parent 1100 created)"
+      },
+      {
+        "id": "rqpvvWgJ1Yomx9FefAMq",
+        "code": "1120",
+        "verdict": "REJECTED_BY_PREFIX_RULE",
+        "evidence": "scenario A (parent 1100 created)"
+      },
+      {
+        "id": "nBMrm9Uxq9dBgIghg6uq",
+        "code": "1141",
+        "verdict": "REJECTED_BY_PREFIX_RULE",
+        "evidence": "scenario C (real parent present)"
+      },
+      {
+        "id": "aVQjFgk5DdgVFid0n331",
+        "code": "1150",
+        "verdict": "REJECTED_BY_PREFIX_RULE",
+        "evidence": "scenario C (real parent present)"
+      },
+      {
+        "id": "hesd3YwJ2wtBmpo4d1ej",
+        "code": "3200",
+        "verdict": "REJECTED_BY_PREFIX_RULE",
+        "evidence": "scenario C (real parent present)"
+      },
+      {
+        "id": "ktKAnOYOuoEzxIkVXRZP",
+        "code": "4100",
+        "verdict": "REJECTED_BY_PREFIX_RULE",
+        "evidence": "scenario C (real parent present)"
+      },
+      {
+        "id": "bseoSi9aAwSX1rCcnuf1",
+        "code": "5100",
+        "verdict": "REJECTED_BY_PREFIX_RULE",
+        "evidence": "scenario C (real parent present)"
+      },
+      {
+        "id": "wABKimc8m5M2RMO9XWua",
+        "code": "2130",
+        "verdict": "REJECTED_BY_PREFIX_RULE",
+        "evidence": "scenario C (real parent present)"
+      }
+    ],
+    "definitiveRejected": 9
+  },
+  "step6_restoreSet": {
+    "referencedButMissing": [
+      "nBMrm9Uxq9dBgIghg6uq",
+      "bseoSi9aAwSX1rCcnuf1",
+      "ktKAnOYOuoEzxIkVXRZP",
+      "hesd3YwJ2wtBmpo4d1ej",
+      "YUOvA3l80OYR1ArEGStH",
+      "wABKimc8m5M2RMO9XWua",
+      "rqpvvWgJ1Yomx9FefAMq",
+      "aVQjFgk5DdgVFid0n331"
+    ],
+    "minimalFkClosedSet": [
+      "nBMrm9Uxq9dBgIghg6uq",
+      "bseoSi9aAwSX1rCcnuf1",
+      "ktKAnOYOuoEzxIkVXRZP",
+      "hesd3YwJ2wtBmpo4d1ej",
+      "YUOvA3l80OYR1ArEGStH",
+      "wABKimc8m5M2RMO9XWua",
+      "rqpvvWgJ1Yomx9FefAMq",
+      "aVQjFgk5DdgVFid0n331",
+      "j4FHgRyxMKdYMgyPGKhC",
+      "kiRqcLHJBbdb2y1Y61Rm"
+    ],
+    "size": 10,
+    "trace": [
+      {
+        "id": "nBMrm9Uxq9dBgIghg6uq",
+        "code": "1141",
+        "name": "المواد الخام",
+        "inSnapshot": true,
+        "parentId": "5YQ9SC1lw2X36TS3yh2o",
+        "parentInLive": true
+      },
+      {
+        "id": "bseoSi9aAwSX1rCcnuf1",
+        "code": "5100",
+        "name": "تكلفة البضاعة المباعة",
+        "inSnapshot": true,
+        "parentId": "5Le42VrEiHoEKAfX0oPd",
+        "parentInLive": true
+      },
+      {
+        "id": "ktKAnOYOuoEzxIkVXRZP",
+        "code": "4100",
+        "name": "إيرادات المبيعات",
+        "inSnapshot": true,
+        "parentId": "BQyHJ9khRlCtMepJSOm3",
+        "parentInLive": true
+      },
+      {
+        "id": "hesd3YwJ2wtBmpo4d1ej",
+        "code": "3200",
+        "name": "الأرباح المحتجزة",
+        "inSnapshot": true,
+        "parentId": "JCb2AxJvB5UKi6gjLWF1",
+        "parentInLive": true
+      },
+      {
+        "id": "YUOvA3l80OYR1ArEGStH",
+        "code": "1110",
+        "name": "النقدية",
+        "inSnapshot": true,
+        "parentId": "j4FHgRyxMKdYMgyPGKhC",
+        "parentInLive": false
+      },
+      {
+        "id": "wABKimc8m5M2RMO9XWua",
+        "code": "2130",
+        "name": "ضريبة القيمة المضافة الدائنة",
+        "inSnapshot": true,
+        "parentId": "1wZ3qeitaTKvEuOsp9ND",
+        "parentInLive": true
+      },
+      {
+        "id": "rqpvvWgJ1Yomx9FefAMq",
+        "code": "1120",
+        "name": "البنوك",
+        "inSnapshot": true,
+        "parentId": "j4FHgRyxMKdYMgyPGKhC",
+        "parentInLive": false
+      },
+      {
+        "id": "aVQjFgk5DdgVFid0n331",
+        "code": "1150",
+        "name": "البضائع التامة الصنع",
+        "inSnapshot": true,
+        "parentId": "5YQ9SC1lw2X36TS3yh2o",
+        "parentInLive": true
+      },
+      {
+        "id": "j4FHgRyxMKdYMgyPGKhC",
+        "code": "1100",
+        "name": "الأصول المتداولة",
+        "inSnapshot": true,
+        "parentId": "kiRqcLHJBbdb2y1Y61Rm",
+        "parentInLive": false
+      },
+      {
+        "id": "kiRqcLHJBbdb2y1Y61Rm",
+        "code": "1000",
+        "name": "الأصول",
+        "inSnapshot": true,
+        "parentId": null,
+        "parentInLive": false
+      }
+    ],
+    "isExactlyNine": false
+  },
+  "safety": {
+    "accountsUnchanged": true,
+    "accountsSha256Before": "1b8fe66ab3c0d7c24f09649975ba992020195b4f9714561f8d823955189cb7a1",
+    "accountsSha256After": "1b8fe66ab3c0d7c24f09649975ba992020195b4f9714561f8d823955189cb7a1",
+    "settingsUnchanged": true,
+    "accountCountBefore": 30,
+    "accountCountAfter": 30
+  },
+  "counters": {
+    "firestoreReads": 5,
+    "localFileReads": 4,
+    "productionWrites": 0,
+    "productionUpdates": 0,
+    "productionDeletes": 0,
+    "localReportWrites": 2
+  }
+}

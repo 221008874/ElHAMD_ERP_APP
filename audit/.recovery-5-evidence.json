@@ -1,0 +1,1040 @@
+{
+  "generatedAt": "2026-09-28T08:56:48.218Z",
+  "source": "production-pre-restore-backup-20260928T082419Z.json audit_logs",
+  "evidence": {
+    "sDDanco3cRNVJ3nvfVED": [
+      {
+        "timestamp": "2026-09-21 15:05:40Z",
+        "action": "create",
+        "resource": "locations",
+        "by": "ElhamdOwner@gmail.com",
+        "details": {
+          "data": {
+            "isActive": true,
+            "notes": "",
+            "code": "LOC-001",
+            "name": "المواد الخام",
+            "warehouseId": "sDDanco3cRNVJ3nvfVED"
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-21 15:06:40Z",
+        "action": "create",
+        "resource": "locations",
+        "by": "ElhamdOwner@gmail.com",
+        "details": {
+          "data": {
+            "notes": "",
+            "name": "المنتج التام",
+            "code": "LOC-003",
+            "isActive": true,
+            "warehouseId": "sDDanco3cRNVJ3nvfVED"
+          }
+        }
+      }
+    ],
+    "ruN2tz3LAc9aBTL1rAvh": [
+      {
+        "timestamp": "2026-09-19 20:00:27Z",
+        "action": "create",
+        "resource": "suppliers",
+        "by": "ElhamdOwner@gmail.com",
+        "details": {
+          "data": {
+            "taxId": "",
+            "phone": "01080616273",
+            "address": {
+              "country": "مصر",
+              "city": "القاهرة",
+              "postalCode": "",
+              "line2": "",
+              "line1": "القاهرة - مدينة نصر",
+              "state": "مدينة نصر"
+            },
+            "contactPerson": "هالة",
+            "code": "SUP-001",
+            "email": "",
+            "notes": "",
+            "paymentTerms": "",
+            "name": "شركة توريدة",
+            "isActive": true
+          }
+        }
+      }
+    ],
+    "Tj4W9cZaKkKCJOZOdTdJ": [
+      {
+        "timestamp": "2026-09-22 08:32:50Z",
+        "action": "REQUISITION_CREATED",
+        "resource": "purchase_requisitions",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "prNumber": "PR-000002",
+          "data": {
+            "items": [
+              {
+                "unitPrice": 25,
+                "quantity": 425,
+                "totalPrice": 10625,
+                "productName": "سكر ",
+                "unit": "كجم",
+                "productId": "6J8crl9xbW7PpXwRQj8t",
+                "productCode": "PRD-002"
+              },
+              {
+                "productId": "zNDlSRpE1bLQgVATomlQ",
+                "unitPrice": 248,
+                "quantity": 45,
+                "unit": "كجم",
+                "productName": "لبن بودر",
+                "productCode": "PRD-004",
+                "totalPrice": 11160
+              },
+              {
+                "unitPrice": 510,
+                "unit": "كجم",
+                "productId": "XHOAHIkcmlJ4qedJyWHk",
+                "productName": "كاكاو غامق",
+                "totalPrice": 2550,
+                "productCode": "PRD-008",
+                "quantity": 5
+              },
+              {
+                "productName": "كاكاو فاتح ",
+                "quantity": 35,
+                "productId": "mDjMTd1wLvpOU4Sl2BaZ",
+                "unitPrice": 490,
+                "totalPrice": 17150,
+                "productCode": "PRD-009",
+                "unit": "كجم"
+              },
+              {
+                "quantity": 50,
+                "productCode": "PRD-024",
+                "totalPrice": 24500,
+                "productName": "كاكاو  احمر",
+                "productId": "jbFmOp5YLjaxBezXIf7W",
+                "unitPrice": 490,
+                "unit": "كجم"
+              },
+              {
+                "productCode": "PRD-001",
+                "totalPrice": 6500,
+                "unit": "كجم",
+                "productName": "كاكاو ماليزي",
+                "unitPrice": 130,
+                "productId": "fFgDqceyI6sCfOj9Yy5r",
+                "quantity": 50
+              },
+              {
+                "unitPrice": 800,
+                "productId": "LoV3In4CsJL3whCVbe3b",
+                "productName": "عجينة كاكاو ",
+                "quantity": 10,
+                "productCode": "PRD-025",
+                "totalPrice": 8000,
+                "unit": "كجم"
+              },
+              {
+                "unitPrice": 40,
+                "productCode": "PRD-005",
+                "productId": "87nShuHxwg71ldq5mc6Y",
+                "totalPrice": 800,
+                "unit": "كجم",
+                "quantity": 20,
+                "productName": "ليسيثن"
+              },
+              {
+                "unit": "كجم",
+                "quantity": 296,
+                "productCode": "PRD-003",
+                "productId": "5PAtItZJZ4O3v006KWsG",
+                "totalPrice": 31080,
+                "productName": "زيت اسبريد",
+                "unitPrice": 105
+              },
+              {
+                "unitPrice": 310,
+                "productName": "جوز هند ناعم ",
+                "productId": "4S22QOmLfinxhPqQugl3",
+                "totalPrice": 620,
+                "productCode": "PRD-026",
+                "quantity": 2,
+                "unit": "كجم"
+              },
+              {
+                "unit": "كجم",
+                "productName": "لون اخضر كامينا",
+                "totalPrice": 476,
+                "unitPrice": 476,
+                "productId": "UKXLeiXsKzxsyWOYWhXt",
+                "quantity": 1,
+                "productCode": "PRD-027"
+              },
+              {
+                "productCode": "PRD-027",
+                "totalPrice": 352,
+                "quantity": 1,
+                "unit": "كجم",
+                "productName": "لون طارطازين",
+                "productId": "mqjK6TKUnQV8Kga691j6",
+                "unitPrice": 352
+              },
+              {
+                "totalPrice": 258,
+                "productCode": "PRD-027",
+                "quantity": 1,
+                "productName": "لون بني فاتح ستار ",
+                "productId": "jwm3XPB6882dKPuS3qpK",
+                "unit": "كجم",
+                "unitPrice": 258
+              },
+              {
+                "unitPrice": 102,
+                "unit": "كجم",
+                "quantity": 25,
+                "productName": "فول سوداني ",
+                "productId": "YHqssgQxhUEh29uqcC8D",
+                "productCode": "PRD-010",
+                "totalPrice": 2550
+              },
+              {
+                "productId": "igaHggHyHKZm7f7r5t2n",
+                "quantity": 1,
+                "productName": "جليسرين ",
+                "unitPrice": 250,
+                "productCode": "PRD-027",
+                "unit": "كجم",
+                "totalPrice": 250
+              },
+              {
+                "unit": "كجم",
+                "productName": "فانيليا (بودر) ",
+                "quantity": 1,
+                "productCode": "PRD-018",
+                "unitPrice": 350,
+                "totalPrice": 350,
+                "productId": "MqWhYlZOxVmTE1tGEAxN"
+              },
+              {
+                "productName": "شرش اورلو تركي",
+                "quantity": 50,
+                "unit": "كجم",
+                "totalPrice": 4700,
+                "productCode": "PRD-006",
+                "productId": "vIlSHJzH3afC0DinN609",
+                "unitPrice": 94
+              },
+              {
+                "productId": "qRgKkUXI6FCHESwcJgpy",
+                "productName": "شرش ريلا",
+                "unit": "كجم",
+                "quantity": 50,
+                "unitPrice": 96,
+                "totalPrice": 4800,
+                "productCode": "PRD-007"
+              },
+              {
+                "productId": "2yuVnxAQZwfxkWStoCCc",
+                "productName": "ديمودان GMS  مواد حافظة",
+                "unit": "كجم",
+                "quantity": 25,
+                "totalPrice": 2875,
+                "unitPrice": 115,
+                "productCode": "PRD-015"
+              },
+              {
+                "totalPrice": 1075,
+                "productName": "مالتو ديكسترين",
+                "unit": "كجم",
+                "unitPrice": 43,
+                "quantity": 25,
+                "productId": "yal7l9wkAnXrkLgwfwMH",
+                "productCode": "PRD-014"
+              },
+              {
+                "unit": "كجم",
+                "totalPrice": 6250,
+                "productCode": "PRD-011",
+                "quantity": 25,
+                "productName": "PGPR بلسجارد 4120",
+                "productId": "3XI1meHcoSQqnl40jYGr",
+                "unitPrice": 250
+              },
+              {
+                "unit": "كجم",
+                "productCode": "PRD-017",
+                "totalPrice": 2450,
+                "quantity": 5,
+                "productId": "DNsQs02LsuwTC18PWoQa",
+                "productName": "طعم الحليب المكثف ( سائل ) كود AS07536",
+                "unitPrice": 490
+              },
+              {
+                "unitPrice": 490,
+                "quantity": 5,
+                "productName": "طعم البندق (سائل ) كود  AS07529 ",
+                "productId": "GYbFha5VfEDHyp8YxeB5",
+                "unit": "كجم",
+                "totalPrice": 2450,
+                "productCode": "PRD-016"
+              },
+              {
+                "unitPrice": 490,
+                "productId": "i6pgpANzG5zBDWVSRoOb",
+                "productCode": "PRD-028",
+                "unit": "كجم",
+                "totalPrice": 2450,
+                "productName": "طعم اللوتس (سائل ) كود  AS07531 ",
+                "quantity": 5
+              },
+              {
+                "productCode": "PRD-029",
+                "unitPrice": 510,
+                "productId": "bivq9dmVEDhOZfL1rsrM",
+                "totalPrice": 2550,
+                "productName": "طعم الشوكولاتة (سائل ) كود  AS07528 ",
+                "unit": "كجم",
+                "quantity": 5
+              },
+              {
+                "productCode": "PRD-030",
+                "quantity": 5,
+                "unit": "كجم",
+                "productId": "pDNzKhSP0Z8MzwQrPP2O",
+                "unitPrice": 560,
+                "totalPrice": 2800,
+                "productName": "طعم الكراميل(سائل ) كود  AS07532 "
+              },
+              {
+                "unitPrice": 580,
+                "productId": "xnzHfe7Sq6np2W6Kqruk",
+                "productName": "طعم المانجو (سائل ) كود  AS07534 ",
+                "quantity": 5,
+                "totalPrice": 2900,
+                "unit": "كجم",
+                "productCode": "PRD-031"
+              },
+              {
+                "unitPrice": 650,
+                "productCode": "PRD-032",
+                "unit": "كجم",
+                "productId": "DrXe8m6kuvQfyWWOzaHi",
+                "quantity": 5,
+                "totalPrice": 3250,
+                "productName": "طعم البستاشيو  (سائل ) كود  AS07533 "
+              },
+              {
+                "quantity": 1,
+                "productName": "لون ابيض بودر ",
+                "unitPrice": 475,
+                "totalPrice": 475,
+                "unit": "كجم",
+                "productCode": "PRD-033",
+                "productId": "HbkL9A7O5Ap6uzzj6BJ7"
+              },
+              {
+                "quantity": 1,
+                "unit": "كجم",
+                "productId": "ZCfQYk4iKPMlnlKemklQ",
+                "productName": "لون احمر (زيت ) ",
+                "unitPrice": 300,
+                "productCode": "PRD-033",
+                "totalPrice": 300
+              },
+              {
+                "unit": "كجم",
+                "productName": "لون اخضر (زيت ) ",
+                "productId": "A9A1O7007B2kSrZeZKwX",
+                "productCode": "PRD-033",
+                "quantity": 1,
+                "unitPrice": 300,
+                "totalPrice": 300
+              },
+              {
+                "totalPrice": 10,
+                "unitPrice": 10,
+                "productName": "ملح طعام ",
+                "productId": "9y2quRcOWEaRJuGX6Iu5",
+                "unit": "كجم",
+                "quantity": 1,
+                "productCode": "PRD-012"
+              },
+              {
+                "productCode": "PRD-033",
+                "totalPrice": 455,
+                "unit": "كجم",
+                "quantity": 1,
+                "productName": "طعم مانجو (بودر )",
+                "productId": "gXGdFyQfSXfUqSBsN6jD",
+                "unitPrice": 455
+              },
+              {
+                "productId": "EUrSUoj3HZyXD2Fik8rX",
+                "productCode": "PRD-034",
+                "quantity": 1,
+                "unitPrice": 455,
+                "unit": "كجم",
+                "productName": "طعم فراولة (بودر )",
+                "totalPrice": 455
+              },
+              {
+                "productCode": "PRD-035",
+                "totalPrice": 455,
+                "unit": "كجم",
+                "unitPrice": 455,
+                "productId": "x77NEqE5tqTQDJ2UxyRN",
+                "quantity": 1,
+                "productName": "طعم بندق (بودر )"
+              },
+              {
+                "productCode": "PRD-036",
+                "quantity": 1,
+                "unitPrice": 350,
+                "unit": "كجم",
+                "productId": "2C3QDonQcsPkRQJAoPmB",
+                "totalPrice": 350,
+                "productName": "جيلاتينا غذائي كيس *750 جرام"
+              }
+            ],
+            "department": "الإنتاج",
+            "notes": "احتياجات انتاج",
+            "requestedBy": "سارة عبدالرحيم "
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-22 08:42:33Z",
+        "action": "REQUISITION_APPROVED",
+        "resource": "purchase_requisitions",
+        "by": "elhamdowner@gmail.com",
+        "details": {
+          "prNumber": "PR-000002",
+          "approvedBy": "CRfdtRcyikTOpC9hYPjT37qjejj1"
+        }
+      }
+    ],
+    "upXfAIS7tF6JLMSnUimQ": [],
+    "jHiOUJRzLSIaoe0zNJpw": [
+      {
+        "timestamp": "2026-09-21 10:42:19Z",
+        "action": "update",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "before": {
+            "notes": "",
+            "code": "PRD-006",
+            "description": "شرش اورلو تركي شيكارة 25 كيلو ",
+            "barcode": "",
+            "name": "شرش اورلو تركي",
+            "id": "vIlSHJzH3afC0DinN609",
+            "unit": "كجم",
+            "createdAt": {
+              "_seconds": 1789987172,
+              "_nanoseconds": 31000000
+            },
+            "costPrice": 94,
+            "isActive": true,
+            "updatedAt": {
+              "_seconds": 1789987172,
+              "_nanoseconds": 31000000
+            },
+            "deletedAt": null,
+            "unitPrice": 94,
+            "packageUnit": "",
+            "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw"
+          },
+          "after": {
+            "packageUnit": "",
+            "barcode": "",
+            "name": "شرش اورلو تركي",
+            "unit": "كجم",
+            "costPrice": 94,
+            "abcClass": "A",
+            "code": "PRD-006",
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "notes": "",
+            "unitPrice": 94,
+            "description": "شرش اورلو تركي شيكارة 25 كيلو ",
+            "isActive": true
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-21 11:01:11Z",
+        "action": "update",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "before": {
+            "createdAt": {
+              "_seconds": 1789987102,
+              "_nanoseconds": 447000000
+            },
+            "barcode": "",
+            "isActive": true,
+            "packageUnit": "",
+            "costPrice": 40,
+            "id": "87nShuHxwg71ldq5mc6Y",
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+            "abcClass": "A",
+            "unit": "كجم",
+            "name": "ليسيسين",
+            "notes": "",
+            "deletedAt": null,
+            "updatedAt": {
+              "_seconds": 1789987102,
+              "_nanoseconds": 447000000
+            },
+            "unitPrice": 40,
+            "description": "ليسيسين ",
+            "code": "PRD-005"
+          },
+          "after": {
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "isActive": true,
+            "unitPrice": 40,
+            "packageUnit": "",
+            "code": "PRD-005",
+            "abcClass": "A",
+            "barcode": "",
+            "notes": "ليسين جردل  وزن 15 كجم",
+            "description": "ليسيثن ",
+            "costPrice": 40,
+            "name": "ليسيثن",
+            "unit": "كجم"
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-22 07:58:14Z",
+        "action": "create",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "data": {
+            "barcode": "",
+            "description": "طعم البستاشيو  (سائل ) كود  AS07533 ",
+            "unitPrice": 650,
+            "unit": "كجم",
+            "isActive": true,
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "name": "طعم البستاشيو  (سائل ) كود  AS07533 ",
+            "costPrice": 650,
+            "notes": "",
+            "packageUnit": "",
+            "code": "PRD-032"
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-22 08:03:39Z",
+        "action": "create",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "data": {
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "isActive": true,
+            "barcode": "",
+            "name": "طعم بندق (بودر )",
+            "description": "طعم بندق (بودر )",
+            "unit": "كجم",
+            "unitPrice": 455,
+            "notes": "",
+            "code": "PRD-035",
+            "costPrice": 455,
+            "packageUnit": ""
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-22 07:24:06Z",
+        "action": "update",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "after": {
+            "description": "كاكاو غامق بلجيكي شيكارة وزن 25 كجم",
+            "unit": "كجم",
+            "name": "كاكاو غامق",
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "notes": "",
+            "costPrice": 510,
+            "code": "PRD-008",
+            "unitPrice": 510,
+            "abcClass": "A",
+            "isActive": true,
+            "packageUnit": "",
+            "barcode": ""
+          },
+          "before": {
+            "barcode": "",
+            "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+            "description": "كاكاو احمر او غامق شيكارة وزن 25 كجم",
+            "isActive": true,
+            "unit": "كجم",
+            "name": "كاكاو غامق او احمر",
+            "unitPrice": 490,
+            "deletedAt": null,
+            "updatedAt": {
+              "_seconds": 1789987473,
+              "_nanoseconds": 888000000
+            },
+            "code": "PRD-008",
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "notes": "",
+            "createdAt": {
+              "_seconds": 1789987473,
+              "_nanoseconds": 888000000
+            },
+            "abcClass": "A",
+            "id": "XHOAHIkcmlJ4qedJyWHk",
+            "costPrice": 490,
+            "packageUnit": ""
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-22 07:59:35Z",
+        "action": "create",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "data": {
+            "unit": "كجم",
+            "name": "لون ابيض بودر ",
+            "packageUnit": "",
+            "unitPrice": 475,
+            "isActive": true,
+            "code": "PRD-033",
+            "barcode": "",
+            "notes": "",
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "description": "لون ابيض بودر ",
+            "costPrice": 475
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-21 10:39:32Z",
+        "action": "create",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "data": {
+            "code": "PRD-006",
+            "description": "شرش اورلو تركي شيكارة 25 كيلو ",
+            "unitPrice": 94,
+            "name": "شرش اورلو تركي",
+            "notes": "",
+            "unit": "كجم",
+            "barcode": "",
+            "costPrice": 94,
+            "packageUnit": "",
+            "isActive": true,
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw"
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-21 11:50:59Z",
+        "action": "update",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "after": {
+            "barcode": "",
+            "packageUnit": "",
+            "isActive": true,
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "unit": "كجم",
+            "costPrice": 490,
+            "notes": "",
+            "name": "طعم الحليب المكثف ( سائل ) كود AS07536",
+            "unitPrice": 490,
+            "description": "مكسبات الطعم (حليب مكثف - سائل )",
+            "code": "PRD-017"
+          },
+          "before": {
+            "id": "DNsQs02LsuwTC18PWoQa",
+            "packageUnit": "",
+            "costPrice": 490,
+            "createdAt": {
+              "_seconds": 1789991334,
+              "_nanoseconds": 899000000
+            },
+            "name": "طعم الحليب المكثف كود AS07536",
+            "unit": "كجم",
+            "unitPrice": 490,
+            "description": "مكسبات الطعم (حليب مكثف - سائل )",
+            "updatedAt": {
+              "_seconds": 1789991334,
+              "_nanoseconds": 899000000
+            },
+            "deletedAt": null,
+            "barcode": "",
+            "code": "PRD-017",
+            "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+            "notes": "",
+            "isActive": true,
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw"
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-21 11:02:43Z",
+        "action": "create",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "data": {
+            "notes": "",
+            "code": "PRD-012",
+            "costPrice": 10,
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "description": "ملح طعام  يودي ناعم ",
+            "isActive": true,
+            "unit": "كجم",
+            "packageUnit": "",
+            "name": "ملح طعام ",
+            "unitPrice": 10,
+            "barcode": "",
+            "abcClass": "C"
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-22 08:02:15Z",
+        "action": "create",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "data": {
+            "notes": "",
+            "costPrice": 455,
+            "code": "PRD-033",
+            "barcode": "",
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "packageUnit": "",
+            "description": "طعم مانجو (بودر )",
+            "name": "طعم مانجو (بودر )",
+            "isActive": true,
+            "unit": "كجم",
+            "unitPrice": 455
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-22 07:31:06Z",
+        "action": "create",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "data": {
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "packageUnit": "",
+            "costPrice": 476,
+            "code": "PRD-027",
+            "barcode": "",
+            "unitPrice": 476,
+            "description": "لون اخضر كامينا",
+            "notes": "",
+            "unit": "كجم",
+            "name": "لون اخضر كامينا",
+            "isActive": true
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-21 10:32:20Z",
+        "action": "create",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "data": {
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "unit": "كجم",
+            "description": "سكر سايب ",
+            "name": "سكر ",
+            "costPrice": 25,
+            "notes": "",
+            "barcode": "",
+            "abcClass": "A",
+            "code": "PRD-002",
+            "unitPrice": 25,
+            "packageUnit": "",
+            "isActive": true
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-22 07:55:13Z",
+        "action": "create",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "data": {
+            "unitPrice": 560,
+            "name": "طعم الكراميل(سائل ) كود  AS07532 ",
+            "packageUnit": "",
+            "unit": "كجم",
+            "barcode": "",
+            "code": "PRD-030",
+            "isActive": true,
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "description": "طعم الكراميل(سائل ) كود  AS07532 ",
+            "notes": "",
+            "costPrice": 560
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-22 07:43:58Z",
+        "action": "soft-delete",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "deleted": {
+            "costPrice": 490,
+            "notes": "",
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "description": "طعم اللوتس (سائل ) كود  AS07531 ",
+            "barcode": "",
+            "createdAt": {
+              "_seconds": 1790062859,
+              "_nanoseconds": 463000000
+            },
+            "packageUnit": "",
+            "code": "PRD-018",
+            "updatedAt": {
+              "_seconds": 1790062859,
+              "_nanoseconds": 463000000
+            },
+            "unitPrice": 490,
+            "deletedAt": null,
+            "id": "oFadMjTGvECa3AIe4sMl",
+            "isActive": true,
+            "name": "طعم اللوتس (سائل ) كود  AS07531 ",
+            "unit": "كجم",
+            "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3"
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-21 10:45:51Z",
+        "action": "create",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "data": {
+            "unitPrice": 490,
+            "unit": "كجم",
+            "abcClass": "A",
+            "name": "كاكاو فاتح ",
+            "description": "كاكاو فاتح شيكارة  25 كجم",
+            "isActive": true,
+            "packageUnit": "",
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "code": "PRD-009",
+            "notes": "",
+            "barcode": "",
+            "costPrice": 490
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-19 19:52:20Z",
+        "action": "create",
+        "resource": "categories",
+        "by": "ElhamdOwner@gmail.com",
+        "details": {
+          "data": {
+            "isActive": true,
+            "description": "كل ما يدخل من مواد غذائية في التصنيع",
+            "name": "المواد الخام"
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-22 08:06:00Z",
+        "action": "create",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "data": {
+            "barcode": "",
+            "description": "جيلاتينا غذائي كيس *750 جرام",
+            "isActive": true,
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "costPrice": 350,
+            "code": "PRD-036",
+            "unitPrice": 350,
+            "notes": "",
+            "packageUnit": "",
+            "unit": "كجم",
+            "name": "جيلاتينا غذائي كيس *750 جرام"
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-21 10:37:04Z",
+        "action": "create",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "data": {
+            "code": "PRD-004",
+            "costPrice": 250,
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "description": "لبن بودر",
+            "notes": "",
+            "isActive": true,
+            "packageUnit": "",
+            "barcode": "",
+            "name": "لبن بودر",
+            "unit": "كجم",
+            "unitPrice": 250,
+            "abcClass": "A"
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-21 10:41:21Z",
+        "action": "create",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "data": {
+            "unit": "كجم",
+            "isActive": true,
+            "name": "شرش ريلا",
+            "unitPrice": 96,
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "packageUnit": "",
+            "notes": "",
+            "abcClass": "A",
+            "barcode": "",
+            "code": "PRD-007",
+            "description": "شرش ريلا شيكارة 25 كيلو",
+            "costPrice": 96
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-21 10:48:48Z",
+        "action": "create",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "data": {
+            "unitPrice": 102,
+            "abcClass": "A",
+            "description": "فول سوداني ماركة ندا شيكارة وزن 25 كجم",
+            "isActive": true,
+            "name": "فول سوداني ",
+            "unit": "كجم",
+            "barcode": "",
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "code": "PRD-010",
+            "packageUnit": "",
+            "costPrice": 102,
+            "notes": ""
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-21 10:47:27Z",
+        "action": "update",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "before": {
+            "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+            "isActive": true,
+            "packageUnit": "",
+            "unitPrice": 130,
+            "deletedAt": null,
+            "updatedAt": {
+              "_seconds": 1789847896,
+              "_nanoseconds": 419000000
+            },
+            "barcode": "",
+            "notes": "",
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "createdAt": {
+              "_seconds": 1789847896,
+              "_nanoseconds": 419000000
+            },
+            "name": "كاكاو ماليزي",
+            "costPrice": 1,
+            "unit": "كجم",
+            "description": "",
+            "id": "fFgDqceyI6sCfOj9Yy5r",
+            "code": "PRD-001"
+          },
+          "after": {
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "barcode": "",
+            "isActive": true,
+            "unit": "كجم",
+            "description": "كاكاو ماليزي شيكارة وزن 25 كجم ",
+            "unitPrice": 130,
+            "name": "كاكاو ماليزي",
+            "abcClass": "A",
+            "code": "PRD-001",
+            "costPrice": 130,
+            "packageUnit": "",
+            "notes": ""
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-22 07:41:00Z",
+        "action": "create",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "data": {
+            "unitPrice": 490,
+            "notes": "",
+            "isActive": true,
+            "code": "PRD-018",
+            "description": "طعم اللوتس (سائل ) كود  AS07531 ",
+            "packageUnit": "",
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "barcode": "",
+            "costPrice": 490,
+            "unit": "كجم",
+            "name": "طعم اللوتس (سائل ) كود  AS07531 "
+          }
+        }
+      },
+      {
+        "timestamp": "2026-09-22 07:56:30Z",
+        "action": "create",
+        "resource": "products",
+        "by": "mahmoudhassan@gmail.com",
+        "details": {
+          "data": {
+            "unitPrice": 580,
+            "code": "PRD-031",
+            "packageUnit": "",
+            "isActive": true,
+            "barcode": "",
+            "name": "طعم المانجو (سائل ) كود  AS07534 ",
+            "notes": "",
+            "unit": "كجم",
+            "description": "طعم المانجو (سائل ) كود  AS07534 ",
+            "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+            "costPrice": 580
+          }
+        }
+      }
+    ]
+  }
+}

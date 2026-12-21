@@ -1,0 +1,578 @@
+{
+  "generatedAt": "2026-09-28T09:23:41.654Z",
+  "reads": 11,
+  "allAbsent": true,
+  "fkOk": false,
+  "go": false,
+  "documents": [
+    {
+      "collection": "categories",
+      "id": "jHiOUJRzLSIaoe0zNJpw",
+      "key": "categories/jHiOUJRzLSIaoe0zNJpw",
+      "sha256": "4cbd1b070738062c2c20ab5e5be47ae1568e0957f1e824ff8353e967012db8c8",
+      "evidenceTimestamp": "2026-09-19 19:52:20Z",
+      "creator": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+      "derivedFields": [
+        "createdAt",
+        "updatedAt",
+        "createdBy",
+        "deletedAt"
+      ],
+      "payload": {
+        "createdAt": {
+          "__ts": "1789847540.0"
+        },
+        "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+        "deletedAt": null,
+        "description": "كل ما يدخل من مواد غذائية في التصنيع",
+        "id": "jHiOUJRzLSIaoe0zNJpw",
+        "isActive": true,
+        "name": "المواد الخام",
+        "updatedAt": {
+          "__ts": "1789847540.0"
+        }
+      }
+    },
+    {
+      "collection": "suppliers",
+      "id": "ruN2tz3LAc9aBTL1rAvh",
+      "key": "suppliers/ruN2tz3LAc9aBTL1rAvh",
+      "sha256": "3c6194fa899752e761e7013df7f9f649853a1f6257624db8f94826ce7a0abdd3",
+      "evidenceTimestamp": "2026-09-19 20:00:27Z",
+      "creator": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+      "derivedFields": [
+        "createdAt",
+        "updatedAt",
+        "createdBy",
+        "deletedAt"
+      ],
+      "payload": {
+        "address": {
+          "city": "القاهرة",
+          "country": "مصر",
+          "line1": "القاهرة - مدينة نصر",
+          "line2": "",
+          "postalCode": "",
+          "state": "مدينة نصر"
+        },
+        "code": "SUP-001",
+        "contactPerson": "هالة",
+        "createdAt": {
+          "__ts": "1789848027.0"
+        },
+        "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+        "deletedAt": null,
+        "email": "",
+        "id": "ruN2tz3LAc9aBTL1rAvh",
+        "isActive": true,
+        "name": "شركة توريدة",
+        "notes": "",
+        "paymentTerms": "",
+        "phone": "01080616273",
+        "taxId": "",
+        "updatedAt": {
+          "__ts": "1789848027.0"
+        }
+      }
+    },
+    {
+      "collection": "purchase_requisitions",
+      "id": "Tj4W9cZaKkKCJOZOdTdJ",
+      "key": "purchase_requisitions/Tj4W9cZaKkKCJOZOdTdJ",
+      "sha256": "0889a58eafd1d8ad7e4505c2fddd493d611fb926aedcd4ab276f60ade9951435",
+      "evidenceTimestamp": "2026-09-22 08:32:50Z",
+      "creator": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+      "derivedFields": [
+        "createdAt",
+        "updatedAt",
+        "createdBy",
+        "deletedAt"
+      ],
+      "payload": {
+        "createdAt": {
+          "__ts": "1790065970.0"
+        },
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "deletedAt": null,
+        "department": "الإنتاج",
+        "id": "Tj4W9cZaKkKCJOZOdTdJ",
+        "items": [
+          {
+            "productCode": "PRD-002",
+            "productId": "6J8crl9xbW7PpXwRQj8t",
+            "productName": "سكر ",
+            "quantity": 425,
+            "totalPrice": 10625,
+            "unit": "كجم",
+            "unitPrice": 25
+          },
+          {
+            "productCode": "PRD-004",
+            "productId": "zNDlSRpE1bLQgVATomlQ",
+            "productName": "لبن بودر",
+            "quantity": 45,
+            "totalPrice": 11160,
+            "unit": "كجم",
+            "unitPrice": 248
+          },
+          {
+            "productCode": "PRD-008",
+            "productId": "XHOAHIkcmlJ4qedJyWHk",
+            "productName": "كاكاو غامق",
+            "quantity": 5,
+            "totalPrice": 2550,
+            "unit": "كجم",
+            "unitPrice": 510
+          },
+          {
+            "productCode": "PRD-009",
+            "productId": "mDjMTd1wLvpOU4Sl2BaZ",
+            "productName": "كاكاو فاتح ",
+            "quantity": 35,
+            "totalPrice": 17150,
+            "unit": "كجم",
+            "unitPrice": 490
+          },
+          {
+            "productCode": "PRD-024",
+            "productId": "jbFmOp5YLjaxBezXIf7W",
+            "productName": "كاكاو  احمر",
+            "quantity": 50,
+            "totalPrice": 24500,
+            "unit": "كجم",
+            "unitPrice": 490
+          },
+          {
+            "productCode": "PRD-001",
+            "productId": "fFgDqceyI6sCfOj9Yy5r",
+            "productName": "كاكاو ماليزي",
+            "quantity": 50,
+            "totalPrice": 6500,
+            "unit": "كجم",
+            "unitPrice": 130
+          },
+          {
+            "productCode": "PRD-025",
+            "productId": "LoV3In4CsJL3whCVbe3b",
+            "productName": "عجينة كاكاو ",
+            "quantity": 10,
+            "totalPrice": 8000,
+            "unit": "كجم",
+            "unitPrice": 800
+          },
+          {
+            "productCode": "PRD-005",
+            "productId": "87nShuHxwg71ldq5mc6Y",
+            "productName": "ليسيثن",
+            "quantity": 20,
+            "totalPrice": 800,
+            "unit": "كجم",
+            "unitPrice": 40
+          },
+          {
+            "productCode": "PRD-003",
+            "productId": "5PAtItZJZ4O3v006KWsG",
+            "productName": "زيت اسبريد",
+            "quantity": 296,
+            "totalPrice": 31080,
+            "unit": "كجم",
+            "unitPrice": 105
+          },
+          {
+            "productCode": "PRD-026",
+            "productId": "4S22QOmLfinxhPqQugl3",
+            "productName": "جوز هند ناعم ",
+            "quantity": 2,
+            "totalPrice": 620,
+            "unit": "كجم",
+            "unitPrice": 310
+          },
+          {
+            "productCode": "PRD-027",
+            "productId": "UKXLeiXsKzxsyWOYWhXt",
+            "productName": "لون اخضر كامينا",
+            "quantity": 1,
+            "totalPrice": 476,
+            "unit": "كجم",
+            "unitPrice": 476
+          },
+          {
+            "productCode": "PRD-027",
+            "productId": "mqjK6TKUnQV8Kga691j6",
+            "productName": "لون طارطازين",
+            "quantity": 1,
+            "totalPrice": 352,
+            "unit": "كجم",
+            "unitPrice": 352
+          },
+          {
+            "productCode": "PRD-027",
+            "productId": "jwm3XPB6882dKPuS3qpK",
+            "productName": "لون بني فاتح ستار ",
+            "quantity": 1,
+            "totalPrice": 258,
+            "unit": "كجم",
+            "unitPrice": 258
+          },
+          {
+            "productCode": "PRD-010",
+            "productId": "YHqssgQxhUEh29uqcC8D",
+            "productName": "فول سوداني ",
+            "quantity": 25,
+            "totalPrice": 2550,
+            "unit": "كجم",
+            "unitPrice": 102
+          },
+          {
+            "productCode": "PRD-027",
+            "productId": "igaHggHyHKZm7f7r5t2n",
+            "productName": "جليسرين ",
+            "quantity": 1,
+            "totalPrice": 250,
+            "unit": "كجم",
+            "unitPrice": 250
+          },
+          {
+            "productCode": "PRD-018",
+            "productId": "MqWhYlZOxVmTE1tGEAxN",
+            "productName": "فانيليا (بودر) ",
+            "quantity": 1,
+            "totalPrice": 350,
+            "unit": "كجم",
+            "unitPrice": 350
+          },
+          {
+            "productCode": "PRD-006",
+            "productId": "vIlSHJzH3afC0DinN609",
+            "productName": "شرش اورلو تركي",
+            "quantity": 50,
+            "totalPrice": 4700,
+            "unit": "كجم",
+            "unitPrice": 94
+          },
+          {
+            "productCode": "PRD-007",
+            "productId": "qRgKkUXI6FCHESwcJgpy",
+            "productName": "شرش ريلا",
+            "quantity": 50,
+            "totalPrice": 4800,
+            "unit": "كجم",
+            "unitPrice": 96
+          },
+          {
+            "productCode": "PRD-015",
+            "productId": "2yuVnxAQZwfxkWStoCCc",
+            "productName": "ديمودان GMS  مواد حافظة",
+            "quantity": 25,
+            "totalPrice": 2875,
+            "unit": "كجم",
+            "unitPrice": 115
+          },
+          {
+            "productCode": "PRD-014",
+            "productId": "yal7l9wkAnXrkLgwfwMH",
+            "productName": "مالتو ديكسترين",
+            "quantity": 25,
+            "totalPrice": 1075,
+            "unit": "كجم",
+            "unitPrice": 43
+          },
+          {
+            "productCode": "PRD-011",
+            "productId": "3XI1meHcoSQqnl40jYGr",
+            "productName": "PGPR بلسجارد 4120",
+            "quantity": 25,
+            "totalPrice": 6250,
+            "unit": "كجم",
+            "unitPrice": 250
+          },
+          {
+            "productCode": "PRD-017",
+            "productId": "DNsQs02LsuwTC18PWoQa",
+            "productName": "طعم الحليب المكثف ( سائل ) كود AS07536",
+            "quantity": 5,
+            "totalPrice": 2450,
+            "unit": "كجم",
+            "unitPrice": 490
+          },
+          {
+            "productCode": "PRD-016",
+            "productId": "GYbFha5VfEDHyp8YxeB5",
+            "productName": "طعم البندق (سائل ) كود  AS07529 ",
+            "quantity": 5,
+            "totalPrice": 2450,
+            "unit": "كجم",
+            "unitPrice": 490
+          },
+          {
+            "productCode": "PRD-028",
+            "productId": "i6pgpANzG5zBDWVSRoOb",
+            "productName": "طعم اللوتس (سائل ) كود  AS07531 ",
+            "quantity": 5,
+            "totalPrice": 2450,
+            "unit": "كجم",
+            "unitPrice": 490
+          },
+          {
+            "productCode": "PRD-029",
+            "productId": "bivq9dmVEDhOZfL1rsrM",
+            "productName": "طعم الشوكولاتة (سائل ) كود  AS07528 ",
+            "quantity": 5,
+            "totalPrice": 2550,
+            "unit": "كجم",
+            "unitPrice": 510
+          },
+          {
+            "productCode": "PRD-030",
+            "productId": "pDNzKhSP0Z8MzwQrPP2O",
+            "productName": "طعم الكراميل(سائل ) كود  AS07532 ",
+            "quantity": 5,
+            "totalPrice": 2800,
+            "unit": "كجم",
+            "unitPrice": 560
+          },
+          {
+            "productCode": "PRD-031",
+            "productId": "xnzHfe7Sq6np2W6Kqruk",
+            "productName": "طعم المانجو (سائل ) كود  AS07534 ",
+            "quantity": 5,
+            "totalPrice": 2900,
+            "unit": "كجم",
+            "unitPrice": 580
+          },
+          {
+            "productCode": "PRD-032",
+            "productId": "DrXe8m6kuvQfyWWOzaHi",
+            "productName": "طعم البستاشيو  (سائل ) كود  AS07533 ",
+            "quantity": 5,
+            "totalPrice": 3250,
+            "unit": "كجم",
+            "unitPrice": 650
+          },
+          {
+            "productCode": "PRD-033",
+            "productId": "HbkL9A7O5Ap6uzzj6BJ7",
+            "productName": "لون ابيض بودر ",
+            "quantity": 1,
+            "totalPrice": 475,
+            "unit": "كجم",
+            "unitPrice": 475
+          },
+          {
+            "productCode": "PRD-033",
+            "productId": "ZCfQYk4iKPMlnlKemklQ",
+            "productName": "لون احمر (زيت ) ",
+            "quantity": 1,
+            "totalPrice": 300,
+            "unit": "كجم",
+            "unitPrice": 300
+          },
+          {
+            "productCode": "PRD-033",
+            "productId": "A9A1O7007B2kSrZeZKwX",
+            "productName": "لون اخضر (زيت ) ",
+            "quantity": 1,
+            "totalPrice": 300,
+            "unit": "كجم",
+            "unitPrice": 300
+          },
+          {
+            "productCode": "PRD-012",
+            "productId": "9y2quRcOWEaRJuGX6Iu5",
+            "productName": "ملح طعام ",
+            "quantity": 1,
+            "totalPrice": 10,
+            "unit": "كجم",
+            "unitPrice": 10
+          },
+          {
+            "productCode": "PRD-033",
+            "productId": "gXGdFyQfSXfUqSBsN6jD",
+            "productName": "طعم مانجو (بودر )",
+            "quantity": 1,
+            "totalPrice": 455,
+            "unit": "كجم",
+            "unitPrice": 455
+          },
+          {
+            "productCode": "PRD-034",
+            "productId": "EUrSUoj3HZyXD2Fik8rX",
+            "productName": "طعم فراولة (بودر )",
+            "quantity": 1,
+            "totalPrice": 455,
+            "unit": "كجم",
+            "unitPrice": 455
+          },
+          {
+            "productCode": "PRD-035",
+            "productId": "x77NEqE5tqTQDJ2UxyRN",
+            "productName": "طعم بندق (بودر )",
+            "quantity": 1,
+            "totalPrice": 455,
+            "unit": "كجم",
+            "unitPrice": 455
+          },
+          {
+            "productCode": "PRD-036",
+            "productId": "2C3QDonQcsPkRQJAoPmB",
+            "productName": "جيلاتينا غذائي كيس *750 جرام",
+            "quantity": 1,
+            "totalPrice": 350,
+            "unit": "كجم",
+            "unitPrice": 350
+          }
+        ],
+        "notes": "احتياجات انتاج",
+        "prNumber": "PR-000002",
+        "requestedBy": "سارة عبدالرحيم ",
+        "updatedAt": {
+          "__ts": "1790065970.0"
+        }
+      }
+    }
+  ],
+  "fkReport": [
+    {
+      "document": "categories/jHiOUJRzLSIaoe0zNJpw",
+      "refs": [],
+      "allResolve": true
+    },
+    {
+      "document": "suppliers/ruN2tz3LAc9aBTL1rAvh",
+      "refs": [],
+      "allResolve": true
+    },
+    {
+      "document": "purchase_requisitions/Tj4W9cZaKkKCJOZOdTdJ",
+      "refs": [
+        {
+          "field": "items[0].productId",
+          "value": "6J8crl9xbW7PpXwRQj8t",
+          "target": "products/6J8crl9xbW7PpXwRQj8t (PRD-002)",
+          "ok": true
+        },
+        {
+          "field": "items[1].productId",
+          "value": "zNDlSRpE1bLQgVATomlQ",
+          "target": "products/zNDlSRpE1bLQgVATomlQ (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[2].productId",
+          "value": "XHOAHIkcmlJ4qedJyWHk",
+          "target": "products/XHOAHIkcmlJ4qedJyWHk (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[3].productId",
+          "value": "mDjMTd1wLvpOU4Sl2BaZ",
+          "target": "products/mDjMTd1wLvpOU4Sl2BaZ (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[4].productId",
+          "value": "jbFmOp5YLjaxBezXIf7W",
+          "target": "products/jbFmOp5YLjaxBezXIf7W (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[5].productId",
+          "value": "fFgDqceyI6sCfOj9Yy5r",
+          "target": "products/fFgDqceyI6sCfOj9Yy5r (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[10].productId",
+          "value": "UKXLeiXsKzxsyWOYWhXt",
+          "target": "products/UKXLeiXsKzxsyWOYWhXt (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[11].productId",
+          "value": "mqjK6TKUnQV8Kga691j6",
+          "target": "products/mqjK6TKUnQV8Kga691j6 (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[12].productId",
+          "value": "jwm3XPB6882dKPuS3qpK",
+          "target": "products/jwm3XPB6882dKPuS3qpK (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[13].productId",
+          "value": "YHqssgQxhUEh29uqcC8D",
+          "target": "products/YHqssgQxhUEh29uqcC8D (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[14].productId",
+          "value": "igaHggHyHKZm7f7r5t2n",
+          "target": "products/igaHggHyHKZm7f7r5t2n (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[16].productId",
+          "value": "vIlSHJzH3afC0DinN609",
+          "target": "products/vIlSHJzH3afC0DinN609 (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[17].productId",
+          "value": "qRgKkUXI6FCHESwcJgpy",
+          "target": "products/qRgKkUXI6FCHESwcJgpy (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[19].productId",
+          "value": "yal7l9wkAnXrkLgwfwMH",
+          "target": "products/yal7l9wkAnXrkLgwfwMH (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[23].productId",
+          "value": "i6pgpANzG5zBDWVSRoOb",
+          "target": "products/i6pgpANzG5zBDWVSRoOb (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[24].productId",
+          "value": "bivq9dmVEDhOZfL1rsrM",
+          "target": "products/bivq9dmVEDhOZfL1rsrM (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[25].productId",
+          "value": "pDNzKhSP0Z8MzwQrPP2O",
+          "target": "products/pDNzKhSP0Z8MzwQrPP2O (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[26].productId",
+          "value": "xnzHfe7Sq6np2W6Kqruk",
+          "target": "products/xnzHfe7Sq6np2W6Kqruk (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[29].productId",
+          "value": "ZCfQYk4iKPMlnlKemklQ",
+          "target": "products/ZCfQYk4iKPMlnlKemklQ (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[32].productId",
+          "value": "gXGdFyQfSXfUqSBsN6jD",
+          "target": "products/gXGdFyQfSXfUqSBsN6jD (MISSING)",
+          "ok": false
+        },
+        {
+          "field": "items[34].productId",
+          "value": "x77NEqE5tqTQDJ2UxyRN",
+          "target": "products/x77NEqE5tqTQDJ2UxyRN (MISSING)",
+          "ok": false
+        }
+      ],
+      "allResolve": false
+    }
+  ]
+}

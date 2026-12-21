@@ -1,0 +1,512 @@
+<!DOCTYPE html><html lang="ar" dir="rtl" class="overflow-x-clip"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ملخص الأصول — ELHAMD ERP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="b17b34dfc7c028c1===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#903F00',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B45309',
+        'light-on-primary-container': '#FFF1EB',
+        'light-secondary': '#006A63',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#99EFE5',
+        'light-on-secondary-container': '#006F67',
+        'light-tertiary': '#56565D',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#6F6E76',
+        'light-on-tertiary-container': '#F4F2FB',
+        'light-error': '#B91C1C',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000B',
+        'light-background': '#FFF8F5',
+        'light-on-background': '#1F1B17',
+        'light-surface': '#FFF8F5',
+        'light-surface-dim': '#E2D8D2',
+        'light-surface-bright': '#FFF8F5',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FCF2EB',
+        'light-surface-container': '#F6ECE6',
+        'light-surface-container-high': '#F0E6E0',
+        'light-surface-container-highest': '#EAE1DA',
+        'light-on-surface': '#1F1B17',
+        'light-surface-variant': '#FADDCE',
+        'light-on-surface-variant': '#564338',
+        'light-outline': '#897267',
+        'light-outline-variant': '#DDC1B3',
+        'light-inverse-surface': '#342F2B',
+        'light-inverse-on-surface': '#F9EFE8',
+        'light-inverse-primary': '#FFB68E',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'light-success': '#006D30',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#95F8A7',
+        'light-on-success-container': '#00210A',
+        'light-warning': '#AC3400',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FFDBD0',
+        'light-on-warning-container': '#390C00',
+        'light-info': '#006399',
+        'light-on-info': '#FFFFFF',
+        'light-info-container': '#CDE5FF',
+        'light-on-info-container': '#001D32',
+        'dark-primary': '#FFB68E',
+        'dark-on-primary': '#532200',
+        'dark-primary-container': '#B45309',
+        'dark-on-primary-container': '#FFF1EB',
+        'dark-secondary': '#80D5CB',
+        'dark-on-secondary': '#003733',
+        'dark-secondary-container': '#007068',
+        'dark-on-secondary-container': '#9AF0E5',
+        'dark-tertiary': '#C7C5CE',
+        'dark-on-tertiary': '#303037',
+        'dark-tertiary-container': '#6F6E76',
+        'dark-on-tertiary-container': '#F4F2FB',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000B',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#17130F',
+        'dark-on-background': '#EAE1DA',
+        'dark-surface': '#17130F',
+        'dark-surface-dim': '#17130F',
+        'dark-surface-bright': '#3E3834',
+        'dark-surface-container-lowest': '#110D0A',
+        'dark-surface-container-low': '#1F1B17',
+        'dark-surface-container': '#231F1B',
+        'dark-surface-container-high': '#2E2925',
+        'dark-surface-container-highest': '#393430',
+        'dark-on-surface': '#EAE1DA',
+        'dark-surface-variant': '#564338',
+        'dark-on-surface-variant': '#DDC1B3',
+        'dark-outline': '#A48C7F',
+        'dark-outline-variant': '#564338',
+        'dark-inverse-surface': '#EAE1DA',
+        'dark-inverse-on-surface': '#342F2B',
+        'dark-inverse-primary': '#9B4500',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+        'dark-success': '#79DB8D',
+        'dark-on-success': '#003916',
+        'dark-success-container': '#005323',
+        'dark-on-success-container': '#95F8A7',
+        'dark-warning': '#FFB59D',
+        'dark-on-warning': '#5D1800',
+        'dark-warning-container': '#832600',
+        'dark-on-warning-container': '#FFDBD0',
+        'dark-info': '#94CCFF',
+        'dark-on-info': '#003352',
+        'dark-info-container': '#004B74',
+        'dark-on-info-container': '#CDE5FF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alexandria"', 'sans-serif'],
+        'headline': ['"Alexandria"', 'sans-serif'],
+        'title': ['"Noto Sans Arabic"', 'sans-serif'],
+        'body': ['"Noto Sans Arabic"', 'sans-serif'],
+        'label': ['"Noto Sans Arabic"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '0px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body min-h-screen flex overflow-x-clip">
+
+  <!-- Canonical App Sidebar -->
+  <aside id="app-sidebar" class="w-[264px] shrink-0 min-h-screen border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low hidden lg:flex flex-col justify-between">
+    <div class="flex flex-col">
+      <div class="h-16 px-gutter-lg flex items-center border-b border-light-outline-variant dark:border-dark-outline-variant">
+        <div class="flex items-center gap-gutter-sm">
+          <div class="w-8 h-8 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center font-headline text-title-md" aria-hidden="true">ح</div>
+          <div>
+            <div class="font-headline text-title-sm text-light-on-surface dark:text-dark-on-surface">ELHAMD ERP</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">v4.2 PLANT</div>
+          </div>
+        </div>
+      </div>
+
+      <nav aria-label="القائمة الرئيسية" class="p-gutter-md flex flex-col gap-gutter-lg">
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الرئيسية</div>
+          <a href="../dashboard/Dashboard.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
+            <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">dashboard</span>
+            <span class="font-body text-body-md">لوحة التحكم</span>
+          </a>
+        </div>
+
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">العمليات التصنيعية</div>
+          <div class="flex flex-col gap-1">
+            <a href="../products/Products.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">dataset</span><span class="font-body text-body-md">البيانات الأساسية</span></a>
+            <a href="../inventory-dashboard/InventoryDashboard.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">inventory_2</span><span class="font-body text-body-md">المخزون</span></a>
+            <a href="../procurement-dashboard/ProcurementDashboard.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">shopping_cart</span><span class="font-body text-body-md">المشتريات</span></a>
+            <a href="../production-dashboard/ProductionDashboard.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">precision_manufacturing</span><span class="font-body text-body-md">الإنتاج</span></a>
+            <a href="../sales-dashboard/SalesDashboard.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">storefront</span><span class="font-body text-body-md">المبيعات</span></a>
+            <a href="../quality-dashboard/QualityDashboard.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">verified</span><span class="font-body text-body-md">الجودة</span></a>
+
+            <!-- Expanded & Active Assets & Maintenance Module -->
+            <div class="flex flex-col gap-1 rounded-md bg-light-surface-container/60 dark:bg-dark-surface-container/60 p-1">
+              <a href="#" class="flex items-center justify-between px-gutter-sm py-gutter-sm rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary">
+                <span class="flex items-center gap-gutter-sm"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">build</span><span class="font-label text-label-md">الأصول والصيانة</span></span>
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">expand_less</span>
+              </a>
+              <div class="flex flex-col gap-0.5 pr-4 border-r border-light-outline-variant dark:border-dark-outline-variant mr-3">
+                <a href="#" aria-current="page" class="px-gutter-sm py-1.5 rounded font-label text-label-sm text-light-primary dark:text-dark-primary bg-light-primary/10 dark:bg-dark-primary/15">ملخص الأصول</a>
+                <a href="../asset-register/AssetRegister.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">سجل الأصول</a>
+                <a href="../maintenance-work-orders/MaintenanceWorkOrders.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">أوامر الصيانة</a>
+                <a href="../maintenance-plans/MaintenancePlans.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">خطط الصيانة الوقائية</a>
+                <a href="../spare-parts/SpareParts.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">قطع الغيار</a>
+                <a href="../depreciation-schedule/DepreciationSchedule.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">جدول الإهلاك</a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">المالية والإدارة</div>
+          <div class="flex flex-col gap-1">
+            <a href="../accounting-ledger/AccountingLedger.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">account_balance</span><span class="font-body text-body-md">المحاسبة</span></a>
+            <a href="../production-inventory-report/ProductionInventoryReport.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">analytics</span><span class="font-body text-body-md">التقارير</span></a>
+            <a href="../users-roles/UsersRoles.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">admin_panel_settings</span><span class="font-body text-body-md">المستخدمون والصلاحيات</span></a>
+          </div>
+        </div>
+      </nav>
+    </div>
+
+    <div class="p-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="material-symbols-outlined text-[20px] text-light-secondary dark:text-dark-secondary" aria-hidden="true">shield_person</span>
+        <div>
+          <div class="font-label text-label-sm">دور: مدير المصنع</div>
+          <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">13 / 14 وحدة مفعّلة</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Mobile Drawer -->
+  <div id="mobile-drawer" hidden class="fixed inset-0 z-50 lg:hidden flex">
+    <div class="fixed inset-0 bg-black/50" onclick="toggleMobileNav()"></div>
+    <div class="relative w-[264px] max-w-[85vw] bg-light-surface-container-low dark:bg-dark-surface-container-low min-h-screen p-gutter-md flex flex-col gap-gutter-md z-10">
+      <div class="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-gutter-sm">
+        <span class="font-headline text-title-sm">ELHAMD ERP</span>
+        <button type="button" onclick="toggleMobileNav()" aria-label="إغلاق القائمة" class="w-10 h-10 rounded flex items-center justify-center border border-light-outline-variant dark:border-dark-outline-variant">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+      <nav class="flex flex-col gap-1">
+        <a href="#" class="px-gutter-sm py-2 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label">ملخص الأصول</a>
+        <a href="../asset-register/AssetRegister.html" class="px-gutter-sm py-2 rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container">سجل الأصول</a>
+        <a href="../maintenance-work-orders/MaintenanceWorkOrders.html" class="px-gutter-sm py-2 rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container">أوامر الصيانة</a>
+        <a href="../maintenance-plans/MaintenancePlans.html" class="px-gutter-sm py-2 rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container">خطط الصيانة الوقائية</a>
+        <a href="../spare-parts/SpareParts.html" class="px-gutter-sm py-2 rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container">قطع الغيار</a>
+        <a href="../depreciation-schedule/DepreciationSchedule.html" class="px-gutter-sm py-2 rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container">جدول الإهلاك</a>
+      </nav>
+    </div>
+  </div>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex flex-col min-w-0">
+    <!-- 64px Top Bar -->
+    <header class="h-16 px-gutter-xl border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex items-center justify-between gap-gutter-lg sticky top-0 z-20">
+      <div class="flex items-center gap-gutter-sm">
+        <button type="button" onclick="toggleMobileNav()" aria-label="فتح القائمة" class="lg:hidden w-10 h-10 rounded border border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-center">
+          <span class="material-symbols-outlined text-[20px]">menu</span>
+        </button>
+        <nav aria-label="مسار التنقل" class="flex items-center gap-gutter-xs font-label text-label-md flex-wrap">
+          <a href="../dashboard/Dashboard.html" class="text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary">الرئيسية</a>
+          <span class="text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">›</span>
+          <span class="text-light-on-surface-variant dark:text-dark-on-surface-variant">الأصول والصيانة</span>
+          <span class="text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">›</span>
+          <span>ملخص الأصول</span>
+        </nav>
+      </div>
+      <div class="flex items-center gap-gutter-md shrink-0">
+        <button type="button" onclick="toggleError()" class="hidden sm:inline-flex items-center gap-1 min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">cloud_off</span>
+          <span>محاكاة خطأ</span>
+        </button>
+        <button type="button" onclick="document.documentElement.classList.toggle(&#39;dark&#39;)" aria-label="تبديل الوضع" class="inline-flex items-center justify-center w-10 h-10 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">contrast</span>
+        </button>
+        <div class="flex items-center gap-gutter-sm pr-gutter-sm border-r border-light-outline-variant dark:border-dark-outline-variant">
+          <div class="w-8 h-8 rounded-full bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container flex items-center justify-center font-label text-label-md">طم</div>
+          <div class="hidden sm:block">
+            <div class="font-label text-label-sm">م. طارق المنصور</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">EMP-1042</div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="p-gutter-xl pb-24 flex flex-col gap-gutter-lg">
+      <!-- Error Block with Retry -->
+      <div id="error-block" hidden role="alert" class="p-gutter-md rounded-md border border-light-error/50 dark:border-dark-error/50 bg-light-error-container/35 dark:bg-dark-error-container/25 flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-[22px] text-light-error dark:text-dark-error" aria-hidden="true">error</span>
+          <div>
+            <div class="font-label text-label-md text-light-on-error-container dark:text-dark-on-error-container">تعذر تحميل بيانات الموثوقية وأوامر الصيانة</div>
+            <div class="font-body text-body-sm text-light-on-error-container/85 dark:text-dark-on-error-container/85">تحقق من الاتصال بالخادم واضغط إعادة المحاولة.</div>
+          </div>
+        </div>
+        <button type="button" onclick="retryLoad()" class="min-h-10 px-4 rounded bg-light-error text-light-on-error dark:bg-dark-error dark:text-dark-on-error font-label text-label-sm">إعادة المحاولة</button>
+      </div>
+
+      <!-- Page Header -->
+      <div class="flex flex-wrap items-start justify-between gap-gutter-md">
+        <div>
+          <h1 class="font-headline text-headline-lg">ملخص الأصول والصيانة</h1>
+          <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">مؤشرات التوفر، الاعتمادية (MTBF/MTTR)، خطط الوقاية وأوامر العمل الجارية</p>
+        </div>
+        <a href="../asset-register/AssetRegister.html" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-lg rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md">
+          <span class="material-symbols-outlined text-[20px]">precision_manufacturing</span>
+          <span>سجل الأصول</span>
+        </a>
+      </div>
+
+      <!-- 10 KPI Cards -->
+      <section aria-label="مؤشرات الأصول والصيانة" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-gutter-md">
+        <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-1">
+          <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">أصول نشطة</span>
+          <span class="font-mono text-headline-md tabular-nums text-light-success dark:text-dark-success" dir="ltr">42</span>
+        </div>
+        <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-1">
+          <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">قيد الصيانة</span>
+          <span class="font-mono text-headline-md tabular-nums text-light-warning dark:text-dark-warning" dir="ltr">5</span>
+        </div>
+        <div class="p-gutter-md rounded-md border border-light-error/40 dark:border-dark-error/40 bg-light-error-container/20 dark:bg-dark-error-container/20 flex flex-col gap-1">
+          <span class="font-label text-label-sm text-light-error dark:text-dark-error">أصول متوقفة</span>
+          <span class="font-mono text-headline-md tabular-nums text-light-error dark:text-dark-error" dir="ltr">3</span>
+        </div>
+        <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-1">
+          <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">أوامر مفتوحة</span>
+          <span class="font-mono text-headline-md tabular-nums text-light-info dark:text-dark-info" dir="ltr">14</span>
+        </div>
+        <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-1">
+          <span class="font-label text-label-sm text-light-error dark:text-dark-error">أوامر متأخرة</span>
+          <span class="font-mono text-headline-md tabular-nums text-light-error dark:text-dark-error" dir="ltr">4</span>
+        </div>
+        <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-1">
+          <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">التوفر (Availability)</span>
+          <span class="font-mono text-headline-md tabular-nums text-light-secondary dark:text-dark-secondary" dir="ltr">94.8%</span>
+        </div>
+        <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-1">
+          <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">MTBF</span>
+          <span class="font-mono text-headline-md tabular-nums" dir="ltr">312 h</span>
+        </div>
+        <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-1">
+          <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">MTTR</span>
+          <span class="font-mono text-headline-md tabular-nums" dir="ltr">3.4 h</span>
+        </div>
+        <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-1">
+          <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">نسبة الوقاية</span>
+          <span class="font-mono text-headline-md tabular-nums text-light-secondary dark:text-dark-secondary" dir="ltr">72%</span>
+        </div>
+        <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-1">
+          <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">التكلفة الشهرية</span>
+          <span class="font-mono text-title-lg tabular-nums" dir="ltr">148,200 EGP</span>
+        </div>
+      </section>
+
+      <!-- 3 Reliability Panels (MTBF, MTTR, Availability) -->
+      <section class="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
+        <div class="p-gutter-lg rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-2">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="font-headline text-title-md min-w-0 truncate">متوسط الوقت بين الأعطال (MTBF)</h2>
+            <span class="shrink-0 px-2 py-0.5 rounded bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container font-mono text-mono-sm" dir="ltr">+8.4%</span>
+          </div>
+          <div class="font-mono text-headline-lg tabular-nums" dir="ltr">312.5 hrs</div>
+          <div class="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high overflow-hidden"><div class="h-full bg-light-secondary dark:bg-dark-secondary" style="width: 82%"></div></div>
+          <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الهدف التشغيلي: 300 ساعة بين الأعطال غير المخططة.</p>
+        </div>
+
+        <div class="p-gutter-lg rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-2">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="font-headline text-title-md min-w-0 truncate">متوسط زمن الإصلاح (MTTR)</h2>
+            <span class="shrink-0 px-2 py-0.5 rounded bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container font-mono text-mono-sm" dir="ltr">-0.6 h</span>
+          </div>
+          <div class="font-mono text-headline-lg tabular-nums" dir="ltr">3.4 hrs</div>
+          <div class="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high overflow-hidden"><div class="h-full bg-light-primary dark:bg-dark-primary" style="width: 68%"></div></div>
+          <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الحد الأقصى المستهدف: 4.0 ساعات لاستعادة التشغيل.</p>
+        </div>
+
+        <div class="p-gutter-lg rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-2">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="font-headline text-title-md min-w-0 truncate">جاهزية المعدات (Availability)</h2>
+            <span class="shrink-0 px-2 py-0.5 rounded bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container font-mono text-mono-sm" dir="ltr">94.8%</span>
+          </div>
+          <div class="font-mono text-headline-lg tabular-nums text-light-secondary dark:text-dark-secondary" dir="ltr">94.8%</div>
+          <div class="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high overflow-hidden"><div class="h-full bg-light-secondary dark:bg-dark-secondary" style="width: 94.8%"></div></div>
+          <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">إجمالي ساعات التشغيل الفعلي مقابل المجدول.</p>
+        </div>
+      </section>
+
+      <!-- 3 Drill-Down Lists with Slice Indicators -->
+      <section class="grid grid-cols-1 lg:grid-cols-3 gap-gutter-md">
+        <!-- Down Assets -->
+        <div class="p-gutter-md rounded-md border border-light-error/40 dark:border-dark-error/40 bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <h3 class="font-headline text-title-md text-light-error dark:text-dark-error">أصول متوقفة</h3>
+            <span class="px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container font-mono text-mono-sm" dir="ltr">عرض 3 من 3</span>
+          </div>
+          <div class="flex flex-col gap-2">
+            <a href="../asset-register/AssetRegister.html" class="p-2.5 rounded border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between">
+              <div><div class="font-body text-body-sm font-semibold">مكبس هيدروليك 200 طن</div><div class="font-mono text-mono-sm text-light-on-surface-variant" dir="ltr">AST-014 · صالة A</div></div>
+              <span class="font-mono text-mono-sm text-light-error dark:text-dark-error" dir="ltr">6h توقف</span>
+            </a>
+            <a href="../asset-register/AssetRegister.html" class="p-2.5 rounded border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between">
+              <div><div class="font-body text-body-sm font-semibold">ماكينة لحام CNC-02</div><div class="font-mono text-mono-sm text-light-on-surface-variant" dir="ltr">AST-022 · صالة B</div></div>
+              <span class="font-mono text-mono-sm text-light-error dark:text-dark-error" dir="ltr">2h توقف</span>
+            </a>
+            <a href="../asset-register/AssetRegister.html" class="p-2.5 rounded border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between">
+              <div><div class="font-body text-body-sm font-semibold">ضاغط هواء رئيسي #2</div><div class="font-mono text-mono-sm text-light-on-surface-variant" dir="ltr">AST-007 · الخدمات</div></div>
+              <span class="font-mono text-mono-sm text-light-error dark:text-dark-error" dir="ltr">4h توقف</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- Overdue Orders -->
+        <div class="p-gutter-md rounded-md border border-light-warning/40 dark:border-dark-warning/40 bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <h3 class="font-headline text-title-md text-light-warning dark:text-dark-warning">أوامر صيانة متأخرة</h3>
+            <span class="px-2 py-0.5 rounded-full bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container font-mono text-mono-sm" dir="ltr">عرض 3 من 4</span>
+          </div>
+          <div class="flex flex-col gap-2">
+            <a href="../maintenance-work-orders/MaintenanceWorkOrders.html" class="p-2.5 rounded border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between">
+              <div><div class="font-mono text-label-md" dir="ltr">MWO-2026-108</div><div class="font-body text-body-sm text-light-on-surface-variant">تغيير زيت وصمام ضاغط #2</div></div>
+              <span class="font-mono text-mono-sm text-light-warning dark:text-dark-warning" dir="ltr">-3 أيام</span>
+            </a>
+            <a href="../maintenance-work-orders/MaintenanceWorkOrders.html" class="p-2.5 rounded border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between">
+              <div><div class="font-mono text-label-md" dir="ltr">MWO-2026-112</div><div class="font-body text-body-sm text-light-on-surface-variant">معايرة محاور مخرطة CNC-01</div></div>
+              <span class="font-mono text-mono-sm text-light-warning dark:text-dark-warning" dir="ltr">-2 يوم</span>
+            </a>
+            <a href="../maintenance-work-orders/MaintenanceWorkOrders.html" class="p-2.5 rounded border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between">
+              <div><div class="font-mono text-label-md" dir="ltr">MWO-2026-115</div><div class="font-body text-body-sm text-light-on-surface-variant">فحص سيور النقل خط 3</div></div>
+              <span class="font-mono text-mono-sm text-light-warning dark:text-dark-warning" dir="ltr">-1 يوم</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- Open Orders -->
+        <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <h3 class="font-headline text-title-md">أوامر صيانة مفتوحة</h3>
+            <span class="px-2 py-0.5 rounded-full bg-light-info-container text-light-on-info-container dark:bg-dark-info-container dark:text-dark-on-info-container font-mono text-mono-sm" dir="ltr">عرض 3 من 14</span>
+          </div>
+          <div class="flex flex-col gap-2">
+            <a href="../maintenance-work-orders/MaintenanceWorkOrders.html" class="p-2.5 rounded border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between">
+              <div><div class="font-mono text-label-md" dir="ltr">MWO-2026-124</div><div class="font-body text-body-sm text-light-on-surface-variant">صيانة وقائية شهرية — فرن 1</div></div>
+              <span class="px-2 py-0.5 rounded bg-light-info-container text-light-on-info-container font-label text-label-sm">وقائية</span>
+            </a>
+            <a href="../maintenance-work-orders/MaintenanceWorkOrders.html" class="p-2.5 rounded border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between">
+              <div><div class="font-mono text-label-md" dir="ltr">MWO-2026-125</div><div class="font-body text-body-sm text-light-on-surface-variant">استبدال بلى محرك خط 2</div></div>
+              <span class="px-2 py-0.5 rounded bg-light-warning-container text-light-on-warning-container font-label text-label-sm">تصحيحية</span>
+            </a>
+            <a href="../maintenance-work-orders/MaintenanceWorkOrders.html" class="p-2.5 rounded border border-light-outline-variant/60 dark:border-dark-outline-variant/60 hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between">
+              <div><div class="font-mono text-label-md" dir="ltr">MWO-2026-126</div><div class="font-body text-body-sm text-light-on-surface-variant">فحص لوحة كهرباء صالة B</div></div>
+              <span class="px-2 py-0.5 rounded bg-light-info-container text-light-on-info-container font-label text-label-sm">وقائية</span>
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- Quick-Link Cards -->
+      <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md">
+        <a href="../asset-register/AssetRegister.html" class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low hover:border-light-primary transition flex items-center gap-3">
+          <span class="material-symbols-outlined text-[24px] text-light-primary dark:text-dark-primary">precision_manufacturing</span>
+          <div><div class="font-label text-label-md">سجل الأصول</div><div class="font-body text-body-sm text-light-on-surface-variant">إدارة المعدات وحالتها</div></div>
+        </a>
+        <a href="../maintenance-plans/MaintenancePlans.html" class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low hover:border-light-secondary transition flex items-center gap-3">
+          <span class="material-symbols-outlined text-[24px] text-light-secondary dark:text-dark-secondary">event_repeat</span>
+          <div><div class="font-label text-label-md">خطط الصيانة الوقائية</div><div class="font-body text-body-sm text-light-on-surface-variant">الجداول الزمنية والعدادات</div></div>
+        </a>
+        <a href="../spare-parts/SpareParts.html" class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low hover:border-light-primary transition flex items-center gap-3">
+          <span class="material-symbols-outlined text-[24px] text-light-warning dark:text-dark-warning">settings_suggest</span>
+          <div><div class="font-label text-label-md">قطع الغيار</div><div class="font-body text-body-sm text-light-on-surface-variant">مراقبة الحد الأدنى وإعادة الطلب</div></div>
+        </a>
+        <a href="../depreciation-schedule/DepreciationSchedule.html" class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low hover:border-light-primary transition flex items-center gap-3">
+          <span class="material-symbols-outlined text-[24px] text-light-info dark:text-dark-info">calculate</span>
+          <div><div class="font-label text-label-md">جدول الإهلاك</div><div class="font-body text-body-sm text-light-on-surface-variant">ترحيل وعكس قيود الإهلاك</div></div>
+        </a>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    function toggleMobileNav() { document.getElementById('mobile-drawer').hidden = !document.getElementById('mobile-drawer').hidden; }
+    function toggleError() { const b = document.getElementById('error-block'); b.hidden = !b.hidden; }
+    function retryLoad() { document.getElementById('error-block').hidden = true; }
+  </script>
+
+
+</body></html>

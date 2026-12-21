@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem('elhamd-erp-theme');
+          var theme = stored === 'dark' || stored === 'light'
+            ? stored
+            : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+          if (theme === 'dark') document.documentElement.classList.add('dark');
+        } catch (e) {}
+      })();
+    </script>
+    <!-- Self-hosted typeface. Previously three <link>s to fonts.googleapis.com /
+         fonts.gstatic.com, which meant the Arabic UI could not render its own font
+         without reaching Google — a real failure mode on a factory floor with poor
+         connectivity — and it forced the Content-Security-Policy to allowlist two
+         third-party hosts for style-src and font-src. The woff2 files under
+         public/fonts are the same payloads Google serves, so rendering is
+         unchanged. Regenerate with `node audit/vendor-font.mjs`.
+
+         font-display:swap is set in public/fonts/index.css, so text paints
+         immediately in the fallback and swaps when the face arrives. -->
+    <link rel="stylesheet" href="/fonts/index.css" />
+    <link rel="stylesheet" href="/fonts/warm.css" />
+    <title>ELHAMD ERP</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

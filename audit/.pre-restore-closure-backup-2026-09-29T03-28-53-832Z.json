@@ -1,0 +1,859 @@
+{
+  "generatedAt": "2026-09-29T03:28:55.342Z",
+  "project": "elhamd-erp-b755a",
+  "readOnly": true,
+  "accounts": {
+    "count": 30,
+    "sha256": "4d65ffbfdceef5fa3a1d3f983a6809e8ec47623b53906101ae2a485a9822ce7a",
+    "docs": [
+      {
+        "id": "0XRyzV5JvwlyjKTimKor",
+        "code": "5800",
+        "name": "مصروف الإهلاك",
+        "parentId": "5Le42VrEiHoEKAfX0oPd",
+        "parentCode": "5000",
+        "parentName": "المصروفات",
+        "accountType": "expense",
+        "level": 2,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "deletedAt": null,
+        "description": "تكلفة إهلاك الأصول الثابتة",
+        "category": "other_income",
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983864,
+          "_nanoseconds": 657000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983864,
+          "_nanoseconds": 657000000
+        }
+      },
+      {
+        "id": "0fpuyZrrNamSZyQzi6aj",
+        "code": "53003",
+        "name": "رواتب المشرفين",
+        "parentId": "Rq0Js5Ze7jYgRQqCVTeN",
+        "parentCode": "5300",
+        "parentName": "الرواتب والأجور",
+        "accountType": "expense",
+        "level": 3,
+        "isGroup": true,
+        "allowPosting": false,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": null,
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1790076885,
+          "_nanoseconds": 85000000
+        },
+        "updatedAt": {
+          "_seconds": 1790076885,
+          "_nanoseconds": 85000000
+        }
+      },
+      {
+        "id": "1PvQN7CQ2jFbFl7QFqja",
+        "code": "2200",
+        "name": "الخصوم غير المتداولة",
+        "parentId": "cobJEhshVEB4NDG2bFot",
+        "parentCode": "2000",
+        "parentName": "الخصوم",
+        "accountType": "liability",
+        "level": 2,
+        "isGroup": true,
+        "allowPosting": false,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": null,
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983854,
+          "_nanoseconds": 724000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983854,
+          "_nanoseconds": 724000000
+        }
+      },
+      {
+        "id": "1jAwOIxJMhP8z1JMDu3S",
+        "code": "55004",
+        "name": "صيانة المصنع",
+        "parentId": "Hj1VzSZOHpKplhIot3sz",
+        "parentCode": "5500",
+        "parentName": "مصروفات التصنيع",
+        "accountType": "expense",
+        "level": 3,
+        "isGroup": true,
+        "allowPosting": false,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": null,
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1790076328,
+          "_nanoseconds": 138000000
+        },
+        "updatedAt": {
+          "_seconds": 1790076328,
+          "_nanoseconds": 138000000
+        }
+      },
+      {
+        "id": "1sRd7VT9cxyXaJWAHeg6",
+        "code": "2110",
+        "name": "حسابات الدفع",
+        "parentId": "1wZ3qeitaTKvEuOsp9ND",
+        "parentCode": "2100",
+        "parentName": "الخصوم المتداولة",
+        "accountType": "liability",
+        "level": 3,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "deletedAt": null,
+        "description": "المبالغ المستحقة للموردين",
+        "category": "current_liability",
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983877,
+          "_nanoseconds": 254000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983877,
+          "_nanoseconds": 254000000
+        }
+      },
+      {
+        "id": "1wZ3qeitaTKvEuOsp9ND",
+        "code": "2100",
+        "name": "الخصوم المتداولة",
+        "parentId": "cobJEhshVEB4NDG2bFot",
+        "parentCode": "2000",
+        "parentName": "الخصوم",
+        "accountType": "liability",
+        "level": 2,
+        "isGroup": true,
+        "allowPosting": false,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": null,
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983853,
+          "_nanoseconds": 892000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983853,
+          "_nanoseconds": 892000000
+        }
+      },
+      {
+        "id": "2qNunSgHxQF7JKySEWq5",
+        "code": "2120",
+        "name": "الاستحقاقات",
+        "parentId": "1wZ3qeitaTKvEuOsp9ND",
+        "parentCode": "2100",
+        "parentName": "الخصوم المتداولة",
+        "accountType": "liability",
+        "level": 3,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": "current_liability",
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983878,
+          "_nanoseconds": 205000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983878,
+          "_nanoseconds": 205000000
+        }
+      },
+      {
+        "id": "3DC66E0rj5BIVYBaLSYR",
+        "code": "1160",
+        "name": "ضريبة القيمة المضافة المدينة",
+        "parentId": "j4FHgRyxMKdYMgyPGKhC",
+        "parentCode": "1100",
+        "parentName": "الأصول المتداولة",
+        "accountType": "asset",
+        "level": 3,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "deletedAt": null,
+        "description": "ضريبة المدخلات المستردة على المشتريات",
+        "category": "current_asset",
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983870,
+          "_nanoseconds": 501000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983870,
+          "_nanoseconds": 501000000
+        }
+      },
+      {
+        "id": "3xBGmVSx0DJ5b4Gzvoq8",
+        "code": "5600",
+        "name": "البواقي الإنتاجية",
+        "parentId": "5Le42VrEiHoEKAfX0oPd",
+        "parentCode": "5000",
+        "parentName": "المصروفات",
+        "accountType": "expense",
+        "level": 2,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "deletedAt": null,
+        "description": "تكلفة المواد والمنتجات التالفة أثناء الإنتاج",
+        "category": "operating_expense",
+        "cashFlowCategory": "operating",
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983862,
+          "_nanoseconds": 724000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983862,
+          "_nanoseconds": 724000000
+        }
+      },
+      {
+        "id": "4XIwyTeSElOqSnYTwCiF",
+        "code": "5900",
+        "name": "خسارة التخلص من الأصول",
+        "parentId": "5Le42VrEiHoEKAfX0oPd",
+        "parentCode": "5000",
+        "parentName": "المصروفات",
+        "accountType": "expense",
+        "level": 2,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "deletedAt": null,
+        "description": "الخسارة الناتجة عن التخلص من أصل低于القيمة الدفترية",
+        "category": "other_expense",
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983865,
+          "_nanoseconds": 564000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983865,
+          "_nanoseconds": 564000000
+        }
+      },
+      {
+        "id": "5322kktRsNan9NhY7UrK",
+        "code": "54002",
+        "name": "كهرباء ومياه",
+        "parentId": "BTaXkUhXxSIVM0OQFIz8",
+        "parentCode": "5400",
+        "parentName": "الإيجار والمرافق",
+        "accountType": "expense",
+        "level": 3,
+        "isGroup": true,
+        "allowPosting": false,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": null,
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1790077111,
+          "_nanoseconds": 432000000
+        },
+        "updatedAt": {
+          "_seconds": 1790077111,
+          "_nanoseconds": 432000000
+        }
+      },
+      {
+        "id": "5Le42VrEiHoEKAfX0oPd",
+        "code": "5000",
+        "name": "المصروفات",
+        "parentId": null,
+        "parentCode": null,
+        "parentName": null,
+        "accountType": "expense",
+        "level": 1,
+        "isGroup": true,
+        "allowPosting": false,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": null,
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983849,
+          "_nanoseconds": 760000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983849,
+          "_nanoseconds": 760000000
+        }
+      },
+      {
+        "id": "5YQ9SC1lw2X36TS3yh2o",
+        "code": "1140",
+        "name": "المخزون",
+        "parentId": "j4FHgRyxMKdYMgyPGKhC",
+        "parentCode": "1100",
+        "parentName": "الأصول المتداولة",
+        "accountType": "asset",
+        "level": 3,
+        "isGroup": true,
+        "allowPosting": false,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": "current_asset",
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983869,
+          "_nanoseconds": 557000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983869,
+          "_nanoseconds": 557000000
+        }
+      },
+      {
+        "id": "7VY2DLpQmJ7KcshdEC7S",
+        "code": "55003",
+        "name": "كهرباء ومياه للمصنع",
+        "parentId": "Hj1VzSZOHpKplhIot3sz",
+        "parentCode": "5500",
+        "parentName": "مصروفات التصنيع",
+        "accountType": "expense",
+        "level": 3,
+        "isGroup": true,
+        "allowPosting": false,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": null,
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1790076280,
+          "_nanoseconds": 197000000
+        },
+        "updatedAt": {
+          "_seconds": 1790076280,
+          "_nanoseconds": 197000000
+        }
+      },
+      {
+        "id": "80eQsiiyq0JChNlZLA5m",
+        "name": "مواد التعبئة والتغليف",
+        "parentId": "5YQ9SC1lw2X36TS3yh2o",
+        "parentCode": "1140",
+        "parentName": "المخزون",
+        "accountType": "asset",
+        "level": 4,
+        "isGroup": true,
+        "allowPosting": false,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": null,
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1790074615,
+          "_nanoseconds": 14000000
+        },
+        "code": "11401",
+        "updatedAt": {
+          "_seconds": 1790075112,
+          "_nanoseconds": 464000000
+        }
+      },
+      {
+        "id": "8w8Tm9ZTes6K3aF8FQuF",
+        "code": "55006",
+        "name": "مصروفات صناعية اخري",
+        "parentId": "Hj1VzSZOHpKplhIot3sz",
+        "parentCode": "5500",
+        "parentName": "مصروفات التصنيع",
+        "accountType": "expense",
+        "level": 3,
+        "isGroup": true,
+        "allowPosting": false,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": null,
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1790076460,
+          "_nanoseconds": 886000000
+        },
+        "updatedAt": {
+          "_seconds": 1790076460,
+          "_nanoseconds": 886000000
+        }
+      },
+      {
+        "id": "9FqQ83T27wHgsSxMfoJX",
+        "code": "54004",
+        "name": "انترنت واتصالات",
+        "parentId": "BTaXkUhXxSIVM0OQFIz8",
+        "parentCode": "5400",
+        "parentName": "الإيجار والمرافق",
+        "accountType": "expense",
+        "level": 3,
+        "isGroup": true,
+        "allowPosting": false,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": null,
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1790077179,
+          "_nanoseconds": 263000000
+        },
+        "updatedAt": {
+          "_seconds": 1790077179,
+          "_nanoseconds": 263000000
+        }
+      },
+      {
+        "id": "9y5X6uB09NkLdZEVg7J9",
+        "code": "54001",
+        "name": "ايجار المصنع",
+        "parentId": "BTaXkUhXxSIVM0OQFIz8",
+        "parentCode": "5400",
+        "parentName": "الإيجار والمرافق",
+        "accountType": "expense",
+        "level": 3,
+        "isGroup": true,
+        "allowPosting": false,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": null,
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1790077073,
+          "_nanoseconds": 778000000
+        },
+        "updatedAt": {
+          "_seconds": 1790077073,
+          "_nanoseconds": 778000000
+        }
+      },
+      {
+        "id": "AidaAyueFt5rquED8whR",
+        "code": "55002",
+        "name": "أجور صناعية غير مباشرة",
+        "parentId": "Hj1VzSZOHpKplhIot3sz",
+        "parentCode": "5500",
+        "parentName": "مصروفات التصنيع",
+        "accountType": "expense",
+        "level": 3,
+        "isGroup": true,
+        "allowPosting": false,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": null,
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1790076206,
+          "_nanoseconds": 573000000
+        },
+        "updatedAt": {
+          "_seconds": 1790076206,
+          "_nanoseconds": 573000000
+        }
+      },
+      {
+        "id": "AvIhBSINRPYQPRJjHd8F",
+        "code": "5700",
+        "name": "فروقات التكلفة الإنتاجية",
+        "parentId": "5Le42VrEiHoEKAfX0oPd",
+        "parentCode": "5000",
+        "parentName": "المصروفات",
+        "accountType": "expense",
+        "level": 2,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "deletedAt": null,
+        "description": "الفرق بين التكلفة الفعلية والتكلفة المعيارية",
+        "category": "operating_expense",
+        "cashFlowCategory": "operating",
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983863,
+          "_nanoseconds": 721000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983863,
+          "_nanoseconds": 721000000
+        }
+      },
+      {
+        "id": "BQyHJ9khRlCtMepJSOm3",
+        "code": "4000",
+        "name": "الإيرادات",
+        "parentId": null,
+        "parentCode": null,
+        "parentName": null,
+        "accountType": "revenue",
+        "level": 1,
+        "isGroup": true,
+        "allowPosting": false,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": null,
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983848,
+          "_nanoseconds": 625000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983848,
+          "_nanoseconds": 625000000
+        }
+      },
+      {
+        "id": "BTaXkUhXxSIVM0OQFIz8",
+        "code": "5400",
+        "name": "الإيجار والمرافق",
+        "parentId": "5Le42VrEiHoEKAfX0oPd",
+        "parentCode": "5000",
+        "parentName": "المصروفات",
+        "accountType": "expense",
+        "level": 2,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": "operating_expense",
+        "cashFlowCategory": "operating",
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983860,
+          "_nanoseconds": 975000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983860,
+          "_nanoseconds": 975000000
+        }
+      },
+      {
+        "id": "D310EUwrROcD7A0pvaG8",
+        "code": "1145",
+        "name": "المخزون تحت التشغيل (WIP)",
+        "parentId": "5YQ9SC1lw2X36TS3yh2o",
+        "parentCode": "1140",
+        "parentName": "المخزون",
+        "accountType": "asset",
+        "level": 4,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "deletedAt": null,
+        "description": "تكلفة المواد والعمالة والmişروفات المحملة على الإنتاج الجاري",
+        "category": "current_asset",
+        "cashFlowCategory": null,
+        "isInventory": true,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983881,
+          "_nanoseconds": 783000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983881,
+          "_nanoseconds": 783000000
+        }
+      },
+      {
+        "id": "EHc8HIKSlUrJwzL29LZE",
+        "code": "1292",
+        "name": "إهلاك الآلات والمعدات",
+        "parentId": "Q4cJANrinLfeSgKXBKs0",
+        "parentCode": "1290",
+        "parentName": "إهلاك الأصول الثابتة",
+        "accountType": "asset",
+        "level": 3,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "deletedAt": null,
+        "description": "الإهلاك التراكمي للآلات والمعدات",
+        "category": "accum_depreciation",
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983875,
+          "_nanoseconds": 281000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983875,
+          "_nanoseconds": 281000000
+        }
+      },
+      {
+        "id": "Ep35bqfpWT1Fo0sVvLBa",
+        "code": "1130",
+        "name": "حسابات القبض",
+        "parentId": "j4FHgRyxMKdYMgyPGKhC",
+        "parentCode": "1100",
+        "parentName": "الأصول المتداولة",
+        "accountType": "asset",
+        "level": 3,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "deletedAt": null,
+        "description": "المبالغ المستحقة للعملاء",
+        "category": "current_asset",
+        "cashFlowCategory": "operating",
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983868,
+          "_nanoseconds": 188000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983868,
+          "_nanoseconds": 188000000
+        }
+      },
+      {
+        "id": "FsXzTPvDHbuU0TTeUcTZ",
+        "code": "54005",
+        "name": "خدمات ومرافق اخري",
+        "parentId": "BTaXkUhXxSIVM0OQFIz8",
+        "parentCode": "5400",
+        "parentName": "الإيجار والمرافق",
+        "accountType": "expense",
+        "level": 3,
+        "isGroup": true,
+        "allowPosting": false,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": null,
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1790077253,
+          "_nanoseconds": 445000000
+        },
+        "updatedAt": {
+          "_seconds": 1790077253,
+          "_nanoseconds": 445000000
+        }
+      },
+      {
+        "id": "H3nMYedoiDqgMptGq4XF",
+        "code": "2210",
+        "name": "القروض طويلة الأجل",
+        "parentId": "1PvQN7CQ2jFbFl7QFqja",
+        "parentCode": "2200",
+        "parentName": "الخصوم غير المتداولة",
+        "accountType": "liability",
+        "level": 3,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": "non_current_liability",
+        "cashFlowCategory": "financing",
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983880,
+          "_nanoseconds": 17000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983880,
+          "_nanoseconds": 17000000
+        }
+      },
+      {
+        "id": "Hj1VzSZOHpKplhIot3sz",
+        "code": "5500",
+        "name": "مصروفات التصنيع",
+        "parentId": "5Le42VrEiHoEKAfX0oPd",
+        "parentCode": "5000",
+        "parentName": "المصروفات",
+        "accountType": "expense",
+        "level": 2,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "deletedAt": null,
+        "description": "تكلفة العمالة والآلات المحملة على الإنتاج",
+        "category": "operating_expense",
+        "cashFlowCategory": "operating",
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983861,
+          "_nanoseconds": 869000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983861,
+          "_nanoseconds": 869000000
+        }
+      },
+      {
+        "id": "JCb2AxJvB5UKi6gjLWF1",
+        "code": "3000",
+        "name": "حقوق الملكية",
+        "parentId": null,
+        "parentCode": null,
+        "parentName": null,
+        "accountType": "equity",
+        "level": 1,
+        "isGroup": true,
+        "allowPosting": false,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": null,
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983847,
+          "_nanoseconds": 230000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983847,
+          "_nanoseconds": 230000000
+        }
+      },
+      {
+        "id": "KTkT31unw7iuqeT7AWXK",
+        "code": "1220",
+        "name": "الآلات والمعدات",
+        "parentId": "jVjOAyybskmwG1T3Ssmn",
+        "parentCode": "1200",
+        "parentName": "الأصول غير المتداولة",
+        "accountType": "asset",
+        "level": 3,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "deletedAt": null,
+        "description": null,
+        "category": "non_current_asset",
+        "cashFlowCategory": "investing",
+        "isInventory": null,
+        "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+        "createdAt": {
+          "_seconds": 1789983872,
+          "_nanoseconds": 504000000
+        },
+        "updatedAt": {
+          "_seconds": 1789983872,
+          "_nanoseconds": 504000000
+        }
+      }
+    ]
+  },
+  "accountingSettings": {
+    "path": "accounting_settings/default",
+    "sha256": "4b90bc863c5dbf1485fd8d2f0ecdc5f7591a3189965aaf61d4ec84c218ee563e",
+    "data": {
+      "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+      "createdAt": {
+        "_seconds": 1790072370,
+        "_nanoseconds": 447000000
+      },
+      "defaultInventoryAccountId": "nBMrm9Uxq9dBgIghg6uq",
+      "defaultCostOfGoodsSoldAccountId": "bseoSi9aAwSX1rCcnuf1",
+      "defaultPayablesAccountId": "1sRd7VT9cxyXaJWAHeg6",
+      "defaultReceivablesAccountId": "Ep35bqfpWT1Fo0sVvLBa",
+      "defaultRevenueAccountId": "ktKAnOYOuoEzxIkVXRZP",
+      "defaultRetainedEarningsAccountId": "hesd3YwJ2wtBmpo4d1ej",
+      "defaultCashAccountId": "YUOvA3l80OYR1ArEGStH",
+      "defaultVatPayableAccountId": "wABKimc8m5M2RMO9XWua",
+      "defaultBankAccountId": "rqpvvWgJ1Yomx9FefAMq",
+      "defaultVatReceivableAccountId": "3DC66E0rj5BIVYBaLSYR",
+      "defaultFinishedGoodsAccountId": "aVQjFgk5DdgVFid0n331",
+      "defaultManufacturingOverheadAccountId": "Hj1VzSZOHpKplhIot3sz",
+      "defaultProductionVarianceAccountId": "AvIhBSINRPYQPRJjHd8F",
+      "defaultScrapAccountId": "3xBGmVSx0DJ5b4Gzvoq8",
+      "defaultWorkInProgressAccountId": "D310EUwrROcD7A0pvaG8",
+      "defaultDisposalGainLossAccountId": "4XIwyTeSElOqSnYTwCiF",
+      "defaultDepreciationExpenseAccountId": "0XRyzV5JvwlyjKTimKor",
+      "currency": "EGP",
+      "defaultLaborClearingAccountId": "YUOvA3l80OYR1ArEGStH",
+      "updatedBy": "mahmoudhassan@gmail.com",
+      "defaultAccumulatedDepreciationAccountId": null,
+      "autoPostEnabled": true,
+      "fiscalYearStartMonth": 1,
+      "updatedAt": {
+        "_seconds": 1790353364,
+        "_nanoseconds": 176000000
+      }
+    }
+  }
+}
