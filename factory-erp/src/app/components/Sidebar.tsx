@@ -1,7 +1,6 @@
 import { Fragment, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../stores/authStore';
-import { ThemeToggle } from '../../components/layout/ThemeToggle';
 import { useTranslation } from '../../i18n';
 import { cn } from '../../lib/utils';
 import { Permissions } from '../../constants/permissions';
@@ -40,6 +39,7 @@ const navItems: NavItem[] = [
   { labelKey: 'nav.customers', to: '/master-data/customers', icon: 'users', permission: 'customers:read' },
   { labelKey: 'nav.warehouses', to: '/master-data/warehouses', icon: 'building', permission: 'warehouses:read' },
   { labelKey: 'nav.locations', to: '/master-data/locations', icon: 'map-pin', permission: 'locations:read' },
+  { labelKey: 'nav.dataImport', to: '/master-data/import', icon: 'upload', permission: 'products:read' },
   {
     labelKey: 'nav.inventory',
     to: '/inventory/dashboard',
@@ -97,6 +97,7 @@ const navItems: NavItem[] = [
       { labelKey: 'sidebar.salesOrders', to: '/sales/orders' },
       { labelKey: 'sidebar.deliveries', to: '/sales/deliveries' },
       { labelKey: 'sidebar.priceLists', to: '/sales/price-lists' },
+      { labelKey: 'sidebar.crm', to: '/sales/leads' },
     ],
   },
   {
@@ -184,6 +185,7 @@ const iconMap: Record<string, string> = {
   'users-group': 'M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 7a4 4 0 100 8 4 4 0 000-8zm14 14v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75',
   'building': 'M3 21h18M3 7V3h18v4M3 21V7m0 14h6v-6h6v6h6V7M7 11h2v2H7zm4 0h2v2h-2zm4 0h2v2h-2z',
   'map-pin': 'M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0zM12 7a3 3 0 100 6 3 3 0 000-6z',
+  'upload': 'M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12',
   'file-text': 'M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zM14 2v6h6M16 13H8M16 17H8M10 9H8',
   'archive': 'M21 8v10a2 2 0 01-2 2H5a2 2 0 01-2-2V8m18 0l-2-4H7L5 8m16 0H3M10 12h4',
   'shopping-cart': 'M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z',
@@ -248,12 +250,13 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <span aria-hidden="true" className="font-warm-headline text-warm-title-md">ح</span>
         </div>
         <div className="min-w-0 flex-1 leading-tight">
-          <span className="block font-warm-headline text-warm-title-md text-light-on-surface dark:text-dark-on-surface">نظام الحمد</span>
-          <span className="block truncate font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={t('appName')}>
-            {t('appName')}
+          <span
+            className="block truncate font-warm-headline text-warm-title-md text-light-on-surface dark:text-dark-on-surface"
+            title={t('appName')}
+          >
+            نظام الحمد
           </span>
         </div>
-        <ThemeToggle className="text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container-high dark:hover:text-dark-on-surface" />
       </div>
 
       <nav aria-label="التنقل الرئيسي" className="flex-1 overflow-y-auto px-3 py-3">

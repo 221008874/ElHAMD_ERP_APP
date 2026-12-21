@@ -89,6 +89,7 @@ export type { CreditNote, CreditNoteCreate, CreditNoteUpdate, CreditNoteStatus, 
 export type { DunningNotice, DunningNoticeCreate, DunningChannel } from './dunning_notices';
 export type { TaxCode, TaxCodeCreate, TaxCodeUpdate, TaxCodeType } from './tax_codes';
 export type { CostCenter, CostCenterCreate, CostCenterUpdate } from './cost_centers';
+export type { CrmLead, CrmLeadCreate, CrmLeadUpdate, CrmLeadListParams, LeadStatus, LeadSource } from './crm_leads';
 export type { FxRate, FxRateCreate } from './fx_rates';
 export type { FxRevaluation } from './fx_revaluations';
 export type { PriceListEntry, PriceListEntryCreate } from './price_lists';

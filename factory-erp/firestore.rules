@@ -493,6 +493,24 @@ service cloud.firestore {
         && (!data.keys().hasAny(['parentId']) || isNonEmptyString(data.parentId));
     }
 
+    // CRM leads. Shape only -- the funnel rules (which status may follow which,
+    // and that `won` is only reachable by converting to a customer) live in
+    // CrmLeadService, where they can express the real conditions.
+    function validCrmLeadSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['name', 'company', 'phone', 'status', 'source'])
+        && isNonEmptyString(data.name)
+        && isNonEmptyString(data.company)
+        && isNonEmptyString(data.phone)
+        && data.status in ['new', 'contacted', 'qualified', 'proposal', 'won', 'lost']
+        && data.source in ['manual', 'referral', 'website', 'phone', 'exhibition', 'other']
+        && validOptionalString(data, 'email')
+        && validOptionalString(data, 'notes')
+        && validOptionalString(data, 'customerId')
+        && validOptionalNonEmptyString(data, 'customerName')
+        && validNonnegativeNumber(data, 'estimatedValue');
+    }
+
     function validProductSchema() {
       let data = request.resource.data;
       return data.keys().hasAll(['code', 'name', 'categoryId', 'unitPrice', 'costPrice', 'unit', 'isActive'])
@@ -3222,6 +3240,23 @@ service cloud.firestore {
     match /price_lists/{entryId} {
       allow read: if isAuth();
       allow create, update: if hasPerm('sales:write');
+      allow delete: if false;
+    }
+
+    // ── CRM leads ──────────────────────────────────────────────────────────────
+    // The funnel (which status may follow which, and that `won` is reachable
+    // only by converting to a customer) is enforced by CrmLeadService; these
+    // rules own the permission and the document shape. `delete: false` because a
+    // lead is soft-deleted, so its history -- including a conversion -- stays
+    // readable.
+    match /crm_leads/{leadId} {
+      allow read: if hasPerm('sales:read');
+      allow create: if hasPerm('sales:write')
+        && validCreateMetadata()
+        && validCrmLeadSchema();
+      allow update: if hasPerm('sales:write')
+        && validUpdateMetadata()
+        && validCrmLeadSchema();
       allow delete: if false;
     }
 

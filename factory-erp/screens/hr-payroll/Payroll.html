@@ -1,0 +1,722 @@
+<!DOCTYPE html><html lang="ar" dir="rtl" class="overflow-x-clip"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>كشوف الرواتب — ELHAMD ERP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="b17b34dfc7c028c1===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#903F00',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B45309',
+        'light-on-primary-container': '#FFF1EB',
+        'light-secondary': '#006A63',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#99EFE5',
+        'light-on-secondary-container': '#006F67',
+        'light-tertiary': '#56565D',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#6F6E76',
+        'light-on-tertiary-container': '#F4F2FB',
+        'light-error': '#B91C1C',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000B',
+        'light-background': '#FFF8F5',
+        'light-on-background': '#1F1B17',
+        'light-surface': '#FFF8F5',
+        'light-surface-dim': '#E2D8D2',
+        'light-surface-bright': '#FFF8F5',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FCF2EB',
+        'light-surface-container': '#F6ECE6',
+        'light-surface-container-high': '#F0E6E0',
+        'light-surface-container-highest': '#EAE1DA',
+        'light-on-surface': '#1F1B17',
+        'light-surface-variant': '#FADDCE',
+        'light-on-surface-variant': '#564338',
+        'light-outline': '#897267',
+        'light-outline-variant': '#DDC1B3',
+        'light-inverse-surface': '#342F2B',
+        'light-inverse-on-surface': '#F9EFE8',
+        'light-inverse-primary': '#FFB68E',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'light-success': '#006D30',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#95F8A7',
+        'light-on-success-container': '#00210A',
+        'light-warning': '#AC3400',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FFDBD0',
+        'light-on-warning-container': '#390C00',
+        'light-info': '#006399',
+        'light-on-info': '#FFFFFF',
+        'light-info-container': '#CDE5FF',
+        'light-on-info-container': '#001D32',
+        'dark-primary': '#FFB68E',
+        'dark-on-primary': '#532200',
+        'dark-primary-container': '#B45309',
+        'dark-on-primary-container': '#FFF1EB',
+        'dark-secondary': '#80D5CB',
+        'dark-on-secondary': '#003733',
+        'dark-secondary-container': '#007068',
+        'dark-on-secondary-container': '#9AF0E5',
+        'dark-tertiary': '#C7C5CE',
+        'dark-on-tertiary': '#303037',
+        'dark-tertiary-container': '#6F6E76',
+        'dark-on-tertiary-container': '#F4F2FB',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000B',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#17130F',
+        'dark-on-background': '#EAE1DA',
+        'dark-surface': '#17130F',
+        'dark-surface-dim': '#17130F',
+        'dark-surface-bright': '#3E3834',
+        'dark-surface-container-lowest': '#110D0A',
+        'dark-surface-container-low': '#1F1B17',
+        'dark-surface-container': '#231F1B',
+        'dark-surface-container-high': '#2E2925',
+        'dark-surface-container-highest': '#393430',
+        'dark-on-surface': '#EAE1DA',
+        'dark-surface-variant': '#564338',
+        'dark-on-surface-variant': '#DDC1B3',
+        'dark-outline': '#A48C7F',
+        'dark-outline-variant': '#564338',
+        'dark-inverse-surface': '#EAE1DA',
+        'dark-inverse-on-surface': '#342F2B',
+        'dark-inverse-primary': '#9B4500',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+        'dark-success': '#79DB8D',
+        'dark-on-success': '#003916',
+        'dark-success-container': '#005323',
+        'dark-on-success-container': '#95F8A7',
+        'dark-warning': '#FFB59D',
+        'dark-on-warning': '#5D1800',
+        'dark-warning-container': '#832600',
+        'dark-on-warning-container': '#FFDBD0',
+        'dark-info': '#94CCFF',
+        'dark-on-info': '#003352',
+        'dark-info-container': '#004B74',
+        'dark-on-info-container': '#CDE5FF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alexandria"', 'sans-serif'],
+        'headline': ['"Alexandria"', 'sans-serif'],
+        'title': ['"Noto Sans Arabic"', 'sans-serif'],
+        'body': ['"Noto Sans Arabic"', 'sans-serif'],
+        'label': ['"Noto Sans Arabic"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '0px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body min-h-screen flex overflow-x-clip">
+
+  <!-- Right Sidebar (RTL) -->
+  <aside id="app-sidebar" class="w-[264px] shrink-0 min-h-screen border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low hidden lg:flex flex-col justify-between">
+    <div class="flex flex-col">
+      <div class="h-16 px-gutter-lg flex items-center border-b border-light-outline-variant dark:border-dark-outline-variant">
+        <div class="flex items-center gap-gutter-sm">
+          <div class="w-8 h-8 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center font-headline text-title-md" aria-hidden="true">ح</div>
+          <div>
+            <div class="font-headline text-title-sm">ELHAMD ERP</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">v4.2 PLANT</div>
+          </div>
+        </div>
+      </div>
+      <nav aria-label="القائمة الرئيسية" class="p-gutter-md flex flex-col gap-gutter-lg">
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الرئيسية</div>
+          <a href="../dashboard/Dashboard.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span><span class="font-body text-body-md">لوحة التحكم</span></a>
+        </div>
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">العمليات والإدارة</div>
+          <div class="flex flex-col gap-1 rounded-md bg-light-surface-container/60 dark:bg-dark-surface-container/60 p-1">
+            <a href="../hr-employees/Employees.html" class="flex items-center justify-between px-gutter-sm py-gutter-sm rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary">
+              <span class="flex items-center gap-gutter-sm"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">groups</span><span class="font-label text-label-md">الموارد البشرية</span></span>
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">expand_less</span>
+            </a>
+            <div class="flex flex-col gap-0.5 pr-4 border-r border-light-outline-variant dark:border-dark-outline-variant mr-3">
+              <a href="../hr-employees/Employees.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">الموظفون</a>
+              <a href="../hr-attendance/Attendance.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">الحضور والانصراف</a>
+              <a href="#" aria-current="page" class="px-gutter-sm py-1.5 rounded font-label text-label-sm text-light-primary dark:text-dark-primary bg-light-primary/10 dark:bg-dark-primary/15">كشوف الرواتب</a>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">المالية</div>
+          <a href="../accounting-settings/AccountingSettings.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">settings</span><span class="font-body text-body-md">إعدادات المحاسبة</span></a>
+        </div>
+      </nav>
+    </div>
+    <div class="p-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="material-symbols-outlined text-[20px] text-light-secondary dark:text-dark-secondary" aria-hidden="true">shield_person</span>
+        <div>
+          <div class="font-label text-label-sm">دور: مدير المصنع</div>
+          <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">14 / 14 وحدة مفعّلة</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="flex-1 flex flex-col min-w-0">
+    <!-- Top Bar -->
+    <header class="h-16 px-gutter-md sm:px-gutter-xl border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex items-center justify-between gap-gutter-md sticky top-0 z-20">
+      <div class="flex items-center gap-gutter-sm min-w-0">
+        <button type="button" onclick="toggleMobileNav()" aria-label="فتح القائمة" class="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded border border-light-outline-variant dark:border-dark-outline-variant"><span class="material-symbols-outlined text-[20px]">menu</span></button>
+        <nav aria-label="مسار التنقل" class="flex items-center gap-gutter-xs font-label text-label-md flex-wrap">
+          <a href="../dashboard/Dashboard.html" class="text-light-on-surface-variant dark:text-dark-on-surface-variant">الرئيسية</a>
+          <span aria-hidden="true">›</span>
+          <a href="../hr-employees/Employees.html" class="text-light-on-surface-variant dark:text-dark-on-surface-variant">الموارد البشرية</a>
+          <span aria-hidden="true">›</span>
+          <span>كشوف الرواتب</span>
+        </nav>
+      </div>
+      <div class="flex items-center gap-gutter-md shrink-0">
+        <button type="button" onclick="document.documentElement.classList.toggle(&#39;dark&#39;)" aria-label="تبديل الوضع" class="inline-flex items-center justify-center w-10 h-10 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px]">contrast</span></button>
+        <div class="flex items-center gap-gutter-sm pr-gutter-sm border-r border-light-outline-variant dark:border-dark-outline-variant">
+          <div class="w-8 h-8 rounded-full bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container flex items-center justify-center font-label text-label-md">طم</div>
+          <div class="hidden sm:block">
+            <div class="font-label text-label-sm">م. طارق المنصور</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">EMP-1042</div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="p-gutter-md sm:p-gutter-xl pb-24 flex flex-col gap-gutter-lg max-w-7xl">
+      <!-- Page Header + Actions -->
+      <div class="flex flex-wrap items-end justify-between gap-gutter-md">
+        <div>
+          <h1 class="font-headline text-headline-lg" data-design-text-token="headline-lg">كشوف الرواتب</h1>
+          <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">إنشاء كشف رواتب شهري، مراجعته، ثم اعتماده وترحيله محاسبياً</p>
+        </div>
+        <div class="flex flex-wrap items-end gap-gutter-sm">
+          <div class="flex flex-col gap-1">
+            <label for="pay-period" class="font-label text-label-sm">الفترة</label>
+            <input id="pay-period" type="month" dir="ltr" value="2026-12" class="min-h-[44px] px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low font-mono text-body-sm">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label for="pay-due" class="font-label text-label-sm">تاريخ الاستحقاق</label>
+            <input id="pay-due" type="date" dir="ltr" value="2026-12-28" class="min-h-[44px] px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low font-mono text-body-sm">
+          </div>
+          <button id="btn-create-run" type="button" onclick="createRun()" class="min-h-[44px] px-gutter-lg rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-lg inline-flex items-center gap-2 disabled:opacity-60">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add_card</span>
+            <span id="btn-create-text">إنشاء كشف رواتب</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- State & Banner Preview Controls -->
+      <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+        <div class="inline-flex rounded border border-light-outline-variant dark:border-dark-outline-variant overflow-hidden" role="group" aria-label="معاينة الحالات">
+          <button type="button" onclick="setScreenState(&#39;ready&#39;)" class="min-h-10 px-3 font-label text-label-sm bg-light-surface-container-low dark:bg-dark-surface-container hover:bg-light-surface-container">البيانات</button>
+          <button type="button" onclick="setScreenState(&#39;loading&#39;)" class="min-h-10 px-3 font-label text-label-sm border-r border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container">تحميل</button>
+          <button type="button" onclick="setScreenState(&#39;empty&#39;)" class="min-h-10 px-3 font-label text-label-sm border-r border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container">فارغ</button>
+          <button type="button" onclick="setScreenState(&#39;error&#39;)" class="min-h-10 px-3 font-label text-label-sm border-r border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container">خطأ</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="toggleBanner(&#39;bn-accounts&#39;)" class="min-h-9 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm">تنبيه الحسابات</button>
+          <button type="button" onclick="toggleBanner(&#39;bn-autopost&#39;)" class="min-h-9 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm">تنبيه الترحيل</button>
+          <button type="button" onclick="toggleBanner(&#39;bn-contrib&#39;)" class="min-h-9 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm">تنبيه الاشتراكات</button>
+        </div>
+      </div>
+
+      <!-- Toast -->
+      <div id="pay-toast" hidden class="p-gutter-md rounded-md border border-light-success/40 bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">check_circle</span>
+          <span id="pay-toast-text" class="font-body text-body-md"></span>
+        </div>
+        <button type="button" onclick="document.getElementById(&#39;pay-toast&#39;).hidden = true" aria-label="إغلاق" class="w-8 h-8 inline-flex items-center justify-center rounded"><span class="material-symbols-outlined text-[18px]">close</span></button>
+      </div>
+
+      <!-- Loading Skeleton -->
+      <section id="state-loading" hidden class="flex flex-col gap-gutter-md">
+        <div class="h-44 rounded-md bg-light-surface-container dark:bg-dark-surface-container animate-pulse"></div>
+        <div class="h-72 rounded-md bg-light-surface-container dark:bg-dark-surface-container animate-pulse"></div>
+      </section>
+
+      <!-- Error Card with Retry -->
+      <section id="state-error" hidden class="p-gutter-xl rounded-md border border-light-error/40 bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container flex flex-col items-center text-center gap-gutter-sm">
+        <span class="material-symbols-outlined text-[36px]" aria-hidden="true">error</span>
+        <h2 class="font-headline text-title-lg">تعذر تحميل كشوف الرواتب</h2>
+        <p class="font-body text-body-md">حدث خطأ أثناء جلب مسيرات الرواتب من الخادم. يرجى المحاولة مرة أخرى.</p>
+        <button type="button" onclick="setScreenState(&#39;ready&#39;)" class="min-h-[44px] px-gutter-lg rounded bg-light-error text-white dark:bg-dark-error dark:text-black font-label text-label-md inline-flex items-center gap-2 mt-1">
+          <span class="material-symbols-outlined text-[18px]">refresh</span>
+          <span>إعادة المحاولة</span>
+        </button>
+      </section>
+
+      <!-- Empty State -->
+      <section id="state-empty" hidden class="p-gutter-xl rounded-md border border-dashed border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low text-center flex flex-col items-center gap-gutter-sm">
+        <span class="material-symbols-outlined text-[40px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">receipt_long</span>
+        <h2 class="font-headline text-title-md">لا توجد سجلات</h2>
+        <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">اختر الفترة وتاريخ الاستحقاق أعلاه ثم اضغط &#34;إنشاء كشف رواتب&#34; لبدء مسير جديد.</p>
+      </section>
+
+      <!-- Ready Content -->
+      <div id="state-ready" class="flex flex-col gap-gutter-lg">
+        <!-- Runs Table -->
+        <section class="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-right border-collapse min-w-[720px]">
+              <thead class="bg-light-surface-container-low dark:bg-dark-surface-container border-b border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <tr>
+                  <th class="p-gutter-md whitespace-nowrap">رقم الكشف</th>
+                  <th class="p-gutter-md whitespace-nowrap">الفترة</th>
+                  <th class="p-gutter-md whitespace-nowrap">الصافي</th>
+                  <th class="p-gutter-md whitespace-nowrap">الحالة</th>
+                  <th class="p-gutter-md whitespace-nowrap">إجراءات</th>
+                </tr>
+              </thead>
+              <tbody id="runs-tbody" class="divide-y divide-light-outline-variant dark:divide-dark-outline-variant font-body text-body-md">
+                <!-- Rendered by JS -->
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Configuration Banners (only when applicable) -->
+        <div class="flex flex-col gap-gutter-sm">
+          <div id="bn-accounts" hidden class="p-gutter-md rounded-md border border-light-error/40 bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container flex items-center gap-2">
+            <span class="material-symbols-outlined text-[20px] shrink-0" aria-hidden="true">account_balance</span>
+            <span class="font-body text-body-md">العرض للقراءة فقط: يجب تعريف حساب مصروف الرواتب وحساب الرواتب المستحقة من إعدادات المحاسبة قبل اعتماد أي كشف رواتب.</span>
+          </div>
+          <div id="bn-autopost" hidden class="p-gutter-md rounded-md border border-light-warning/40 bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container flex items-center gap-2">
+            <span class="material-symbols-outlined text-[20px] shrink-0" aria-hidden="true">warning</span>
+            <span class="font-body text-body-md">الترحيل التلقائي معطّل — لن يمكن اعتماد كشف الرواتب.</span>
+          </div>
+          <div id="bn-contrib" class="p-gutter-md rounded-md border border-light-info/40 bg-light-info-container text-light-on-info-container dark:bg-dark-info-container dark:text-dark-on-info-container flex items-center gap-2">
+            <span class="material-symbols-outlined text-[20px] shrink-0" aria-hidden="true">info</span>
+            <span class="font-body text-body-md">لم تُحدَّد نسب الاشتراكات — سيُحتسب صافي الراتب دون خصم أي اشتراك.</span>
+          </div>
+        </div>
+
+        <!-- Run Detail Card + Payslips -->
+        <section id="run-detail-card" class="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-gutter-lg flex flex-col gap-gutter-lg">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant pb-gutter-md">
+            <div class="flex items-center gap-gutter-sm flex-wrap">
+              <h2 id="det-title" class="font-headline text-title-lg"></h2>
+              <span id="det-status-pill"></span>
+            </div>
+            <div id="det-approved-line" hidden class="font-body text-body-sm text-light-success dark:text-dark-success flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">verified</span>
+              <span id="det-approved-text"></span>
+            </div>
+          </div>
+
+          <!-- Four Metrics -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md">
+            <div class="p-gutter-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container">
+              <div class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الموظفون</div>
+              <div id="m-count" class="font-mono text-headline-sm mt-1 tabular-nums" dir="ltr"></div>
+            </div>
+            <div class="p-gutter-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container">
+              <div class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الإجمالي</div>
+              <div id="m-gross" class="font-mono text-headline-sm mt-1 tabular-nums" dir="ltr"></div>
+            </div>
+            <div class="p-gutter-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container">
+              <div class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الخصومات</div>
+              <div id="m-ded" class="font-mono text-headline-sm mt-1 tabular-nums text-light-error dark:text-dark-error" dir="ltr"></div>
+            </div>
+            <div class="p-gutter-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container">
+              <div class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الصافي</div>
+              <div id="m-net" class="font-mono text-headline-sm mt-1 tabular-nums text-light-primary dark:text-dark-primary" dir="ltr"></div>
+            </div>
+          </div>
+
+          <!-- Payslips Table -->
+          <div class="overflow-x-auto rounded border border-light-outline-variant dark:border-dark-outline-variant">
+            <table class="w-full text-right border-collapse min-w-[900px]">
+              <thead class="bg-light-surface-container-low dark:bg-dark-surface-container border-b border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <tr>
+                  <th class="p-3 whitespace-nowrap">الموظف</th>
+                  <th class="p-3 whitespace-nowrap">الإجمالي</th>
+                  <th class="p-3 whitespace-nowrap">غياب</th>
+                  <th class="p-3 whitespace-nowrap">اشتراك</th>
+                  <th class="p-3 whitespace-nowrap">خصم/بدل</th>
+                  <th class="p-3 whitespace-nowrap">الصافي</th>
+                  <th class="p-3 whitespace-nowrap">حساب المصروف</th>
+                  <th class="p-3 whitespace-nowrap">تعديل</th>
+                </tr>
+              </thead>
+              <tbody id="payslips-tbody" class="divide-y divide-light-outline-variant dark:divide-dark-outline-variant font-body text-body-sm">
+                <!-- Rendered by JS -->
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Approve Payroll Run Confirm Modal (primary confirm, not destructive) -->
+  <div id="approve-modal" hidden class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-gutter-md">
+    <div role="dialog" aria-modal="true" aria-labelledby="app-title" class="w-full max-w-lg rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-gutter-lg flex flex-col gap-gutter-md">
+      <div class="flex items-center gap-2 text-light-primary dark:text-dark-primary">
+        <span class="material-symbols-outlined">verified</span>
+        <h2 id="app-title" class="font-headline text-title-lg">اعتماد كشف الرواتب</h2>
+      </div>
+      <p class="font-body text-body-md">سيتم اعتماد الكشف وترحيل قيد محاسبي (مصروف الرواتب / الرواتب المستحقة). لا يمكن التراجع بعد الاعتماد.</p>
+      <div class="flex items-center justify-end gap-gutter-sm pt-2">
+        <button type="button" onclick="closeApproveModal()" class="min-h-[44px] px-gutter-md rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md">إلغاء</button>
+        <button type="button" onclick="confirmApprove()" class="min-h-[44px] px-gutter-lg rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-lg">اعتماد وترحيل</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Payslip Modal -->
+  <div id="payslip-modal" hidden class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-gutter-md">
+    <div role="dialog" aria-modal="true" aria-labelledby="ps-title" class="w-full max-w-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-gutter-lg flex flex-col gap-gutter-md">
+      <div class="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-gutter-sm">
+        <h2 id="ps-title" class="font-headline text-title-lg">تعديل قسيمة الراتب</h2>
+        <button type="button" onclick="closePayslipModal()" aria-label="إغلاق" class="w-9 h-9 rounded inline-flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div id="ps-emp-line" class="p-3 rounded bg-light-surface-container-low dark:bg-dark-surface-container font-label text-label-md"></div>
+      <div class="flex flex-col gap-gutter-md">
+        <div class="flex flex-col gap-1">
+          <label for="ps-other-ded" class="font-label text-label-sm">خصم آخر</label>
+          <input id="ps-other-ded" type="number" min="0" step="0.01" dir="ltr" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-mono">
+        </div>
+        <div class="flex flex-col gap-1">
+          <label for="ps-other-add" class="font-label text-label-sm">بدل آخر</label>
+          <input id="ps-other-add" type="number" min="0" step="0.01" dir="ltr" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-mono">
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-gutter-sm pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+        <button type="button" onclick="closePayslipModal()" class="min-h-[44px] px-gutter-md rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md">إلغاء</button>
+        <button type="button" onclick="savePayslip()" class="min-h-[44px] px-gutter-lg rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-lg">حفظ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Nav -->
+  <div id="mobile-nav" hidden class="fixed inset-0 z-50 bg-black/50 lg:hidden flex">
+    <div class="w-[264px] bg-light-surface-container-low dark:bg-dark-surface-container-low h-full p-gutter-md flex flex-col gap-2">
+      <div class="flex items-center justify-between pb-2 border-b border-light-outline-variant"><span class="font-headline text-title-sm">ELHAMD ERP</span><button type="button" onclick="toggleMobileNav()"><span class="material-symbols-outlined">close</span></button></div>
+      <a href="../hr-employees/Employees.html" class="px-3 py-2 rounded font-body text-body-md">الموظفون</a>
+      <a href="../hr-attendance/Attendance.html" class="px-3 py-2 rounded font-body text-body-md">الحضور والانصراف</a>
+      <a href="#" class="px-3 py-2 rounded bg-light-primary text-light-on-primary font-label text-label-md">كشوف الرواتب</a>
+    </div>
+  </div>
+
+  <script>
+    const runs = [
+      {
+        id: 1,
+        code: 'PAY-2026-12',
+        period: '2026-12',
+        status: 'مسودة',
+        approvedDate: '',
+        journalEntry: '',
+        payslips: [
+          { empId: 1, name: 'م. طارق المنصور', gross: 38000, absDays: 0, absAmt: 0, contrib: 0, otherDed: 0, otherAdd: 0, expAcc: '5401-01 — رواتب الإدارة' },
+          { empId: 2, name: 'م. سارة خالد', gross: 22000, absDays: 0, absAmt: 0, contrib: 0, otherDed: 0, otherAdd: 500, expAcc: '5101-01 — أجور الإنتاج' },
+          { empId: 3, name: 'م. كريم حسن', gross: 20000, absDays: 0, absAmt: 0, contrib: 0, otherDed: 0, otherAdd: 0, expAcc: '5201-01 — رواتب الجودة' },
+          { empId: 4, name: 'محمود درويش', gross: 12400, absDays: 1, absAmt: 413.33, contrib: 0, otherDed: 200, otherAdd: 0, expAcc: '' }
+        ]
+      },
+      {
+        id: 2,
+        code: 'PAY-2026-11',
+        period: '2026-11',
+        status: 'مرحل',
+        approvedDate: '2026-11-28',
+        journalEntry: 'JE-2026-0914',
+        payslips: [
+          { empId: 1, name: 'م. طارق المنصور', gross: 38000, absDays: 0, absAmt: 0, contrib: 0, otherDed: 0, otherAdd: 0, expAcc: '5401-01 — رواتب الإدارة' },
+          { empId: 2, name: 'م. سارة خالد', gross: 22000, absDays: 0, absAmt: 0, contrib: 0, otherDed: 0, otherAdd: 0, expAcc: '5101-01 — أجور الإنتاج' },
+          { empId: 3, name: 'م. كريم حسن', gross: 20000, absDays: 1, absAmt: 666.67, contrib: 0, otherDed: 0, otherAdd: 0, expAcc: '5201-01 — رواتب الجودة' }
+        ]
+      }
+    ];
+
+    let selectedRunId = 1;
+    let pendingApproveRunId = null;
+    let editingPayslipIndex = null;
+
+    function toggleMobileNav() { document.getElementById('mobile-nav').hidden = !document.getElementById('mobile-nav').hidden; }
+
+    function toArDigits(val) {
+      return String(val).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+    }
+    function fmtArMoney(n) {
+      const formatted = Number(n || 0).toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return `${formatted} ج.م`;
+    }
+
+    function calcSlipNet(s) {
+      return (s.gross || 0) + (s.otherAdd || 0) - (s.absAmt || 0) - (s.contrib || 0) - (s.otherDed || 0);
+    }
+
+    function calcRunTotals(r) {
+      let gross = 0, ded = 0, net = 0;
+      r.payslips.forEach(s => {
+        gross += (s.gross || 0) + (s.otherAdd || 0);
+        ded += (s.absAmt || 0) + (s.contrib || 0) + (s.otherDed || 0);
+        net += calcSlipNet(s);
+      });
+      return { count: r.payslips.length, gross, ded, net };
+    }
+
+    function statusPill(st) {
+      const cls = st === 'مرحل'
+        ? 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container'
+        : 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container';
+      return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full font-label text-label-sm ${cls}">${st}</span>`;
+    }
+
+    function setScreenState(state) {
+      document.getElementById('state-ready').hidden = state !== 'ready';
+      document.getElementById('state-loading').hidden = state !== 'loading';
+      document.getElementById('state-empty').hidden = state !== 'empty';
+      document.getElementById('state-error').hidden = state !== 'error';
+    }
+
+    function toggleBanner(id) {
+      const el = document.getElementById(id);
+      el.hidden = !el.hidden;
+    }
+
+    function showToast(msg) {
+      document.getElementById('pay-toast-text').textContent = msg;
+      document.getElementById('pay-toast').hidden = false;
+    }
+
+    function renderRuns() {
+      const tbody = document.getElementById('runs-tbody');
+      tbody.innerHTML = runs.map(r => {
+        const totals = calcRunTotals(r);
+        const isDraft = r.status === 'مسودة';
+        const isSel = r.id === selectedRunId;
+        return `
+          <tr class="${isSel ? 'bg-light-surface-container-low/80 dark:bg-dark-surface-container/80' : 'hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container/50'}">
+            <td class="p-gutter-md font-mono text-mono-sm font-semibold whitespace-nowrap" dir="ltr">${r.code}</td>
+            <td class="p-gutter-md font-mono text-body-sm whitespace-nowrap" dir="ltr">${r.period}</td>
+            <td class="p-gutter-md font-mono text-body-sm tabular-nums whitespace-nowrap" dir="ltr">${fmtArMoney(totals.net)}</td>
+            <td class="p-gutter-md whitespace-nowrap">${statusPill(r.status)}</td>
+            <td class="p-gutter-md whitespace-nowrap">
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="selectRun(${r.id})" class="min-h-9 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm hover:bg-light-surface-container dark:hover:bg-dark-surface-container">عرض</button>
+                ${isDraft ? `<button type="button" onclick="recomputeRun(${r.id})" class="min-h-9 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm hover:bg-light-surface-container dark:hover:bg-dark-surface-container">إعادة احتساب</button>` : ''}
+                ${isDraft ? `<button type="button" onclick="openApproveModal(${r.id})" class="min-h-9 px-3 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm">اعتماد وترحيل</button>` : ''}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+      renderDetail();
+    }
+
+    function selectRun(id) {
+      selectedRunId = id;
+      renderRuns();
+    }
+
+    function renderDetail() {
+      const r = runs.find(x => x.id === selectedRunId);
+      const card = document.getElementById('run-detail-card');
+      if (!r) { card.hidden = true; return; }
+      card.hidden = false;
+
+      const totals = calcRunTotals(r);
+      const isDraft = r.status === 'مسودة';
+      document.getElementById('det-title').innerHTML = `<span dir="ltr" class="font-mono">${r.code}</span> — <span dir="ltr" class="font-mono">${r.period}</span>`;
+      document.getElementById('det-status-pill').innerHTML = statusPill(r.status);
+
+      const appLine = document.getElementById('det-approved-line');
+      if (!isDraft && r.approvedDate) {
+        appLine.hidden = false;
+        document.getElementById('det-approved-text').innerHTML = `معتمد بتاريخ <span dir="ltr" class="font-mono">${r.approvedDate}</span> — القيد رقم <span dir="ltr" class="font-mono font-semibold">${r.journalEntry}</span>`;
+      } else {
+        appLine.hidden = true;
+      }
+
+      document.getElementById('m-count').textContent = toArDigits(totals.count);
+      document.getElementById('m-gross').textContent = fmtArMoney(totals.gross);
+      document.getElementById('m-ded').textContent = fmtArMoney(totals.ded);
+      document.getElementById('m-net').textContent = fmtArMoney(totals.net);
+
+      document.getElementById('payslips-tbody').innerHTML = r.payslips.map((s, idx) => {
+        const net = calcSlipNet(s);
+        const absCell = s.absDays > 0
+          ? `<span dir="ltr" class="font-mono tabular-nums">${toArDigits(s.absDays)} يوم · ${fmtArMoney(s.absAmt)}</span>`
+          : `<span class="text-light-on-surface-variant dark:text-dark-on-surface-variant font-mono">—</span>`;
+        const adjDiff = (s.otherAdd || 0) - (s.otherDed || 0);
+        const adjCell = adjDiff === 0
+          ? `<span class="text-light-on-surface-variant dark:text-dark-on-surface-variant font-mono">—</span>`
+          : `<span dir="ltr" class="font-mono tabular-nums ${adjDiff > 0 ? 'text-light-success dark:text-dark-success' : 'text-light-error dark:text-dark-error'}">${adjDiff > 0 ? '+' : ''}${fmtArMoney(adjDiff)}</span>`;
+        const accCell = s.expAcc
+          ? `<span>${s.expAcc}</span>`
+          : `<span class="font-label text-label-sm text-light-error dark:text-dark-error inline-flex items-center gap-1"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">error</span>غير محدد</span>`;
+        const editCell = isDraft
+          ? `<button type="button" onclick="openPayslipModal(${idx})" class="min-h-9 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm hover:bg-light-surface-container dark:hover:bg-dark-surface-container">تعديل</button>`
+          : `<span class="text-light-on-surface-variant dark:text-dark-on-surface-variant font-mono">—</span>`;
+        return `
+          <tr>
+            <td class="p-3 font-label text-label-md whitespace-nowrap">${s.name}</td>
+            <td class="p-3 font-mono tabular-nums whitespace-nowrap" dir="ltr">${fmtArMoney(s.gross)}</td>
+            <td class="p-3 whitespace-nowrap">${absCell}</td>
+            <td class="p-3 font-mono tabular-nums whitespace-nowrap" dir="ltr">${fmtArMoney(s.contrib)}</td>
+            <td class="p-3 whitespace-nowrap">${adjCell}</td>
+            <td class="p-3 font-mono tabular-nums font-semibold whitespace-nowrap" dir="ltr">${fmtArMoney(net)}</td>
+            <td class="p-3 whitespace-nowrap">${accCell}</td>
+            <td class="p-3 whitespace-nowrap">${editCell}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function createRun() {
+      const btn = document.getElementById('btn-create-run');
+      const txt = document.getElementById('btn-create-text');
+      btn.disabled = true;
+      txt.textContent = 'جارٍ الإنشاء...';
+      setTimeout(() => {
+        const period = document.getElementById('pay-period').value || '2026-12';
+        const newId = Date.now();
+        const code = `PAY-${period}-${Math.floor(10 + Math.random() * 89)}`;
+        runs.unshift({
+          id: newId,
+          code,
+          period,
+          status: 'مسودة',
+          approvedDate: '',
+          journalEntry: '',
+          payslips: [
+            { empId: 1, name: 'م. طارق المنصور', gross: 38000, absDays: 0, absAmt: 0, contrib: 0, otherDed: 0, otherAdd: 0, expAcc: '5401-01 — رواتب الإدارة' },
+            { empId: 2, name: 'م. سارة خالد', gross: 22000, absDays: 0, absAmt: 0, contrib: 0, otherDed: 0, otherAdd: 0, expAcc: '5101-01 — أجور الإنتاج' }
+          ]
+        });
+        selectedRunId = newId;
+        btn.disabled = false;
+        txt.textContent = 'إنشاء كشف رواتب';
+        setScreenState('ready');
+        renderRuns();
+        showToast(`تم إنشاء مسودة كشف الرواتب ${code} للفترة ${period}.`);
+      }, 350);
+    }
+
+    function recomputeRun(id) {
+      const r = runs.find(x => x.id === id);
+      showToast(`تمت إعادة احتساب قسائم الكشف ${r.code} وفق أحدث سجلات الحضور.`);
+      renderRuns();
+    }
+
+    function openApproveModal(id) {
+      pendingApproveRunId = id;
+      document.getElementById('approve-modal').hidden = false;
+    }
+    function closeApproveModal() { document.getElementById('approve-modal').hidden = true; pendingApproveRunId = null; }
+    function confirmApprove() {
+      const r = runs.find(x => x.id === pendingApproveRunId);
+      if (r) {
+        r.status = 'مرحل';
+        r.approvedDate = '2026-12-20';
+        r.journalEntry = 'JE-2026-1048';
+        selectedRunId = r.id;
+        showToast(`تم اعتماد الكشف ${r.code} وترحيل القيد المحاسبي ${r.journalEntry}.`);
+      }
+      closeApproveModal();
+      renderRuns();
+    }
+
+    function openPayslipModal(idx) {
+      editingPayslipIndex = idx;
+      const r = runs.find(x => x.id === selectedRunId);
+      const s = r.payslips[idx];
+      document.getElementById('ps-emp-line').innerHTML = `${s.name} — الصافي الحالي <span dir="ltr" class="font-mono font-semibold text-light-primary dark:text-dark-primary">${fmtArMoney(calcSlipNet(s))}</span>`;
+      document.getElementById('ps-other-ded').value = s.otherDed || 0;
+      document.getElementById('ps-other-add').value = s.otherAdd || 0;
+      document.getElementById('payslip-modal').hidden = false;
+    }
+    function closePayslipModal() { document.getElementById('payslip-modal').hidden = true; editingPayslipIndex = null; }
+    function savePayslip() {
+      const r = runs.find(x => x.id === selectedRunId);
+      if (r && editingPayslipIndex !== null) {
+        const s = r.payslips[editingPayslipIndex];
+        s.otherDed = Number(document.getElementById('ps-other-ded').value || 0);
+        s.otherAdd = Number(document.getElementById('ps-other-add').value || 0);
+        showToast(`تم تحديث قسيمة راتب "${s.name}" بنجاح.`);
+      }
+      closePayslipModal();
+      renderRuns();
+    }
+
+    renderRuns();
+  </script>
+
+
+</body></html>

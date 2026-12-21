@@ -2,13 +2,8 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
-  ArrowLeftRight,
-  Barcode,
-  Boxes,
   CalendarX,
   FileWarning,
-  LayoutGrid,
-  QrCode,
   TriangleAlert,
   type LucideIcon,
 } from 'lucide-react';
@@ -151,13 +146,13 @@ const itemMetaClass =
 const footerLinkClass =
   'inline-flex items-center gap-1 font-warm-label text-warm-label-md text-light-primary hover:underline dark:text-dark-primary';
 
-const NAV_SHORTCUTS: { to: string; label: string; icon: LucideIcon }[] = [
-  { to: '/inventory/stock-levels', label: 'عرض مستويات المخزون', icon: Boxes },
-  { to: '/inventory/movements', label: 'عرض الحركات', icon: ArrowLeftRight },
-  { to: '/inventory/transfers', label: 'عرض التحويلات', icon: ArrowLeftRight },
-  { to: '/inventory/lots', label: 'تتبع الدفعات', icon: QrCode },
-  { to: '/inventory/serial-numbers', label: 'الأرقام التسلسلية', icon: Barcode },
-  { to: '/inventory/warehouse-layout', label: 'تخطيط المستودع', icon: LayoutGrid },
+const NAV_SHORTCUTS: { to: string; label: string }[] = [
+  { to: '/inventory/stock-levels', label: 'عرض مستويات المخزون' },
+  { to: '/inventory/movements', label: 'عرض الحركات' },
+  { to: '/inventory/transfers', label: 'عرض التحويلات' },
+  { to: '/inventory/lots', label: 'تتبع الدفعات' },
+  { to: '/inventory/serial-numbers', label: 'الأرقام التسلسلية' },
+  { to: '/inventory/warehouse-layout', label: 'تخطيط المستودع' },
 ];
 
 export default function InventoryDashboardPage() {
@@ -403,26 +398,18 @@ export default function InventoryDashboardPage() {
         */}
         <div className="flex flex-wrap items-center gap-gutter-sm">
           {NAV_SHORTCUTS.map((shortcut, index) => {
-            const Icon = shortcut.icon;
             const primary = index === 0;
             return (
               <Link
                 key={shortcut.to}
                 to={shortcut.to}
                 className={cn(
-                  'inline-flex min-h-[44px] items-center gap-gutter-xs rounded-warm px-gutter-lg font-warm-label text-warm-label-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary',
+                  'inline-flex min-h-[44px] items-center rounded-warm px-gutter-lg font-warm-label text-warm-label-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary',
                   primary
                     ? 'bg-light-primary text-light-on-primary hover:bg-light-primary/95 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary/95'
                     : 'border border-light-outline-variant bg-light-surface-container-low text-light-on-surface hover:bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high',
                 )}
               >
-                <Icon
-                  className={cn(
-                    'h-5 w-5 shrink-0',
-                    !primary && 'text-light-on-surface-variant dark:text-dark-on-surface-variant',
-                  )}
-                  aria-hidden
-                />
                 <span>{shortcut.label}</span>
               </Link>
             );

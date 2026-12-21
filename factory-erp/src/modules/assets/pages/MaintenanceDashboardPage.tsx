@@ -85,15 +85,6 @@ const cardTone: Record<Tone, string> = {
     'border-light-secondary/40 bg-light-secondary-container/20 hover:border-light-secondary dark:border-dark-secondary/40 dark:bg-dark-secondary-container/20 dark:hover:border-dark-secondary',
 };
 
-function PlusIcon() {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <line x1="12" y1="5" x2="12" y2="19" />
-      <line x1="5" y1="12" x2="19" y2="12" />
-    </svg>
-  );
-}
-
 function AssetIcon() {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -252,7 +243,6 @@ export default function MaintenanceDashboardPage() {
               onClick={() => navigate('/assets/list')}
               className="inline-flex min-h-[44px] items-center gap-gutter-xs whitespace-nowrap rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container"
             >
-              <PlusIcon />
               <span>سجل الأصول</span>
             </button>
             <button

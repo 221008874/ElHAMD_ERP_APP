@@ -30,7 +30,15 @@ const ROOT = resolve(HERE, '..', '..');
 
 const FONT_DIR = join(ROOT, 'public', 'fonts');
 const HTML = join(ROOT, 'index.html');
-const CSS = join(ROOT, 'public', 'fonts', 'index.css');
+/**
+ * EVERY stylesheet in public/fonts, not just index.css. The warm design system
+ * ships its own faces in warm.css (Alexandria, Noto Sans Arabic, JetBrains
+ * Mono) and index.html loads both files, so a guard that read only index.css
+ * reported fourteen genuinely-used fonts as orphaned.
+ */
+const CSS_FILES = existsSync(FONT_DIR)
+  ? readdirSync(FONT_DIR).filter((f) => f.endsWith('.css')).map((f) => join(FONT_DIR, f))
+  : [];
 
 const problems = [];
 const pass = [];
@@ -38,8 +46,8 @@ const pass = [];
 /** Hosts that would reintroduce the external dependency. */
 const EXTERNAL_FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
-if (!existsSync(FONT_DIR) || !existsSync(CSS)) {
-  console.error('font-hosting-guard: public/fonts/ or its stylesheet is missing.');
+if (!existsSync(FONT_DIR) || CSS_FILES.length === 0) {
+  console.error('font-hosting-guard: public/fonts/ or its stylesheet(s) are missing.');
   console.error('Regenerate with: node audit/vendor-font.mjs');
   process.exit(1);
 }
@@ -57,7 +65,7 @@ for (const host of EXTERNAL_FONT_HOSTS) {
 if (!problems.length) pass.push('index.html has no external font-host reference');
 
 // 2. Every referenced file exists, and nothing is orphaned.
-const css = readFileSync(CSS, 'utf8');
+const css = CSS_FILES.map((f) => readFileSync(f, 'utf8')).join('\n');
 const referenced = [...css.matchAll(/url\(['"]\/fonts\/([^'"]+)['"]\)/g)].map((m) => m[1]);
 const faces = (css.match(/@font-face/g) ?? []).length;
 const onDisk = readdirSync(FONT_DIR).filter((f) => f.endsWith('.woff2'));

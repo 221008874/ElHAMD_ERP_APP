@@ -3,24 +3,6 @@ import { useAuth } from '../hooks/useAuth';
 import ForgotPasswordModal from '../components/ForgotPasswordModal';
 import { ThemeToggle } from '../../../components/layout/ThemeToggle';
 
-function MailIcon() {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="2" y="4" width="20" height="16" rx="2" />
-      <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-    </svg>
-  );
-}
-
-function LockIcon() {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="3" y="11" width="18" height="11" rx="2" />
-      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-    </svg>
-  );
-}
-
 function EyeIcon({ off }: { off: boolean }) {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -35,23 +17,6 @@ function EyeIcon({ off }: { off: boolean }) {
           <circle cx="12" cy="12" r="3" />
         </>
       )}
-    </svg>
-  );
-}
-
-function LoginIcon() {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3" />
-    </svg>
-  );
-}
-
-function ShieldIcon() {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-      <path d="m9 12 2 2 4-4" />
     </svg>
   );
 }
@@ -102,36 +67,13 @@ export default function LoginPage() {
       <main className="flex flex-1 items-center justify-center p-gutter-lg sm:p-gutter-xl">
         <div className="grid w-full max-w-[960px] grid-cols-1 overflow-hidden rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-low lg:grid-cols-12">
           {/* Context panel (right side in RTL) */}
-          <aside className="flex flex-col justify-between gap-gutter-xl border-b border-light-outline-variant bg-light-surface-container p-section dark:border-dark-outline-variant dark:bg-dark-surface-container lg:col-span-5 lg:border-b-0 lg:border-l">
-            <div className="flex flex-col gap-gutter-lg">
-              <span className="inline-flex items-center gap-gutter-xs self-start rounded-full bg-light-secondary-container px-gutter-sm py-gutter-xs text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container">
-                <ShieldIcon />
-                <span className="font-warm-label text-warm-label-sm">بوابة التشغيل الموحدة</span>
-              </span>
-
-              <h1 className="text-balance font-warm-headline text-warm-headline-lg text-light-on-surface dark:text-dark-on-surface">
-                نظام إدارة موارد التصنيع والمخازن
-              </h1>
-              <p className="text-pretty font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                دخول موحّد للإدارة المالية، تخطيط الإنتاج، فحص الجودة، والمخازن. تُطبق صلاحيات الوصول تلقائياً حسب دورك الوظيفي وموقع العمل.
-              </p>
-            </div>
-
-            <div className="flex flex-col gap-gutter-md border-t border-light-outline-variant pt-gutter-lg dark:border-dark-outline-variant">
-              <div className="flex items-center justify-between gap-gutter-sm">
-                <span className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الوصول</span>
-                <span className="inline-flex items-center gap-gutter-xs font-warm-label text-warm-label-sm text-light-success dark:text-dark-success">
-                  <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
-                  حسب صلاحيات دورك
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-gutter-sm">
-                <span className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">بيئة التشغيل</span>
-                <span className="font-warm-mono text-warm-mono-sm text-light-on-surface dark:text-dark-on-surface" dir="ltr">
-                  ELHAMD ERP
-                </span>
-              </div>
-            </div>
+          <aside className="flex flex-col gap-gutter-lg border-b border-light-outline-variant bg-light-surface-container p-section dark:border-dark-outline-variant dark:bg-dark-surface-container lg:col-span-5 lg:border-b-0 lg:border-l">
+            <h1 className="text-balance font-warm-headline text-warm-headline-lg text-light-on-surface dark:text-dark-on-surface">
+              نظام إدارة موارد التصنيع والمخازن
+            </h1>
+            <p className="text-pretty font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              دخول موحّد للإدارة المالية، تخطيط الإنتاج، فحص الجودة، والمخازن. تُطبق صلاحيات الوصول تلقائياً حسب دورك الوظيفي وموقع العمل.
+            </p>
           </aside>
 
           {/* Auth card */}
@@ -159,16 +101,13 @@ export default function LoginPage() {
                     البريد الإلكتروني
                   </label>
                   <div className="relative flex items-center">
-                    <span className="pointer-events-none absolute start-gutter-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                      <MailIcon />
-                    </span>
                     <input
                       id="email"
                       type="email"
                       dir="ltr"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      className={`${inputClass} ps-10 text-right`}
+                      className={`${inputClass} text-right`}
                       placeholder="name@elhamd-factory.com"
                       required
                       autoComplete="email"
@@ -190,16 +129,13 @@ export default function LoginPage() {
                     </button>
                   </div>
                   <div className="relative flex items-center">
-                    <span className="pointer-events-none absolute start-gutter-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                      <LockIcon />
-                    </span>
                     <input
                       id="password"
                       type={showPassword ? 'text' : 'password'}
                       dir="ltr"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className={`${inputClass} ps-10 pe-[44px] text-right`}
+                      className={`${inputClass} pe-[44px] text-right`}
                       placeholder="••••••••"
                       required
                       autoComplete="current-password"
@@ -219,9 +155,8 @@ export default function LoginPage() {
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-gutter-sm rounded-warm bg-light-primary px-gutter-lg py-gutter-sm text-light-on-primary transition-colors hover:bg-light-primary-container hover:text-light-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40 disabled:pointer-events-none disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:hover:text-dark-on-primary-container dark:focus-visible:ring-dark-primary/40"
+                  className="inline-flex min-h-[46px] w-full items-center justify-center rounded-warm bg-light-primary px-gutter-lg py-gutter-sm text-light-on-primary transition-colors hover:bg-light-primary-container hover:text-light-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40 disabled:pointer-events-none disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:hover:text-dark-on-primary-container dark:focus-visible:ring-dark-primary/40"
                 >
-                  <LoginIcon />
                   <span className="font-warm-label text-warm-label-lg">{isLoading ? 'جاري تسجيل الدخول...' : 'تسجيل الدخول إلى النظام'}</span>
                 </button>
               </form>

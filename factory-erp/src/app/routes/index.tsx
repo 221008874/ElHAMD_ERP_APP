@@ -59,6 +59,7 @@ const SalesOrdersPage = lazy(() => import('../../modules/sales/pages/SalesOrders
 const DeliveriesPage = lazy(() => import('../../modules/sales/pages/DeliveriesPage'));
 const DeliveryPickListPage = lazy(() => import('../../modules/sales/pages/DeliveryPickListPage'));
 const PriceListsPage = lazy(() => import('../../modules/sales/pages/PriceListsPage'));
+const CrmLeadsPage = lazy(() => import('../../modules/sales/pages/CrmLeadsPage'));
 const ReportsPage = lazy(() => import('../../modules/reports/pages/ReportsPage'));
 const ProfilePage = lazy(() => import('../../modules/settings/pages/ProfilePage'));
 const GeneralSettingsPage = lazy(() => import('../../modules/settings/pages/GeneralSettingsPage'));
@@ -80,6 +81,7 @@ const FinancialMastersPage = lazy(() => import('../../modules/accounting/pages/F
 const AccountingReportsPage = lazy(() => import('../../modules/accounting/pages/AccountingReportsPage'));
 const DepreciationSchedulePage = lazy(() => import('../../modules/assets/pages/DepreciationSchedulePage'));
 const DocumentsPage = lazy(() => import('../../modules/documents/pages/DocumentsPage'));
+const DataImportPage = lazy(() => import('../../modules/master-data/pages/DataImportPage'));
 const UsersPage = lazy(() => import('../../modules/admin/pages/UsersPage'));
 const UserManualPage = lazy(() => import('../../modules/help/pages/UserManualPage'));
 
@@ -172,6 +174,20 @@ export const router = createBrowserRouter([
           { path: 'customers', element: <ProtectedRouteConfig requiredPermissions={['customers:read']}><CustomersPage /></ProtectedRouteConfig> },
           { path: 'warehouses', element: <ProtectedRouteConfig requiredPermissions={['warehouses:read']}><WarehousesPage /></ProtectedRouteConfig> },
           { path: 'locations', element: <ProtectedRouteConfig requiredPermissions={['locations:read']}><LocationsPage /></ProtectedRouteConfig> },
+          {
+            path: 'import',
+            // Any one of the importable targets' read permissions is enough to
+            // OPEN the screen; each write is still gated by the owning service's
+            // own write permission at import time.
+            element: (
+              <ProtectedRouteConfig
+                requiredPermissions={['products:read', 'customers:read', 'suppliers:read', 'warehouses:read']}
+                requireAll={false}
+              >
+                <DataImportPage />
+              </ProtectedRouteConfig>
+            ),
+          },
         ],
       },
       {
@@ -248,6 +264,7 @@ export const router = createBrowserRouter([
           { path: 'deliveries', element: <DeliveriesPage /> },
           { path: 'deliveries/:deliveryId/pick-list', element: <DeliveryPickListPage /> },
           { path: 'price-lists', element: <PriceListsPage /> },
+          { path: 'leads', element: <CrmLeadsPage /> },
         ],
       },
       {

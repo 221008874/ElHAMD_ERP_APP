@@ -168,6 +168,14 @@ export const statusLabelsAr: Readonly<Record<string, string>> = {
   fulfilled: 'مُغطّى',
   ignored: 'مُتجاهَل',
   converted_to_pr: 'محوَّل إلى طلب شراء',
+  // ── CRM (العملاء المحتملون) ───────────────────────────────────────────
+  // The lead funnel. Without these the badge fell through to the raw English
+  // enum on the CRM screen, which the label-coverage guard refuses.
+  new: 'جديد',
+  contacted: 'تم التواصل',
+  qualified: 'مؤهل',
+  proposal: 'عرض سعر',
+  won: 'فاز',
 };
 
 /**

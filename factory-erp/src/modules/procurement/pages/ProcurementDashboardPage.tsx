@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ClipboardList, FlaskConical, PackageSearch, ReceiptText, ShoppingCart, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, TriangleAlert } from 'lucide-react';
 import { useAuthStore } from '../../../stores/authStore';
 import { useProcurementDashboard, usePurchaseOrderList, useGoodsReceiptList } from '../hooks/useProcurement';
 import { useNcrList, useInspectionList } from '../../quality/hooks/useQuality';
@@ -106,12 +106,10 @@ export default function ProcurementDashboardPage() {
         {canWrite && (
           <div className="flex flex-wrap items-center gap-gutter-sm">
             <button type="button" onClick={() => navigate('/procurement/requisitions')} className={PRIMARY_BTN}>
-              <ShoppingCart className="h-5 w-5" aria-hidden />
               <span>عرض الطلبات</span>
             </button>
             {canApprove && (
               <button type="button" onClick={() => navigate('/procurement/purchase-orders')} className={OUTLINE_BTN}>
-                <ClipboardList className="h-5 w-5" aria-hidden />
                 <span>عرض أوامر الشراء</span>
               </button>
             )}
@@ -233,7 +231,6 @@ export default function ProcurementDashboardPage() {
                   {figure(grLoading || ncrLoading, grFailed || ncrFailed, () => alerts.blocked.length)}
                 </div>
               </div>
-              <TriangleAlert className="h-6 w-6 shrink-0 text-light-error dark:text-dark-error" aria-hidden />
             </div>
             <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
               {grFailed || ncrFailed
@@ -267,7 +264,6 @@ export default function ProcurementDashboardPage() {
                   {figure(inspectionLoading, inspectionFailed, () => alerts.holds.length)}
                 </div>
               </div>
-              <FlaskConical className="h-6 w-6 shrink-0 text-light-warning dark:text-dark-warning" aria-hidden />
             </div>
             <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
               {inspectionFailed
@@ -293,7 +289,6 @@ export default function ProcurementDashboardPage() {
                   {figure(grLoading, grFailed, () => alerts.shortfalls.length)}
                 </div>
               </div>
-              <PackageSearch className="h-6 w-6 shrink-0 text-light-info dark:text-dark-info" aria-hidden />
             </div>
             <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
               {grFailed
@@ -316,11 +311,9 @@ export default function ProcurementDashboardPage() {
         {/* Existing honesty notes, restyled (kept, not deleted). */}
         <div className="flex flex-col gap-1 rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
           <p className="flex items-start gap-2 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            <ReceiptText className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <span>بطاقة التأخير الرابعة (أوامر متأخرة التسليم) معروضة أعلاه ضمن بطاقات القيم.</span>
           </p>
           <p className="flex items-start gap-2 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            <ReceiptText className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <span>الأعداد والقيم محسوبة من أحدث 200 سجل محمّل — افتح القوائم للأرقام الكاملة.</span>
           </p>
         </div>

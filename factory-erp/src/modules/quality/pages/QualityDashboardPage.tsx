@@ -1,13 +1,9 @@
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
-  Boxes,
   ClipboardCheck,
   ClipboardList,
-  Factory,
-  Package,
   TriangleAlert,
-  Wrench,
 } from 'lucide-react';
 import { useQualityDashboard } from '../hooks/useQuality';
 import { useAuthStore } from '../../../stores/authStore';
@@ -96,10 +92,10 @@ export default function QualityDashboardPage() {
   ];
 
   const quickLinks = [
-    { label: 'أوامر الإنتاج', to: '/production/orders', Icon: Factory },
-    { label: 'الأصول', to: '/assets/list', Icon: Package },
-    { label: 'أوامر الصيانة', to: '/assets/work-orders', Icon: Wrench },
-    { label: 'الlotات', to: '/inventory/lots', Icon: Boxes },
+    { label: 'أوامر الإنتاج', to: '/production/orders' },
+    { label: 'الأصول', to: '/assets/list' },
+    { label: 'أوامر الصيانة', to: '/assets/work-orders' },
+    { label: 'الlotات', to: '/inventory/lots' },
   ];
 
   return (
@@ -140,25 +136,22 @@ export default function QualityDashboardPage() {
             <button
               type="button"
               onClick={() => navigate('/quality/inspections')}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-light-primary/40 bg-light-primary/10 px-gutter-md font-warm-label text-warm-label-sm text-light-primary transition-colors hover:bg-light-primary/20 dark:border-dark-primary/40 dark:bg-dark-primary/10 dark:text-dark-primary dark:hover:bg-dark-primary/20"
+              className="inline-flex min-h-[44px] items-center rounded-full border border-light-primary/40 bg-light-primary/10 px-gutter-md font-warm-label text-warm-label-sm text-light-primary transition-colors hover:bg-light-primary/20 dark:border-dark-primary/40 dark:bg-dark-primary/10 dark:text-dark-primary dark:hover:bg-dark-primary/20"
             >
-              <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
               الفحوصات
             </button>
             <button
               type="button"
               onClick={() => navigate('/quality/ncrs')}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md font-warm-label text-warm-label-sm transition-colors hover:border-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:hover:border-dark-primary"
+              className="inline-flex min-h-[44px] items-center rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md font-warm-label text-warm-label-sm transition-colors hover:border-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:hover:border-dark-primary"
             >
-              <TriangleAlert className="h-4 w-4" aria-hidden="true" />
               NCRs
             </button>
             <button
               type="button"
               onClick={() => navigate('/quality/capas')}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md font-warm-label text-warm-label-sm transition-colors hover:border-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:hover:border-dark-primary"
+              className="inline-flex min-h-[44px] items-center rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md font-warm-label text-warm-label-sm transition-colors hover:border-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:hover:border-dark-primary"
             >
-              <ClipboardList className="h-4 w-4" aria-hidden="true" />
               CAPAs
             </button>
           </div>
@@ -285,14 +278,13 @@ export default function QualityDashboardPage() {
       <div className="rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
         <h3 className="mb-gutter-sm font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">روابط سريعة</h3>
         <div className="flex flex-wrap gap-gutter-sm">
-          {quickLinks.map(({ label, to, Icon }) => (
+          {quickLinks.map(({ label, to }) => (
             <button
               key={to}
               type="button"
               onClick={() => navigate(to)}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-light-outline-variant px-gutter-md font-warm-label text-warm-label-sm transition-colors hover:border-light-primary hover:bg-light-surface-container dark:border-dark-outline-variant dark:hover:border-dark-primary dark:hover:bg-dark-surface-container"
+              className="inline-flex min-h-[44px] items-center rounded-full border border-light-outline-variant px-gutter-md font-warm-label text-warm-label-sm transition-colors hover:border-light-primary hover:bg-light-surface-container dark:border-dark-outline-variant dark:hover:border-dark-primary dark:hover:bg-dark-surface-container"
             >
-              <Icon className="h-4 w-4" aria-hidden="true" />
               {label}
             </button>
           ))}

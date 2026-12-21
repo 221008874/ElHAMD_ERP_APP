@@ -72,7 +72,6 @@ const ICONS: Record<string, string> = {
   wrench: 'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z',
   check: 'M22 11.08V12a10 10 0 1 1-5.93-9.14M22 4 12 14.01l-3-3',
   tree: 'M3 21h18M5 21V7l7-4 7 4v14M9 9h1m4 0h1M9 13h1m4 0h1M9 17h1m4 0h1',
-  chevron: 'm15 18-6-6 6-6',
   spark: 'M12 3v4m0 10v4M3 12h4m10 0h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8m0-12.8-2.8 2.8m-7.2 7.2-2.8 2.8',
 };
 
@@ -154,7 +153,6 @@ interface ProductionRow {
   key: string;
   label: string;
   value: number;
-  icon: string;
   bar: string;
   chip: string;
 }
@@ -290,9 +288,9 @@ export default function DashboardPage() {
     : 0;
   const productionRows: ProductionRow[] = production
     ? [
-        { key: 'processing', label: 'أوامر قيد التنفيذ', value: production.processingOrders, icon: 'factory', bar: 'bg-light-info dark:bg-dark-info', chip: 'bg-light-info-container text-light-on-info-container dark:bg-dark-info-container dark:text-dark-on-info-container' },
-        { key: 'pending', label: 'أوامر معلقة', value: production.pendingOrders, icon: 'clock', bar: 'bg-light-warning dark:bg-dark-warning', chip: 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container' },
-        { key: 'completed', label: 'مكتملة اليوم', value: production.completedToday, icon: 'check', bar: 'bg-light-success dark:bg-dark-success', chip: 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container' },
+        { key: 'processing', label: 'أوامر قيد التنفيذ', value: production.processingOrders, bar: 'bg-light-info dark:bg-dark-info', chip: 'bg-light-info-container text-light-on-info-container dark:bg-dark-info-container dark:text-dark-on-info-container' },
+        { key: 'pending', label: 'أوامر معلقة', value: production.pendingOrders, bar: 'bg-light-warning dark:bg-dark-warning', chip: 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container' },
+        { key: 'completed', label: 'مكتملة اليوم', value: production.completedToday, bar: 'bg-light-success dark:bg-dark-success', chip: 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container' },
       ]
     : [];
 
@@ -363,10 +361,9 @@ export default function DashboardPage() {
                       ) : (
                         <span aria-hidden="true">—</span>
                       )}
-                      {/* Status is never colour-only: the badge carries a label + icon. */}
+                      {/* Status is never colour-only: the badge carries a label. */}
                       {card.alert && (
-                        <span className="inline-flex shrink-0 items-center gap-gutter-xs rounded-full bg-light-error-container px-gutter-sm py-gutter-xs font-warm-label text-warm-label-sm text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container">
-                          <Icon name="alert" size={13} />
+                        <span className="inline-flex shrink-0 items-center rounded-full bg-light-error-container px-gutter-sm py-gutter-xs font-warm-label text-warm-label-sm text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container">
                           يتطلب إجراء
                         </span>
                       )}
@@ -488,8 +485,7 @@ export default function DashboardPage() {
                             <span className="font-warm-title text-warm-title-sm text-light-on-surface dark:text-dark-on-surface">
                               {row.label}
                             </span>
-                            <span className={`inline-flex items-center gap-gutter-xs rounded-full px-gutter-sm py-[2px] font-warm-label text-warm-label-sm ${row.chip}`}>
-                              <Icon name={row.icon} size={13} />
+                            <span className={`inline-flex items-center rounded-full px-gutter-sm py-[2px] font-warm-label text-warm-label-sm ${row.chip}`}>
                               <bdi className="tabular-nums">{fmtNum(row.value)}</bdi>
                             </span>
                           </div>
@@ -503,7 +499,6 @@ export default function DashboardPage() {
                       );
                     })}
                     <p className="flex items-center gap-gutter-sm border-t border-light-outline-variant pt-gutter-md font-warm-body text-warm-body-sm text-light-on-surface-variant dark:border-dark-outline-variant dark:text-dark-on-surface-variant">
-                      <Icon name="layers" size={16} />
                       قوائم المواد النشطة:
                       <bdi className="font-warm-mono tabular-nums">{fmtNum(production.activeBoms)}</bdi>
                     </p>
@@ -531,7 +526,7 @@ export default function DashboardPage() {
                       onClick={() => navigate(mod.to)}
                       className="group flex flex-col gap-gutter-sm rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg text-start transition-colors hover:border-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:hover:border-dark-primary dark:focus-visible:ring-dark-primary"
                     >
-                      <header className="flex items-center justify-between gap-gutter-sm">
+                      <header className="flex items-center gap-gutter-sm">
                         <div className="flex min-w-0 items-center gap-gutter-md">
                           <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-warm ${mod.color} transition-transform group-hover:scale-105`}>
                             <span className="font-warm-label text-warm-label-lg" aria-hidden="true">{mod.mark}</span>
@@ -545,9 +540,6 @@ export default function DashboardPage() {
                             </p>
                           </div>
                         </div>
-                        <span className="shrink-0 text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">
-                          <Icon name="chevron" size={18} />
-                        </span>
                       </header>
                     </button>
                   ))}

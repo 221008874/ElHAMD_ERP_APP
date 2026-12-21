@@ -1,0 +1,332 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>تدفق الاعتمادات — ELHAMD ERP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="b17b34dfc7c028c1===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#903F00',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B45309',
+        'light-on-primary-container': '#FFF1EB',
+        'light-secondary': '#006A63',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#99EFE5',
+        'light-on-secondary-container': '#006F67',
+        'light-tertiary': '#56565D',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#6F6E76',
+        'light-on-tertiary-container': '#F4F2FB',
+        'light-error': '#B91C1C',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000B',
+        'light-background': '#FFF8F5',
+        'light-on-background': '#1F1B17',
+        'light-surface': '#FFF8F5',
+        'light-surface-dim': '#E2D8D2',
+        'light-surface-bright': '#FFF8F5',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FCF2EB',
+        'light-surface-container': '#F6ECE6',
+        'light-surface-container-high': '#F0E6E0',
+        'light-surface-container-highest': '#EAE1DA',
+        'light-on-surface': '#1F1B17',
+        'light-surface-variant': '#FADDCE',
+        'light-on-surface-variant': '#564338',
+        'light-outline': '#897267',
+        'light-outline-variant': '#DDC1B3',
+        'light-inverse-surface': '#342F2B',
+        'light-inverse-on-surface': '#F9EFE8',
+        'light-inverse-primary': '#FFB68E',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'light-success': '#006D30',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#95F8A7',
+        'light-on-success-container': '#00210A',
+        'light-warning': '#AC3400',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FFDBD0',
+        'light-on-warning-container': '#390C00',
+        'light-info': '#006399',
+        'light-on-info': '#FFFFFF',
+        'light-info-container': '#CDE5FF',
+        'light-on-info-container': '#001D32',
+        'dark-primary': '#FFB68E',
+        'dark-on-primary': '#532200',
+        'dark-primary-container': '#B45309',
+        'dark-on-primary-container': '#FFF1EB',
+        'dark-secondary': '#80D5CB',
+        'dark-on-secondary': '#003733',
+        'dark-secondary-container': '#007068',
+        'dark-on-secondary-container': '#9AF0E5',
+        'dark-tertiary': '#C7C5CE',
+        'dark-on-tertiary': '#303037',
+        'dark-tertiary-container': '#6F6E76',
+        'dark-on-tertiary-container': '#F4F2FB',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000B',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#17130F',
+        'dark-on-background': '#EAE1DA',
+        'dark-surface': '#17130F',
+        'dark-surface-dim': '#17130F',
+        'dark-surface-bright': '#3E3834',
+        'dark-surface-container-lowest': '#110D0A',
+        'dark-surface-container-low': '#1F1B17',
+        'dark-surface-container': '#231F1B',
+        'dark-surface-container-high': '#2E2925',
+        'dark-surface-container-highest': '#393430',
+        'dark-on-surface': '#EAE1DA',
+        'dark-surface-variant': '#564338',
+        'dark-on-surface-variant': '#DDC1B3',
+        'dark-outline': '#A48C7F',
+        'dark-outline-variant': '#564338',
+        'dark-inverse-surface': '#EAE1DA',
+        'dark-inverse-on-surface': '#342F2B',
+        'dark-inverse-primary': '#9B4500',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+        'dark-success': '#79DB8D',
+        'dark-on-success': '#003916',
+        'dark-success-container': '#005323',
+        'dark-on-success-container': '#95F8A7',
+        'dark-warning': '#FFB59D',
+        'dark-on-warning': '#5D1800',
+        'dark-warning-container': '#832600',
+        'dark-on-warning-container': '#FFDBD0',
+        'dark-info': '#94CCFF',
+        'dark-on-info': '#003352',
+        'dark-info-container': '#004B74',
+        'dark-on-info-container': '#CDE5FF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alexandria"', 'sans-serif'],
+        'headline': ['"Alexandria"', 'sans-serif'],
+        'title': ['"Noto Sans Arabic"', 'sans-serif'],
+        'body': ['"Noto Sans Arabic"', 'sans-serif'],
+        'label': ['"Noto Sans Arabic"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '0px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body min-h-screen flex">
+
+  <!-- Canonical App Sidebar -->
+  <aside class="w-[264px] shrink-0 min-h-screen border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low hidden lg:flex flex-col justify-between">
+    <div class="flex flex-col">
+      <div class="h-[64px] px-gutter-lg flex items-center border-b border-light-outline-variant">
+        <div class="flex items-center gap-gutter-sm">
+          <div class="w-[34px] h-[34px] rounded bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-title-md">ح</div>
+          <div>
+            <div class="font-headline text-title-sm">ELHAMD ERP</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant" dir="ltr">v4.2 PLANT</div>
+          </div>
+        </div>
+      </div>
+      <nav aria-label="القائمة الرئيسية" class="p-gutter-md flex flex-col gap-gutter-lg">
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant">مركز القرار</div>
+          <a href="#" aria-current="page" class="flex items-center justify-between px-gutter-sm py-gutter-sm rounded bg-light-primary text-light-on-primary">
+            <span class="flex items-center gap-gutter-sm"><span class="material-symbols-outlined text-[18px]">fact_check</span><span class="font-label text-label-md">صندوق الاعتمادات</span></span>
+            <span class="px-gutter-xs rounded-full bg-light-on-primary/20 font-mono text-mono-sm" dir="ltr">12</span>
+          </a>
+        </div>
+      </nav>
+    </div>
+  </aside>
+
+  <div class="flex-1 flex flex-col min-w-0">
+    <header class="h-[64px] px-gutter-xl border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex items-center justify-between sticky top-0 z-20">
+      <nav aria-label="مسار التنقل" class="flex items-center gap-gutter-xs font-label text-label-md">
+        <span class="text-light-on-surface-variant">مركز القرار</span>
+        <span class="text-light-on-surface-variant">/</span>
+        <span>سير عمل الاعتمادات والموافقات</span>
+      </nav>
+      <button type="button" onclick="document.documentElement.classList.toggle(&#39;dark&#39;)" aria-label="تبديل الوضع" class="w-[40px] h-[40px] rounded border border-light-outline-variant flex items-center justify-center">
+        <span class="material-symbols-outlined text-[20px]">contrast</span>
+      </button>
+    </header>
+
+    <main class="p-gutter-xl grid grid-cols-1 xl:grid-cols-12 gap-gutter-xl">
+      <!-- Pending Queue (4 cols) -->
+      <section class="xl:col-span-4 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col">
+        <header class="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex items-center justify-between">
+          <h1 class="font-headline text-headline-sm">طلبات بانتظار قرارك (12)</h1>
+        </header>
+        <div class="divide-y divide-light-outline-variant">
+          <button type="button" class="w-full text-right p-gutter-lg bg-light-surface-container-low dark:bg-dark-surface-container border-r-4 border-light-primary flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-mono-md text-light-primary" dir="ltr">PO-2026-0418</span>
+              <span class="font-mono text-mono-sm tabular-nums" dir="ltr">EGP 148,500</span>
+            </div>
+            <div class="font-title text-title-sm">شراء خامات صاج مجلفن — الدلتا للمعادن</div>
+            <div class="font-body text-body-sm text-light-on-surface-variant">المرحلة 3 من 4 • المدير المالي</div>
+          </button>
+
+          <button type="button" class="w-full text-right p-gutter-lg hover:bg-light-surface-container-low flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-mono-md" dir="ltr">PAY-2026-12</span>
+              <span class="font-mono text-mono-sm tabular-nums" dir="ltr">EGP 684,000</span>
+            </div>
+            <div class="font-title text-title-sm">مسير رواتب ديسمبر — 142 موظفاً</div>
+            <div class="font-body text-body-sm text-light-on-surface-variant">الموارد البشرية • اعتماد الصرف</div>
+          </button>
+
+          <button type="button" class="w-full text-right p-gutter-lg hover:bg-light-surface-container-low flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-mono-md" dir="ltr">ADJ-2026-055</span>
+              <span class="font-mono text-mono-sm tabular-nums" dir="ltr">EGP 19,400</span>
+            </div>
+            <div class="font-title text-title-sm">تسوية جرد مخزن قطع الغيار</div>
+            <div class="font-body text-body-sm text-light-on-surface-variant">المخزون • عجز جرد سنوي</div>
+          </button>
+        </div>
+      </section>
+
+      <!-- Active Approval Inspector (8 cols) -->
+      <section class="xl:col-span-8 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-gutter-xl flex flex-col gap-gutter-xl">
+        <div class="flex flex-wrap items-center justify-between gap-gutter-md pb-gutter-lg border-b border-light-outline-variant">
+          <div>
+            <div class="font-mono text-mono-md text-light-primary" dir="ltr">PO-2026-0418</div>
+            <h2 class="font-headline text-headline-md">اعتماد أمر شراء خامات إنتاجية</h2>
+          </div>
+          <span class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-warning-container text-light-on-warning-container font-label text-label-md">
+            <span class="material-symbols-outlined text-[16px]">schedule</span>
+            دورك في الاعتماد
+          </span>
+        </div>
+
+        <!-- Approval Lifecycle Stepper -->
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-gutter-md">
+          <div class="p-gutter-md rounded border border-light-outline-variant bg-light-surface-container-low">
+            <div class="flex items-center gap-gutter-xs text-light-success font-label text-label-sm mb-gutter-xs">
+              <span class="material-symbols-outlined text-[16px]">check_circle</span>
+              1. مقدم الطلب
+            </div>
+            <div class="font-body text-body-sm">م. سارة إبراهيم</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant" dir="ltr">12-18 09:15</div>
+          </div>
+          <div class="p-gutter-md rounded border border-light-outline-variant bg-light-surface-container-low">
+            <div class="flex items-center gap-gutter-xs text-light-success font-label text-label-sm mb-gutter-xs">
+              <span class="material-symbols-outlined text-[16px]">check_circle</span>
+              2. مدير المشتريات
+            </div>
+            <div class="font-body text-body-sm">أ. حسام فؤاد</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant" dir="ltr">12-18 14:40</div>
+          </div>
+          <div class="p-gutter-md rounded border-2 border-light-primary bg-light-surface-container">
+            <div class="flex items-center gap-gutter-xs text-light-primary font-label text-label-sm mb-gutter-xs">
+              <span class="material-symbols-outlined text-[16px]">pending</span>
+              3. المدير المالي (الحالي)
+            </div>
+            <div class="font-body text-body-sm">أ. خالد الدسوقي</div>
+            <div class="font-label text-label-sm text-light-warning">بانتظار التوقيع</div>
+          </div>
+          <div class="p-gutter-md rounded border border-light-outline-variant bg-light-surface-container-low">
+            <div class="flex items-center gap-gutter-xs text-light-on-surface-variant font-label text-label-sm mb-gutter-xs">
+              <span class="material-symbols-outlined text-[16px]">radio_button_unchecked</span>
+              4. اعتماد المالك
+            </div>
+            <div class="font-body text-body-sm text-light-on-surface">م. طارق المنصور</div>
+            <div class="font-body text-body-sm text-light-on-surface-variant">معلق</div>
+          </div>
+        </div>
+
+        <!-- Budget Impact & Decision Form -->
+        <div class="p-gutter-lg rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-md">
+          <div>
+            <div class="font-label text-label-sm text-light-on-surface-variant">الأثر على ميزانية الخامات (Q4-2026)</div>
+            <div class="font-body text-body-md">ضمن المخصص المعتمد (يتبقى <span class="font-mono tabular-nums" dir="ltr">EGP 340,000</span> بعد هذا الأمر)</div>
+          </div>
+          <span class="font-mono text-headline-md text-light-primary tabular-nums" dir="ltr">EGP 148,500.00</span>
+        </div>
+
+        <label class="flex flex-col gap-gutter-xs">
+          <span class="font-label text-label-md">ملاحظات القرار (إلزامية عند الرفض أو الإرجاع)</span>
+          <textarea rows="3" placeholder="أضف توجيهاتك للمشتريات أو المالية..." class="w-full p-gutter-md rounded border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container font-body text-body-md"></textarea>
+        </label>
+
+        <div class="flex flex-wrap items-center justify-end gap-gutter-md">
+          <button type="button" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-lg rounded border border-light-error text-light-error font-label text-label-lg">
+            <span class="material-symbols-outlined text-[18px]">cancel</span>
+            رفض وإرجاع للمشتريات
+          </button>
+          <button type="button" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-xl rounded bg-light-primary text-light-on-primary font-label text-label-lg">
+            <span class="material-symbols-outlined text-[18px]">verified</span>
+            اعتماد وترحيل للمالك
+          </button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+
+</body></html>

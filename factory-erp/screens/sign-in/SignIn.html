@@ -1,0 +1,398 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>تسجيل الدخول — ELHAMD ERP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="b17b34dfc7c028c1===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#903F00',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B45309',
+        'light-on-primary-container': '#FFF1EB',
+        'light-secondary': '#006A63',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#99EFE5',
+        'light-on-secondary-container': '#006F67',
+        'light-tertiary': '#56565D',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#6F6E76',
+        'light-on-tertiary-container': '#F4F2FB',
+        'light-error': '#B91C1C',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000B',
+        'light-background': '#FFF8F5',
+        'light-on-background': '#1F1B17',
+        'light-surface': '#FFF8F5',
+        'light-surface-dim': '#E2D8D2',
+        'light-surface-bright': '#FFF8F5',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FCF2EB',
+        'light-surface-container': '#F6ECE6',
+        'light-surface-container-high': '#F0E6E0',
+        'light-surface-container-highest': '#EAE1DA',
+        'light-on-surface': '#1F1B17',
+        'light-surface-variant': '#FADDCE',
+        'light-on-surface-variant': '#564338',
+        'light-outline': '#897267',
+        'light-outline-variant': '#DDC1B3',
+        'light-inverse-surface': '#342F2B',
+        'light-inverse-on-surface': '#F9EFE8',
+        'light-inverse-primary': '#FFB68E',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'light-success': '#006D30',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#95F8A7',
+        'light-on-success-container': '#00210A',
+        'light-warning': '#AC3400',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FFDBD0',
+        'light-on-warning-container': '#390C00',
+        'light-info': '#006399',
+        'light-on-info': '#FFFFFF',
+        'light-info-container': '#CDE5FF',
+        'light-on-info-container': '#001D32',
+        'dark-primary': '#FFB68E',
+        'dark-on-primary': '#532200',
+        'dark-primary-container': '#B45309',
+        'dark-on-primary-container': '#FFF1EB',
+        'dark-secondary': '#80D5CB',
+        'dark-on-secondary': '#003733',
+        'dark-secondary-container': '#007068',
+        'dark-on-secondary-container': '#9AF0E5',
+        'dark-tertiary': '#C7C5CE',
+        'dark-on-tertiary': '#303037',
+        'dark-tertiary-container': '#6F6E76',
+        'dark-on-tertiary-container': '#F4F2FB',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000B',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#17130F',
+        'dark-on-background': '#EAE1DA',
+        'dark-surface': '#17130F',
+        'dark-surface-dim': '#17130F',
+        'dark-surface-bright': '#3E3834',
+        'dark-surface-container-lowest': '#110D0A',
+        'dark-surface-container-low': '#1F1B17',
+        'dark-surface-container': '#231F1B',
+        'dark-surface-container-high': '#2E2925',
+        'dark-surface-container-highest': '#393430',
+        'dark-on-surface': '#EAE1DA',
+        'dark-surface-variant': '#564338',
+        'dark-on-surface-variant': '#DDC1B3',
+        'dark-outline': '#A48C7F',
+        'dark-outline-variant': '#564338',
+        'dark-inverse-surface': '#EAE1DA',
+        'dark-inverse-on-surface': '#342F2B',
+        'dark-inverse-primary': '#9B4500',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+        'dark-success': '#79DB8D',
+        'dark-on-success': '#003916',
+        'dark-success-container': '#005323',
+        'dark-on-success-container': '#95F8A7',
+        'dark-warning': '#FFB59D',
+        'dark-on-warning': '#5D1800',
+        'dark-warning-container': '#832600',
+        'dark-on-warning-container': '#FFDBD0',
+        'dark-info': '#94CCFF',
+        'dark-on-info': '#003352',
+        'dark-info-container': '#004B74',
+        'dark-on-info-container': '#CDE5FF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alexandria"', 'sans-serif'],
+        'headline': ['"Alexandria"', 'sans-serif'],
+        'title': ['"Noto Sans Arabic"', 'sans-serif'],
+        'body': ['"Noto Sans Arabic"', 'sans-serif'],
+        'label': ['"Noto Sans Arabic"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '0px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body min-h-screen flex flex-col">
+
+  <!-- Top Utility Bar -->
+  <header class="w-full px-gutter-lg py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low">
+    <div class="flex items-center gap-gutter-md">
+      <div class="w-10 h-10 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center font-headline text-title-lg" aria-hidden="true">
+        ح
+      </div>
+      <div>
+        <div class="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">ELHAMD ERP</div>
+        <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">مصنع الحمد للصناعات الهندسية</div>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-gutter-sm">
+      <!-- State Switcher for Sign-in / Reset / 403 Preview -->
+      <div class="inline-flex flex-wrap rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-1" role="tablist" aria-label="حالات المصادقة">
+        <button type="button" onclick="switchAuthView(&#39;signin&#39;)" id="tab-signin" role="tab" aria-selected="true" class="px-gutter-md py-gutter-xs rounded-sm font-label text-label-sm bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary">
+          تسجيل الدخول
+        </button>
+        <button type="button" onclick="switchAuthView(&#39;reset&#39;)" id="tab-reset" role="tab" aria-selected="false" class="px-gutter-md py-gutter-xs rounded-sm font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface">
+          استعادة كلمة المرور
+        </button>
+        <button type="button" onclick="switchAuthView(&#39;denied&#39;)" id="tab-denied" role="tab" aria-selected="false" class="px-gutter-md py-gutter-xs rounded-sm font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface">
+          حالة عدم الصلاحية (403)
+        </button>
+      </div>
+
+      <button type="button" onclick="toggleTheme()" aria-label="تبديل المظهر الفاتح والداكن" class="inline-flex items-center justify-center w-10 h-10 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">contrast</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Auth Workspace -->
+  <main class="flex-1 flex items-center justify-center p-gutter-xl">
+    <div class="w-full max-w-[960px] grid grid-cols-1 lg:grid-cols-12 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low overflow-hidden">
+
+      <!-- Right Side (RTL): Factory Context & Shift Status -->
+      <aside class="lg:col-span-5 p-section bg-light-surface-container dark:bg-dark-surface-container border-b lg:border-b-0 lg:border-l border-light-outline-variant dark:border-dark-outline-variant flex flex-col justify-between gap-gutter-xl">
+        <div class="flex flex-col gap-gutter-lg">
+          <span class="inline-flex items-center gap-gutter-xs self-start px-gutter-sm py-gutter-xs rounded-full bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container">
+            <span class="material-symbols-outlined text-[14px]" aria-hidden="true">verified_user</span>
+            <span class="font-label text-label-sm" data-design-text-token="label-sm">بوابة التشغيل الموحدة</span>
+          </span>
+
+          <h1 class="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface text-balance" data-design-text-token="headline-lg">
+            نظام إدارة موارد التصنيع والمخازن
+          </h1>
+          <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty" data-design-text-token="body-md">
+            دخول موحّد للإدارة المالية، تخطيط الإنتاج، فحص الجودة، والمخازن. تُطبق صلاحيات الوصول تلقائياً حسب دورك الوظيفي وموقع العمل.
+          </p>
+        </div>
+
+        <div class="flex flex-col gap-gutter-md pt-gutter-lg border-t border-light-outline-variant dark:border-dark-outline-variant">
+          <div class="flex items-center justify-between">
+            <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الموقع النشط</span>
+            <span class="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface" dir="ltr">PLANT-10RAMADAN</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الوردية الحالية</span>
+            <span class="inline-flex items-center gap-gutter-xs font-label text-label-sm text-light-success dark:text-dark-success">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">schedule</span>
+              الوردية الصباحية (08:00–16:00)
+            </span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Left Side (RTL): Active Auth Card -->
+      <section class="lg:col-span-7 p-section flex flex-col justify-center">
+
+        <!-- VIEW 1: Sign In -->
+        <div id="view-signin" class="flex flex-col gap-gutter-xl">
+          <div>
+            <h2 class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface mb-gutter-xs" data-design-text-token="headline-md">تسجيل الدخول إلى حسابك</h2>
+            <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">أدخل الرقم الوظيفي أو البريد المؤسسي وكلمة المرور للمتابعة.</p>
+          </div>
+
+          <form class="flex flex-col gap-gutter-lg" onsubmit="return false;">
+            <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-md">الرقم الوظيفي أو البريد الإلكتروني</span>
+              <input type="text" dir="ltr" value="EMP-1042" placeholder="EMP-1042 / user@elhamd-ind.com" class="min-h-[44px] w-full px-gutter-md py-gutter-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface font-mono text-mono-md focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none text-right">
+            </label>
+
+            <label data-component-id="input-field-password" data-component-type="input-field" data-component-variant="password" class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between">
+                <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-md">كلمة المرور</span>
+                <button type="button" onclick="switchAuthView(&#39;reset&#39;)" class="font-label text-label-sm text-light-primary dark:text-dark-primary hover:underline">
+                  نسيت كلمة المرور؟
+                </button>
+              </div>
+              <div class="relative flex items-center">
+                <input id="password-input" type="password" dir="ltr" value="••••••••••••" autocomplete="current-password" class="min-h-[44px] w-full pl-[44px] pr-gutter-md py-gutter-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface font-mono text-mono-md focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none text-right">
+                <button type="button" onclick="togglePassword()" aria-label="إظهار أو إخفاء كلمة المرور" class="absolute left-gutter-sm w-[36px] h-[36px] flex items-center justify-center rounded text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container">
+                  <span id="pwd-eye" class="material-symbols-outlined text-[18px]" aria-hidden="true">visibility</span>
+                </button>
+              </div>
+            </label>
+
+            <div class="flex items-center justify-between">
+              <label class="inline-flex items-center gap-gutter-sm cursor-pointer">
+                <input type="checkbox" checked class="rounded border-light-outline-variant text-light-primary focus:ring-light-primary">
+                <span class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface">تذكر هذا الجهاز في المصنع (8 ساعات)</span>
+              </label>
+            </div>
+
+            <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="submit" class="w-full inline-flex items-center justify-center gap-gutter-sm min-h-[46px] px-gutter-lg py-gutter-sm rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary hover:bg-light-primary-container hover:text-light-on-primary-container transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">login</span>
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">تسجيل الدخول إلى النظام</span>
+            </button>
+          </form>
+        </div>
+
+        <!-- VIEW 2: Password Reset -->
+        <div id="view-reset" hidden class="flex flex-col gap-gutter-xl">
+          <div>
+            <h2 class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface mb-gutter-xs" data-design-text-token="headline-md">إعادة تعيين كلمة المرور</h2>
+            <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">أدخل بريدك المؤسسي أو الرقم الوظيفي لإرسال رمز التحقق المكون من 6 أرقام.</p>
+          </div>
+
+          <form class="flex flex-col gap-gutter-lg" onsubmit="return false;">
+            <label class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">البريد الإلكتروني المؤسسي</span>
+              <input type="email" dir="ltr" placeholder="t.mansour@elhamd-ind.com" class="min-h-[44px] w-full px-gutter-md py-gutter-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface font-mono text-mono-md focus:border-light-primary focus:outline-none text-right">
+            </label>
+
+            <div class="p-gutter-md rounded bg-light-info-container text-light-on-info-container dark:bg-dark-info-container dark:text-dark-on-info-container flex items-start gap-gutter-sm">
+              <span class="material-symbols-outlined text-[18px] mt-[2px]" aria-hidden="true">info</span>
+              <p class="font-body text-body-sm">للعاملين على خطوط الإنتاج بدون بريد إلكتروني، يرجى مراجعة مشرف الوردية أو إدارة تقنية المعلومات لإعادة التعيين الفوري.</p>
+            </div>
+
+            <div class="flex items-center gap-gutter-md">
+              <button type="submit" class="flex-1 inline-flex items-center justify-center gap-gutter-sm min-h-[44px] px-gutter-lg rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-lg">
+                إرسال رمز التحقق
+              </button>
+              <button type="button" onclick="switchAuthView(&#39;signin&#39;)" class="inline-flex items-center justify-center min-h-[44px] px-gutter-lg rounded border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-label-lg">
+                العودة للدخول
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- VIEW 3: Access Denied (403) -->
+        <div id="view-denied" hidden class="flex flex-col gap-gutter-lg">
+          <div class="flex items-center gap-gutter-md">
+            <div class="w-[48px] h-[48px] rounded-md bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container flex items-center justify-center">
+              <span class="material-symbols-outlined text-[26px]" aria-hidden="true">gpp_bad</span>
+            </div>
+            <div>
+              <span class="font-mono text-mono-sm text-light-error dark:text-dark-error" dir="ltr">HTTP 403 — ACCESS DENIED</span>
+              <h2 class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">صلاحياتك الحالية لا تسمح بالوصول</h2>
+            </div>
+          </div>
+
+          <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            أنت مسجل الدخول بدور <strong class="text-light-on-surface dark:text-dark-on-surface">مفتش جودة (QC-INSPECTOR)</strong>. الوصول إلى وحدة <strong class="text-light-on-surface dark:text-dark-on-surface">اعتماد القيود المحاسبية والمالية</strong> يتطلب صلاحية محددة غير متوفرة في ملفك.
+          </p>
+
+          <div class="p-gutter-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الصلاحية المطلوبة</span>
+              <code class="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface" dir="ltr">accounting.journals.approve</code>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">جهة الاعتماد</span>
+              <span class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface">مدير النظام / المدير المالي</span>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-gutter-md pt-gutter-sm">
+            <button type="button" class="inline-flex items-center justify-center gap-gutter-sm min-h-[44px] px-gutter-lg rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-lg">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">admin_panel_settings</span>
+              طلب رفع الصلاحية
+            </button>
+            <button type="button" onclick="switchAuthView(&#39;signin&#39;)" class="inline-flex items-center justify-center min-h-[44px] px-gutter-lg rounded border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-label-lg">
+              العودة إلى لوحة التحكم
+            </button>
+          </div>
+        </div>
+
+      </section>
+    </div>
+  </main>
+
+  <script>
+    function toggleTheme() {
+      document.documentElement.classList.toggle('dark');
+    }
+    function togglePassword() {
+      const input = document.getElementById('password-input');
+      const eye = document.getElementById('pwd-eye');
+      if (input.type === 'password') {
+        input.type = 'text';
+        eye.textContent = 'visibility_off';
+      } else {
+        input.type = 'password';
+        eye.textContent = 'visibility';
+      }
+    }
+    function switchAuthView(view) {
+      ['signin', 'reset', 'denied'].forEach(v => {
+        document.getElementById('view-' + v).hidden = (v !== view);
+        const tab = document.getElementById('tab-' + v);
+        tab.setAttribute('aria-selected', String(v === view));
+        if (v === view) {
+          tab.className = 'px-gutter-md py-gutter-xs rounded-sm font-label text-label-sm bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary';
+        } else {
+          tab.className = 'px-gutter-md py-gutter-xs rounded-sm font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface';
+        }
+      });
+    }
+  </script>
+
+
+</body></html>

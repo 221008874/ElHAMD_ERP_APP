@@ -5,11 +5,8 @@ import {
   ArrowLeft,
   Banknote,
   CircleCheck,
-  Clock,
   FilePenLine,
   Hourglass,
-  PackageX,
-  Plus,
   ReceiptText,
   RefreshCw,
   ShoppingCart,
@@ -48,7 +45,6 @@ interface AlertTile {
   description: string;
   cta: string;
   target: string;
-  Icon: IconComponent;
   cardClass: string;
   pillClass: string;
   accentClass: string;
@@ -60,7 +56,6 @@ interface NavCard {
   title: string;
   description: string;
   cta: string;
-  path: string;
   target: string;
   Icon: IconComponent;
   iconClass: string;
@@ -174,7 +169,6 @@ export default function SalesDashboardPage() {
         description: 'عروض أسعار تجاوزت تاريخ الصلاحية وتحتاج لتجديد التسعير أو الإغلاق.',
         cta: 'عرض العروض المنتهية',
         target: '/sales/quotations',
-        Icon: PackageX,
         cardClass:
           'border-light-error/40 bg-light-error-container/25 hover:bg-light-error-container/40 dark:border-dark-error/40 dark:bg-dark-error-container/20 dark:hover:bg-dark-error-container/30',
         pillClass:
@@ -189,7 +183,6 @@ export default function SalesDashboardPage() {
         description: 'عروض أسعار نشطة تنتهي صلاحيتها هذا الأسبوع — يُنصح بمتابعة العملاء.',
         cta: 'مراجعة العروض القريبة',
         target: '/sales/quotations',
-        Icon: Clock,
         cardClass:
           'border-light-warning/40 bg-light-warning-container/30 hover:bg-light-warning-container/45 dark:border-dark-warning/40 dark:bg-dark-warning-container/20 dark:hover:bg-dark-warning-container/30',
         pillClass:
@@ -204,7 +197,6 @@ export default function SalesDashboardPage() {
         description: 'أوامر بيع تخطت تاريخ التسليم المتفق عليه وبانتظار الالتقاط أو الشحن.',
         cta: 'متابعة الطلبات المتأخرة',
         target: '/sales/orders',
-        Icon: AlertTriangle,
         cardClass:
           'border-light-primary/40 bg-light-surface-container-lowest hover:bg-light-surface-container dark:border-dark-primary/40 dark:bg-dark-surface-container-low dark:hover:bg-dark-surface-container',
         pillClass:
@@ -223,7 +215,6 @@ export default function SalesDashboardPage() {
       title: 'عروض الأسعار',
       description: 'إنشاء عروض متعددة البنود، التحقق من قوائم الأسعار والمخزون، والتحويل لأوامر بيع.',
       cta: 'فتح عروض الأسعار',
-      path: '/sales/quotations',
       target: '/sales/quotations',
       Icon: ReceiptText,
       iconClass:
@@ -236,7 +227,6 @@ export default function SalesDashboardPage() {
       title: 'أوامر البيع',
       description: 'إدارة ومتابعة أوامر البيع، تأكيدها، وإصدار التوصيلات منها.',
       cta: 'فتح أوامر البيع',
-      path: '/sales/orders',
       target: '/sales/orders',
       Icon: ShoppingCart,
       iconClass:
@@ -249,7 +239,6 @@ export default function SalesDashboardPage() {
       title: 'التوصيلات',
       description: 'متابعة توصيل الطلبات للعملاء، الالتقاط والتغليف، وتأكيد التسليم.',
       cta: 'فتح التوصيلات',
-      path: '/sales/deliveries',
       target: '/sales/deliveries',
       Icon: Truck,
       iconClass:
@@ -274,15 +263,12 @@ export default function SalesDashboardPage() {
         {canWrite && (
           <div className="flex flex-wrap items-center gap-gutter-sm">
             <button type="button" onClick={() => navigate('/sales/quotations')} className={headerPrimary}>
-              <Plus className="h-5 w-5" aria-hidden />
               <span>عروض الأسعار</span>
             </button>
             <button type="button" onClick={() => navigate('/sales/orders')} className={headerButton}>
-              <ReceiptText className="h-5 w-5" aria-hidden />
               <span>أوامر البيع</span>
             </button>
             <button type="button" onClick={() => navigate('/sales/deliveries')} className={headerButton}>
-              <Truck className="h-5 w-5" aria-hidden />
               <span>التوصيلات</span>
             </button>
           </div>
@@ -355,9 +341,8 @@ export default function SalesDashboardPage() {
       {/* Operational alerts */}
       <section className="flex flex-col gap-gutter-md">
         <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
-          <h2 className="flex items-center gap-gutter-xs font-warm-headline text-warm-title-lg">
-            <AlertTriangle className="h-[22px] w-[22px] text-light-warning dark:text-dark-warning" aria-hidden />
-            <span>تنبيهات تشغيلية</span>
+          <h2 className="font-warm-headline text-warm-title-lg">
+            تنبيهات تشغيلية
           </h2>
           <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
             اضغط على أي تنبيه لعرض القائمة المرتبطة
@@ -373,7 +358,6 @@ export default function SalesDashboardPage() {
         ) : (
           <div className="grid grid-cols-1 gap-gutter-md md:grid-cols-3">
             {alerts.map((alert) => {
-              const Icon = alert.Icon;
               return (
                 <button
                   key={alert.key}
@@ -384,9 +368,8 @@ export default function SalesDashboardPage() {
                 >
                   <div className="flex w-full items-center justify-between gap-gutter-sm">
                     <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-warm-label text-warm-label-sm ${alert.pillClass}`}
+                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-warm-label text-warm-label-sm ${alert.pillClass}`}
                     >
-                      <Icon className="h-4 w-4" aria-hidden />
                       <span>{alert.label}</span>
                     </span>
                     <span
@@ -425,15 +408,9 @@ export default function SalesDashboardPage() {
                 onClick={() => navigate(card.target)}
                 className={`flex flex-col justify-between gap-gutter-md rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg text-start transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:focus-visible:ring-dark-primary ${card.hoverClass}`}
               >
-                <div className="flex w-full items-start justify-between gap-gutter-sm">
+                <div className="flex w-full items-start gap-gutter-sm">
                   <span className={`flex h-11 w-11 items-center justify-center rounded-warm-md ${card.iconClass}`}>
                     <Icon className="h-6 w-6" aria-hidden />
-                  </span>
-                  <span
-                    className="font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
-                    dir="ltr"
-                  >
-                    {card.path}
                   </span>
                 </div>
                 <div>

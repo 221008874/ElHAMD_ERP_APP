@@ -152,13 +152,15 @@ describe('Sidebar user footer (D11)', () => {
 });
 
 describe('Sidebar brand tile (D14)', () => {
-  test('the mark tile is decorative and the full app name stays readable', () => {
+  test('the mark tile is decorative and the product name stays readable', () => {
     renderSidebar();
     // The warm brand mark is the Arabic «ح»; the adjacent name span already
     // announces the product, so the mark itself must stay decorative.
     const tile = screen.getByText('ح').parentElement!;
     expect(tile.querySelector('[aria-hidden="true"]')).not.toBeNull();
-    const name = screen.getByText('ELHAMD ERP');
+    // One name, not two: the old English subtitle duplicated the product name.
+    const name = screen.getByText('نظام الحمد');
     expect((name.getAttribute('class') ?? '').split(/\s+/)).toContain('truncate');
+    expect(name).toHaveAttribute('title', 'ELHAMD ERP');
   });
 });

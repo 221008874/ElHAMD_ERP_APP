@@ -1,0 +1,449 @@
+<!DOCTYPE html><html lang="ar" dir="rtl" class="overflow-x-clip"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>سجل التدقيق — ELHAMD ERP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="b17b34dfc7c028c1===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#903F00',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B45309',
+        'light-on-primary-container': '#FFF1EB',
+        'light-secondary': '#006A63',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#99EFE5',
+        'light-on-secondary-container': '#006F67',
+        'light-tertiary': '#56565D',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#6F6E76',
+        'light-on-tertiary-container': '#F4F2FB',
+        'light-error': '#B91C1C',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000B',
+        'light-background': '#FFF8F5',
+        'light-on-background': '#1F1B17',
+        'light-surface': '#FFF8F5',
+        'light-surface-dim': '#E2D8D2',
+        'light-surface-bright': '#FFF8F5',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FCF2EB',
+        'light-surface-container': '#F6ECE6',
+        'light-surface-container-high': '#F0E6E0',
+        'light-surface-container-highest': '#EAE1DA',
+        'light-on-surface': '#1F1B17',
+        'light-surface-variant': '#FADDCE',
+        'light-on-surface-variant': '#564338',
+        'light-outline': '#897267',
+        'light-outline-variant': '#DDC1B3',
+        'light-inverse-surface': '#342F2B',
+        'light-inverse-on-surface': '#F9EFE8',
+        'light-inverse-primary': '#FFB68E',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'light-success': '#006D30',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#95F8A7',
+        'light-on-success-container': '#00210A',
+        'light-warning': '#AC3400',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FFDBD0',
+        'light-on-warning-container': '#390C00',
+        'light-info': '#006399',
+        'light-on-info': '#FFFFFF',
+        'light-info-container': '#CDE5FF',
+        'light-on-info-container': '#001D32',
+        'dark-primary': '#FFB68E',
+        'dark-on-primary': '#532200',
+        'dark-primary-container': '#B45309',
+        'dark-on-primary-container': '#FFF1EB',
+        'dark-secondary': '#80D5CB',
+        'dark-on-secondary': '#003733',
+        'dark-secondary-container': '#007068',
+        'dark-on-secondary-container': '#9AF0E5',
+        'dark-tertiary': '#C7C5CE',
+        'dark-on-tertiary': '#303037',
+        'dark-tertiary-container': '#6F6E76',
+        'dark-on-tertiary-container': '#F4F2FB',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000B',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#17130F',
+        'dark-on-background': '#EAE1DA',
+        'dark-surface': '#17130F',
+        'dark-surface-dim': '#17130F',
+        'dark-surface-bright': '#3E3834',
+        'dark-surface-container-lowest': '#110D0A',
+        'dark-surface-container-low': '#1F1B17',
+        'dark-surface-container': '#231F1B',
+        'dark-surface-container-high': '#2E2925',
+        'dark-surface-container-highest': '#393430',
+        'dark-on-surface': '#EAE1DA',
+        'dark-surface-variant': '#564338',
+        'dark-on-surface-variant': '#DDC1B3',
+        'dark-outline': '#A48C7F',
+        'dark-outline-variant': '#564338',
+        'dark-inverse-surface': '#EAE1DA',
+        'dark-inverse-on-surface': '#342F2B',
+        'dark-inverse-primary': '#9B4500',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+        'dark-success': '#79DB8D',
+        'dark-on-success': '#003916',
+        'dark-success-container': '#005323',
+        'dark-on-success-container': '#95F8A7',
+        'dark-warning': '#FFB59D',
+        'dark-on-warning': '#5D1800',
+        'dark-warning-container': '#832600',
+        'dark-on-warning-container': '#FFDBD0',
+        'dark-info': '#94CCFF',
+        'dark-on-info': '#003352',
+        'dark-info-container': '#004B74',
+        'dark-on-info-container': '#CDE5FF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alexandria"', 'sans-serif'],
+        'headline': ['"Alexandria"', 'sans-serif'],
+        'title': ['"Noto Sans Arabic"', 'sans-serif'],
+        'body': ['"Noto Sans Arabic"', 'sans-serif'],
+        'label': ['"Noto Sans Arabic"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '0px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body min-h-screen flex overflow-x-clip">
+
+  <aside id="app-sidebar" class="w-[264px] shrink-0 min-h-screen border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low hidden lg:flex flex-col justify-between">
+    <div class="flex flex-col">
+      <div class="h-16 px-gutter-lg flex items-center border-b border-light-outline-variant dark:border-dark-outline-variant">
+        <div class="flex items-center gap-gutter-sm">
+          <div class="w-8 h-8 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center font-headline text-title-md" aria-hidden="true">ح</div>
+          <div>
+            <div class="font-headline text-title-sm">ELHAMD ERP</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">v4.2 PLANT</div>
+          </div>
+        </div>
+      </div>
+      <nav aria-label="القائمة الرئيسية" class="p-gutter-md flex flex-col gap-gutter-lg">
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الرئيسية</div>
+          <a href="../dashboard/Dashboard.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span><span class="font-body text-body-md">لوحة التحكم</span></a>
+        </div>
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الإدارة والإعدادات</div>
+          <div class="flex flex-col gap-1 rounded-md bg-light-surface-container/60 dark:bg-dark-surface-container/60 p-1">
+            <a href="../users-roles/UsersRoles.html" class="flex items-center justify-between px-gutter-sm py-gutter-sm rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary">
+              <span class="flex items-center gap-gutter-sm"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">admin_panel_settings</span><span class="font-label text-label-md">الإدارة والإعدادات</span></span>
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">expand_less</span>
+            </a>
+            <div class="flex flex-col gap-0.5 pr-4 border-r border-light-outline-variant dark:border-dark-outline-variant mr-3">
+              <a href="../users-roles/UsersRoles.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">المستخدمون والصلاحيات</a>
+              <a href="#" aria-current="page" class="px-gutter-sm py-1.5 rounded font-label text-label-sm text-light-primary dark:text-dark-primary bg-light-primary/10 dark:bg-dark-primary/15">سجل التدقيق</a>
+              <a href="../profile-settings/ProfileSettings.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">الملف الشخصي</a>
+              <a href="../change-password/ChangePassword.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">تغيير كلمة المرور</a>
+              <a href="../notifications/Notifications.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">الإشعارات</a>
+              <a href="../general-settings/GeneralSettings.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">الإعدادات العامة</a>
+            </div>
+          </div>
+        </div>
+      </nav>
+    </div>
+    <div class="p-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="material-symbols-outlined text-[20px] text-light-secondary dark:text-dark-secondary" aria-hidden="true">shield_person</span>
+        <div>
+          <div class="font-label text-label-sm">دور: مدير المصنع</div>
+          <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">13 / 14 وحدة مفعّلة</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="flex-1 flex flex-col min-w-0">
+    <header class="h-16 px-gutter-md sm:px-gutter-xl border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex items-center justify-between gap-gutter-md sticky top-0 z-20">
+      <div class="flex items-center gap-gutter-sm min-w-0">
+        <button type="button" onclick="toggleMobileNav()" aria-label="فتح القائمة" class="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded border border-light-outline-variant dark:border-dark-outline-variant"><span class="material-symbols-outlined text-[20px]">menu</span></button>
+        <nav aria-label="مسار التنقل" class="flex items-center gap-gutter-xs font-label text-label-md flex-wrap">
+          <a href="../dashboard/Dashboard.html" class="text-light-on-surface-variant dark:text-dark-on-surface-variant">الرئيسية</a>
+          <span aria-hidden="true">›</span>
+          <a href="../users-roles/UsersRoles.html" class="text-light-on-surface-variant dark:text-dark-on-surface-variant">الإدارة</a>
+          <span aria-hidden="true">›</span>
+          <span>سجل التدقيق</span>
+        </nav>
+      </div>
+      <div class="flex items-center gap-gutter-md shrink-0">
+        <button type="button" onclick="document.documentElement.classList.toggle(&#39;dark&#39;)" aria-label="تبديل الوضع" class="inline-flex items-center justify-center w-10 h-10 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px]">contrast</span></button>
+        <div class="flex items-center gap-gutter-sm pr-gutter-sm border-r border-light-outline-variant dark:border-dark-outline-variant">
+          <div class="w-8 h-8 rounded-full bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container flex items-center justify-center font-label text-label-md">طم</div>
+          <div class="hidden sm:block">
+            <div class="font-label text-label-sm">م. طارق المنصور</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">EMP-1042</div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="p-gutter-md sm:p-gutter-xl pb-24 flex flex-col gap-gutter-lg">
+      <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div>
+          <h1 class="font-headline text-headline-lg" data-design-text-token="headline-lg">سجل التدقيق</h1>
+          <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">تتبع جميع التغييرات والعمليات الحساسة عبر وحدات النظام مع مقارنة القيم قبل وبعد التعديل</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="setViewMode(&#39;data&#39;)" class="min-h-10 px-3 rounded border border-light-outline-variant font-label text-label-sm">بيانات</button>
+          <button type="button" onclick="setViewMode(&#39;empty&#39;)" class="min-h-10 px-3 rounded border border-light-outline-variant font-label text-label-sm">حالة الفراغ</button>
+          <button type="button" onclick="setViewMode(&#39;error&#39;)" class="min-h-10 px-3 rounded border border-light-error/40 text-light-error dark:text-dark-error font-label text-label-sm">حالة الفشل</button>
+        </div>
+      </div>
+
+      <!-- Filter Bar -->
+      <section class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-gutter-md items-end">
+        <div class="flex flex-col gap-1">
+          <label class="font-label text-label-sm">المستخدم</label>
+          <select id="f-user" onchange="renderAudit()" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-body text-body-sm">
+            <option value="all">جميع المستخدمين</option>
+            <option value="م. طارق المنصور">م. طارق المنصور</option>
+            <option value="أ. سارة عبد الله">أ. سارة عبد الله</option>
+            <option value="م. أحمد فتحي">م. أحمد فتحي</option>
+          </select>
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-label text-label-sm">المصدر</label>
+          <select id="f-source" onchange="renderAudit()" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-body text-body-sm">
+            <option value="all">جميع المصادر</option>
+            <option value="المحاسبة">المحاسبة</option>
+            <option value="المخزون">المخزون</option>
+            <option value="المستخدمون">المستخدمون</option>
+            <option value="الإعدادات">الإعدادات</option>
+          </select>
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-label text-label-sm">الإجراء</label>
+          <select id="f-action" onchange="renderAudit()" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-body text-body-sm">
+            <option value="all">جميع الإجراءات</option>
+            <option value="تعديل">تعديل</option>
+            <option value="إنشاء">إنشاء</option>
+            <option value="ترحيل">ترحيل</option>
+            <option value="حذف">حذف</option>
+          </select>
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-label text-label-sm">من تاريخ</label>
+          <input id="f-from" type="date" value="2026-12-01" dir="ltr" class="min-h-10 px-2 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-mono text-body-sm">
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-label text-label-sm">إلى تاريخ</label>
+          <input id="f-to" type="date" value="2026-12-20" dir="ltr" class="min-h-10 px-2 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-mono text-body-sm">
+        </div>
+        <button type="button" onclick="renderAudit()" class="inline-flex items-center justify-center gap-1 min-h-10 px-4 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md">
+          <span class="material-symbols-outlined text-[18px]">refresh</span>
+          <span>تحديث</span>
+        </button>
+      </section>
+
+      <!-- Distinct Failure State -->
+      <section id="audit-error" hidden class="p-gutter-lg rounded-md border border-light-error/50 bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-[28px]">error</span>
+          <div>
+            <h2 class="font-headline text-title-md">تعذر تحميل سجل التدقيق</h2>
+            <p class="font-body text-body-sm">حدث خطأ في الاتصال بخادم التدقيق (رمز الخطأ 503). لم يتم فقدان أي سجلات، يرجى إعادة المحاولة.</p>
+          </div>
+        </div>
+        <button type="button" onclick="setViewMode(&#39;data&#39;)" class="min-h-10 px-4 rounded bg-light-error text-white dark:bg-dark-error dark:text-dark-surface font-label text-label-md">إعادة المحاولة</button>
+      </section>
+
+      <!-- Distinct Empty State -->
+      <section id="audit-empty" hidden class="p-gutter-xl rounded-md border-2 border-dashed border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low text-center flex flex-col items-center gap-2">
+        <span class="material-symbols-outlined text-[36px] text-light-on-surface-variant">history_toggle_off</span>
+        <h2 class="font-headline text-title-md">لا توجد سجلات مطابقة لمعايير البحث</h2>
+        <p class="font-body text-body-sm text-light-on-surface-variant">جرّب توسيع نطاق التاريخ أو إزالة أحد فلاتر المصدر والإجراء.</p>
+      </section>
+
+      <!-- Audit Table + Paging -->
+      <section id="audit-table-wrap" class="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-right border-collapse">
+            <thead class="bg-light-surface-container dark:bg-dark-surface-container border-b border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface-variant">
+              <tr>
+                <th class="py-3 px-4">الإجراء</th>
+                <th class="py-3 px-4">المصدر</th>
+                <th class="py-3 px-4">معرّف السجل</th>
+                <th class="py-3 px-4">المستخدم</th>
+                <th class="py-3 px-4">الوقت</th>
+                <th class="py-3 px-4">التفاصيل</th>
+              </tr>
+            </thead>
+            <tbody id="audit-tbody" class="divide-y divide-light-outline-variant dark:divide-dark-outline-variant font-body text-body-md"></tbody>
+          </table>
+        </div>
+        <div class="px-4 py-3 border-t border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between text-body-sm">
+          <span id="audit-pager-info" class="text-light-on-surface-variant">عرض 1 - 4 من 4 سجل</span>
+          <div class="flex items-center gap-1">
+            <button type="button" class="min-h-9 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant">السابق</button>
+            <button type="button" class="min-h-9 px-3 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-mono" dir="ltr">1</button>
+            <button type="button" class="min-h-9 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant">التالي</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Details Drawer with before -> after diffs -->
+  <div id="audit-drawer" hidden class="fixed inset-0 z-50 bg-black/40 flex justify-end">
+    <div class="w-full max-w-lg h-full bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-r border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg flex flex-col gap-gutter-md overflow-y-auto shadow-2xl">
+      <div class="flex items-center justify-between pb-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant">
+        <h2 class="font-headline text-title-lg">تفاصيل التغيير (قبل ← بعد)</h2>
+        <button type="button" onclick="document.getElementById(&#39;audit-drawer&#39;).hidden = true" class="w-9 h-9 rounded inline-flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div id="drawer-content" class="flex flex-col gap-gutter-md"></div>
+    </div>
+  </div>
+
+  <div id="mobile-nav" hidden class="fixed inset-0 z-50 bg-black/50 lg:hidden flex">
+    <div class="w-[264px] bg-light-surface-container-low dark:bg-dark-surface-container-low h-full p-gutter-md flex flex-col gap-2">
+      <div class="flex items-center justify-between pb-2 border-b border-light-outline-variant"><span class="font-headline text-title-sm">ELHAMD ERP</span><button type="button" onclick="toggleMobileNav()"><span class="material-symbols-outlined">close</span></button></div>
+      <a href="../users-roles/UsersRoles.html" class="px-3 py-2 rounded font-body text-body-md">المستخدمون والصلاحيات</a>
+      <a href="#" class="px-3 py-2 rounded bg-light-primary text-light-on-primary font-label text-label-md">سجل التدقيق</a>
+    </div>
+  </div>
+
+  <script>
+    const logs = [
+      { id: 'AUD-9041', action: 'تعديل', source: 'الإعدادات', ref: 'SET-INV-01', user: 'م. طارق المنصور', time: '2026-12-20 09:14:22', diffs: [{ field: 'أيام تنبيه الصلاحية', before: '15 يوم', after: '30 يوم' }, { field: 'السماح بالرصيد السالب', before: 'مفعل', after: 'معطل' }] },
+      { id: 'AUD-9040', action: 'ترحيل', source: 'المحاسبة', ref: 'INV-2026-0142', user: 'أ. سارة عبد الله', time: '2026-12-20 08:45:10', diffs: [{ field: 'الحالة', before: 'مسودة', after: 'مرحل' }, { field: 'رقم القيد', before: '—', after: 'JE-2026-1194' }] },
+      { id: 'AUD-9039', action: 'إنشاء', source: 'المستخدمون', ref: 'USR-084', user: 'م. طارق المنصور', time: '2026-12-19 16:20:05', diffs: [{ field: 'الدور', before: '—', after: 'محاسب تكاليف' }, { field: 'الحالة', before: '—', after: 'نشط' }] },
+      { id: 'AUD-9038', action: 'تعديل', source: 'المخزون', ref: 'LOT-8821', user: 'م. أحمد فتحي', time: '2026-12-19 14:02:49', diffs: [{ field: 'حالة الجودة', before: 'قيد الفحص', after: 'محتجز (Quarantine)' }] }
+    ];
+    let mode = 'data';
+
+    function toggleMobileNav() { document.getElementById('mobile-nav').hidden = !document.getElementById('mobile-nav').hidden; }
+    function setViewMode(m) { mode = m; renderAudit(); }
+
+    function renderAudit() {
+      const errEl = document.getElementById('audit-error');
+      const empEl = document.getElementById('audit-empty');
+      const tblEl = document.getElementById('audit-table-wrap');
+
+      if (mode === 'error') { errEl.hidden = false; empEl.hidden = true; tblEl.hidden = true; return; }
+      errEl.hidden = true;
+
+      const u = document.getElementById('f-user').value;
+      const s = document.getElementById('f-source').value;
+      const a = document.getElementById('f-action').value;
+      const filtered = mode === 'empty' ? [] : logs.filter(l => (u === 'all' || l.user === u) && (s === 'all' || l.source === s) && (a === 'all' || l.action === a));
+
+      empEl.hidden = filtered.length > 0;
+      tblEl.hidden = filtered.length === 0;
+      if (!filtered.length) return;
+
+      document.getElementById('audit-tbody').innerHTML = filtered.map(l => `
+        <tr class="hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container/60">
+          <td class="py-3 px-4"><span class="px-2 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container font-label text-label-sm">${l.action}</span></td>
+          <td class="py-3 px-4">${l.source}</td>
+          <td class="py-3 px-4 font-mono text-mono-md" dir="ltr">${l.ref}</td>
+          <td class="py-3 px-4 font-label text-label-md">${l.user}</td>
+          <td class="py-3 px-4 font-mono text-mono-sm" dir="ltr">${l.time}</td>
+          <td class="py-3 px-4"><button type="button" onclick="openDrawer('${l.id}')" class="px-2 py-1 rounded text-light-primary dark:text-dark-primary hover:bg-light-primary/10 font-label text-label-sm">عرض الفروقات</button></td>
+        </tr>
+      `).join('');
+    }
+
+    function openDrawer(id) {
+      const l = logs.find(x => x.id === id);
+      document.getElementById('drawer-content').innerHTML = `
+        <div class="p-3 rounded bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col gap-1">
+          <div class="flex justify-between font-mono text-mono-sm" dir="ltr"><span>${l.id}</span><span>${l.time}</span></div>
+          <div class="font-headline text-title-md">${l.action} — ${l.source} (${l.ref})</div>
+          <div class="font-body text-body-sm text-light-on-surface-variant">بواسطة: ${l.user}</div>
+        </div>
+        <div class="flex flex-col gap-2">
+          ${l.diffs.map(d => `
+            <div class="p-3 rounded border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-1">
+              <div class="font-label text-label-sm text-light-on-surface-variant">${d.field}</div>
+              <div class="flex items-center gap-2 font-body text-body-md flex-wrap">
+                <span class="px-2 py-0.5 rounded bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container line-through">${d.before}</span>
+                <span class="material-symbols-outlined text-[16px]">arrow_back</span>
+                <span class="px-2 py-0.5 rounded bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container">${d.after}</span>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+      document.getElementById('audit-drawer').hidden = false;
+    }
+
+    renderAudit();
+  </script>
+
+
+</body></html>

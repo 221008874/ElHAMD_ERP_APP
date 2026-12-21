@@ -1,0 +1,290 @@
+import { useMemo, useState, type ChangeEvent } from 'react';
+import { FileUp, Download, CheckCircle2, AlertTriangle, XCircle, Loader2 } from 'lucide-react';
+import { useAuthStore } from '../../../stores/authStore';
+import { useToast } from '../../../components/feedback/toast/Toast';
+import { SelectField } from '../../../components/forms/SelectField';
+import {
+  buildImportTemplate,
+  importTargets,
+  previewImport,
+  runImport,
+  type ImportOutcome,
+  type ImportPreview,
+  type ImportTargetId,
+} from '../../../services/ImportService';
+import { toUserMessage } from '../../../lib/errorMessages';
+
+const STATUS_STYLE: Record<string, { chip: string; label: string; Icon: typeof CheckCircle2 }> = {
+  valid: { chip: 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container', label: 'جاهز', Icon: CheckCircle2 },
+  duplicate: { chip: 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container', label: 'مكرر', Icon: AlertTriangle },
+  error: { chip: 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container', label: 'خطأ', Icon: XCircle },
+};
+
+/**
+ * Data import screen.
+ *
+ * The counterpart of the reports hub: pick what you are importing, drop the CSV,
+ * SEE what will happen (valid / duplicate / rejected, per line), then write it.
+ * Nothing is written before the preview, and every row goes through the same
+ * service the form uses, so permissions, uniqueness and the audit trail are the
+ * existing ones.
+ */
+export default function DataImportPage() {
+  const targets = useMemo(() => importTargets(), []);
+  const [targetId, setTargetId] = useState<ImportTargetId>('products');
+  const [csvText, setCsvText] = useState('');
+  const [fileName, setFileName] = useState('');
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
+  const [busy, setBusy] = useState<'preview' | 'import' | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const { toast } = useToast();
+  const user = useAuthStore((s) => s.user);
+
+  const target = targets.find((t) => t.id === targetId)!;
+
+  const reset = () => {
+    setPreview(null);
+    setOutcome(null);
+    setProgress(null);
+  };
+
+  const onFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setFileName(file.name);
+    setCsvText(await file.text());
+    reset();
+  };
+
+  const downloadTemplate = () => {
+    const blob = new Blob([buildImportTemplate(targetId)], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `import-${targetId}-template.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+
+  const doPreview = async () => {
+    setBusy('preview');
+    setOutcome(null);
+    try {
+      setPreview(await previewImport(targetId, csvText));
+    } catch (err) {
+      toast({ title: 'تعذّرت قراءة الملف', description: toUserMessage(err), type: 'error' });
+      setPreview(null);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const doImport = async () => {
+    if (!user) return;
+    setBusy('import');
+    setProgress({ done: 0, total: preview?.validCount ?? 0 });
+    try {
+      const result = await runImport(
+        targetId,
+        csvText,
+        { userId: user.id, userEmail: user.email ?? '' },
+        (done, total) => setProgress({ done, total }),
+      );
+      setOutcome(result);
+      setPreview(await previewImport(targetId, csvText));
+      toast({
+        title: 'انتهى الاستيراد',
+        description: `تم إنشاء ${result.created} سجل${result.failed.length ? ` · فشل ${result.failed.length}` : ''}`,
+        type: result.failed.length ? 'warning' : 'success',
+      });
+    } catch (err) {
+      toast({ title: 'تعذّر الاستيراد', description: toUserMessage(err), type: 'error' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const rowsToShow = (preview?.rows ?? []).slice(0, 50);
+
+  return (
+    <div className="stitch-warm flex flex-col gap-gutter-lg bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+      <header className="flex flex-wrap items-start justify-between gap-gutter-md">
+        <div className="min-w-0">
+          <h1 className="font-warm-headline text-warm-headline-lg">استيراد البيانات</h1>
+          <p className="mt-gutter-xs font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            استيراد ملف CSV إلى البيانات الرئيسية. يتم التحقق من كل صف بنفس قواعد النماذج، ولا يُكتب أي سجل قبل المعاينة.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={downloadTemplate}
+          className="inline-flex min-h-[44px] items-center gap-gutter-xs rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md font-warm-label text-warm-label-md text-light-on-surface transition-colors hover:bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
+        >
+          <Download className="h-4 w-4" aria-hidden="true" />
+          تنزيل قالب {target.label}
+        </button>
+      </header>
+
+      <section className="grid gap-gutter-lg rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg dark:border-dark-outline-variant dark:bg-dark-surface-container md:grid-cols-2">
+        <SelectField
+          label="نوع البيانات"
+          value={targetId}
+          onChange={(e) => { setTargetId(e.target.value as ImportTargetId); setCsvText(''); setFileName(''); reset(); }}
+          options={targets.map((t) => ({ value: t.id, label: t.label }))}
+        />
+
+        <div className="flex flex-col gap-2">
+          <label htmlFor="import-file" className="font-warm-label text-warm-label-lg">ملف CSV</label>
+          <input
+            id="import-file"
+            type="file"
+            accept=".csv,text/csv"
+            onChange={(e) => void onFile(e)}
+            className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-warm-body text-warm-body-sm file:me-3 file:rounded-warm file:border-0 file:bg-light-surface-container file:px-3 file:py-1.5 file:font-warm-label file:text-warm-label-sm dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:file:bg-dark-surface-container-high"
+          />
+          {fileName && (
+            <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {fileName} · {csvText.length} حرف
+            </span>
+          )}
+        </div>
+
+        <div className="md:col-span-2">
+          <label htmlFor="import-paste" className="font-warm-label text-warm-label-lg">أو الصق محتوى CSV</label>
+          <textarea
+            id="import-paste"
+            value={csvText}
+            onChange={(e) => { setCsvText(e.target.value); reset(); }}
+            rows={6}
+            dir="ltr"
+            className="mt-2 w-full rounded-warm border border-light-outline-variant bg-light-surface-container-lowest p-3 font-warm-mono text-warm-mono-sm text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:focus-visible:ring-dark-primary"
+            placeholder="code,name,category,unit,unitPrice,costPrice"
+          />
+        </div>
+
+        <div className="md:col-span-2">
+          <details className="rounded-warm border border-light-outline-variant p-3 dark:border-dark-outline-variant">
+            <summary className="cursor-pointer font-warm-label text-warm-label-md">الأعمدة المتوقعة</summary>
+            <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+              {target.columns.map((c) => (
+                <li key={c.header} className="font-warm-body text-warm-body-sm">
+                  <span className="font-warm-mono text-warm-mono-sm" dir="ltr">{c.header}</span>
+                  {' — '}{c.label}{c.required ? ' (مطلوب)' : ' (اختياري)'}
+                </li>
+              ))}
+            </ul>
+          </details>
+        </div>
+
+        <div className="flex flex-wrap gap-2 md:col-span-2">
+          <button
+            type="button"
+            onClick={() => void doPreview()}
+            disabled={!csvText || busy !== null}
+            className="inline-flex min-h-[44px] items-center gap-gutter-xs rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-md text-light-on-primary transition-colors hover:bg-light-primary-container disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container"
+          >
+            {busy === 'preview' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <FileUp className="h-4 w-4" aria-hidden="true" />}
+            معاينة
+          </button>
+          <button
+            type="button"
+            onClick={() => void doImport()}
+            disabled={!preview || preview.validCount === 0 || busy !== null}
+            className="inline-flex min-h-[44px] items-center gap-gutter-xs rounded-warm border border-light-outline-variant px-gutter-lg font-warm-label text-warm-label-md transition-colors hover:bg-light-surface-container disabled:opacity-50 dark:border-dark-outline-variant dark:hover:bg-dark-surface-container-high"
+          >
+            {busy === 'import' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
+            استيراد {preview ? `(${preview.validCount})` : ''}
+          </button>
+          {progress && busy === 'import' && (
+            <span className="self-center font-warm-mono text-warm-mono-sm" dir="ltr">
+              {progress.done} / {progress.total}
+            </span>
+          )}
+        </div>
+      </section>
+
+      {preview && (
+        <section className="flex flex-col gap-gutter-md">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-warm bg-light-success-container px-3 py-1 font-warm-label text-warm-label-sm text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container">
+              جاهز: {preview.validCount}
+            </span>
+            <span className="rounded-warm bg-light-warning-container px-3 py-1 font-warm-label text-warm-label-sm text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container">
+              مكرر: {preview.duplicateCount}
+            </span>
+            <span className="rounded-warm bg-light-error-container px-3 py-1 font-warm-label text-warm-label-sm text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container">
+              مرفوض: {preview.errorCount}
+            </span>
+            {preview.missingColumns.length > 0 && (
+              <span className="font-warm-body text-warm-body-sm text-light-error dark:text-dark-error">
+                أعمدة مطلوبة ناقصة: {preview.missingColumns.join('، ')}
+              </span>
+            )}
+            {preview.unknownColumns.length > 0 && (
+              <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                أعمدة غير معروفة (سيتم تجاهلها): {preview.unknownColumns.join('، ')}
+              </span>
+            )}
+          </div>
+
+          {preview.rows.length > 0 && (
+            <div className="overflow-x-auto rounded-warm-lg border border-light-outline-variant dark:border-dark-outline-variant">
+              <table className="w-full min-w-[640px] text-sm">
+                <thead>
+                  <tr className="border-b bg-light-surface-container dark:bg-dark-surface-container-high">
+                    <th className="px-3 py-2 text-start font-warm-label text-warm-label-sm">السطر</th>
+                    <th className="px-3 py-2 text-start font-warm-label text-warm-label-sm">الكود</th>
+                    <th className="px-3 py-2 text-start font-warm-label text-warm-label-sm">الاسم</th>
+                    <th className="px-3 py-2 text-start font-warm-label text-warm-label-sm">الحالة</th>
+                    <th className="px-3 py-2 text-start font-warm-label text-warm-label-sm">الملاحظة</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rowsToShow.map((row) => {
+                    const style = STATUS_STYLE[row.status]!;
+                    return (
+                      <tr key={row.line} className="border-b border-light-outline-variant/60 last:border-0 dark:border-dark-outline-variant/60">
+                        <td className="px-3 py-2 font-warm-mono text-warm-mono-sm" dir="ltr">{row.line}</td>
+                        <td className="px-3 py-2 font-warm-mono text-warm-mono-sm" dir="ltr">{row.raw.code ?? '—'}</td>
+                        <td className="px-3 py-2">{row.raw.name ?? '—'}</td>
+                        <td className="px-3 py-2">
+                          <span className={`inline-flex items-center gap-1 rounded-warm px-2 py-0.5 font-warm-label text-warm-label-sm ${style.chip}`}>
+                            <style.Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                            {style.label}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">{row.message ?? '—'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {preview.rows.length > rowsToShow.length && (
+            <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              تُعرض أول {rowsToShow.length} من {preview.rows.length} صف.
+            </p>
+          )}
+        </section>
+      )}
+
+      {outcome && (
+        <section className="rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg font-warm-body text-warm-body-md dark:border-dark-outline-variant dark:bg-dark-surface-container">
+          <p className="font-bold">تم إنشاء {outcome.created} سجل.</p>
+          {outcome.failed.length > 0 && (
+            <ul className="mt-2 list-disc space-y-1 ps-5 text-light-error dark:text-dark-error">
+              {outcome.failed.map((f) => (
+                <li key={f.line}>السطر {f.line}: {toUserMessage(f.message)}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
