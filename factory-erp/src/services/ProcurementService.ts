@@ -1121,7 +1121,7 @@ export class ProcurementService {
         const poRef = ctx.docRef(COLLECTIONS.PURCHASE_ORDERS, data.purchaseOrderId);
         const poSnap = await ctx.get(poRef);
         if (!poSnap.exists()) throw new Error('Purchase order not found');
-        const po = poSnap.data() as PurchaseOrder;
+        const po = { ...(poSnap.data() as PurchaseOrder), id: poSnap.id };
         if (po.status !== 'sent' && po.status !== 'partially_received') {
           throw new Error('Goods receipt can only be created against a sent purchase order');
         }

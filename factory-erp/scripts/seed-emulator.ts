@@ -111,11 +111,11 @@ const CATEGORIES = [
 ];
 
 const PRODUCTS = [
-  { name: 'Steel Sheet A', code: 'SS-001', categoryId: 'RAW', unit: 'kg', price: 12.50, cost: 8.00, isActive: true, deletedAt: null },
-  { name: 'Aluminum Rod B', code: 'AL-002', categoryId: 'RAW', unit: 'kg', price: 18.00, cost: 11.00, isActive: true, deletedAt: null },
-  { name: 'Widget X100', code: 'WG-100', categoryId: 'FG', unit: 'pcs', price: 45.00, cost: 22.00, isActive: true, deletedAt: null },
-  { name: 'Cardboard Box L', code: 'PKG-001', categoryId: 'PKG', unit: 'pcs', price: 2.50, cost: 1.20, isActive: true, deletedAt: null },
-  { name: 'Widget X200', code: 'WG-200', categoryId: 'FG', unit: 'pcs', price: 75.00, cost: 35.00, isActive: true, deletedAt: null },
+  { name: 'Steel Sheet A', code: 'SS-001', categoryId: 'RAW', unit: 'ълЦ', price: 12.50, cost: 8.00, isActive: true, deletedAt: null },
+  { name: 'Aluminum Rod B', code: 'AL-002', categoryId: 'RAW', unit: 'ълЦ', price: 18.00, cost: 11.00, isActive: true, deletedAt: null },
+  { name: 'Widget X100', code: 'WG-100', categoryId: 'FG', unit: 'чьзи', price: 45.00, cost: 22.00, isActive: true, deletedAt: null },
+  { name: 'Cardboard Box L', code: 'PKG-001', categoryId: 'PKG', unit: 'чьзи', price: 2.50, cost: 1.20, isActive: true, deletedAt: null },
+  { name: 'Widget X200', code: 'WG-200', categoryId: 'FG', unit: 'чьзи', price: 75.00, cost: 35.00, isActive: true, deletedAt: null },
 ];
 
 const SUPPLIERS = [
