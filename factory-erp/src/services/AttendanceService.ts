@@ -95,6 +95,7 @@ export class AttendanceService extends BaseEntityService<EmployeeAttendance> {
     userEmail: string,
   ): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.HR_WRITE);
+    await this.assertNotFuture(date);
     this.assertEntriesValid([input]);
     await this.assertEmployeesArePayrollEligible([input.employeeId]);
 
@@ -148,6 +149,7 @@ export class AttendanceService extends BaseEntityService<EmployeeAttendance> {
     userEmail: string,
   ): Promise<AttendanceDayResult> {
     await AuthorizationService.requirePermission(Permissions.HR_WRITE);
+    await this.assertNotFuture(date);
     const unique = this.dedupeEntries(entries);
     this.assertEntriesValid(unique);
     await this.assertEmployeesArePayrollEligible(unique.map((entry) => entry.employeeId));

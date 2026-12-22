@@ -28,6 +28,7 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import {
   useCustomerInvoices,
   useCreateCustomerInvoice,
+  useUpdateCustomerInvoice,
   usePostCustomerInvoice,
   useCancelCustomerInvoice,
   useCustomers,
@@ -180,12 +181,12 @@ const invoiceFormSchema = z.object({
   deliveryId: z.string(),
   salesOrderId: z.string(),
   lines: z.array(z.object({
-    productId: z.string(),
+    productId: z.string().min(1, 'الصنف مطلوب'),
     productCode: z.string(),
     productName: z.string(),
     unit: z.string(),
-    quantity: z.number({ message: 'الرجاء إدخال كمية صحيحة' }),
-    unitPrice: z.number({ message: 'الرجاء إدخال سعر وحدة صحيح' }),
+    quantity: z.number({ message: 'الرجاء إدخال كمية صحيحة' }).positive('الكمية يجب أن تكون أكبر من صفر'),
+    unitPrice: z.number({ message: 'الرجاء إدخال سعر وحدة صحيح' }).min(0, 'سعر الوحدة لا يكون سالباً'),
     totalPrice: z.number({ message: 'الرجاء إدخال سعر إجمالي صحيح' }),
     taxAmount: z.number({ message: 'الرجاء إدخال مبلغ ضريبة صحيح' }).optional(),
     taxRate: z.number({ message: 'الرجاء إدخال نسبة ضريبة صحيحة' }).optional(),
@@ -264,6 +265,7 @@ export default function CustomerInvoicesPage() {
   const { data: deliveries } = useSalesDeliveries();
   const { data: productList } = useProductList({ pageSize: 500 });
   const createMutation = useCreateCustomerInvoice();
+  const updateMutation = useUpdateCustomerInvoice();
   const postMutation = usePostCustomerInvoice();
   const cancelMutation = useCancelCustomerInvoice();
 
@@ -402,7 +404,12 @@ export default function CustomerInvoicesPage() {
       };
 
       if (editingId) {
-        await createMutation.mutateAsync({ id: editingId, data: payload });
+        // A draft edit is an UPDATE. This used to run the create mutation with
+        // `{ id, data }`, which createInvoice cannot read (it expects the
+        // invoice payload at the top level) - so saving an edited draft always
+        // failed. `useUpdateCustomerInvoice` is the hook that maps to
+        // `customerInvoiceService.updateInvoice`.
+        await updateMutation.mutateAsync({ id: editingId, data: payload });
       } else {
         await createMutation.mutateAsync(payload);
       }
@@ -411,7 +418,7 @@ export default function CustomerInvoicesPage() {
     } catch (e) {
       setFormError(toUserMessage(e, { fallback: 'فشل حفظ الفاتورة' }));
     }
-  }, [form, editingId, createMutation]);
+  }, [form, editingId, createMutation, updateMutation]);
 
   const handleConfirmCancel = async () => {
     if (!cancelId) return;
@@ -644,7 +651,7 @@ export default function CustomerInvoicesPage() {
       ]
     : [];
 
-  const mutationLoading = createMutation.isPending || postMutation.isPending || cancelMutation.isPending;
+  const mutationLoading = createMutation.isPending || updateMutation.isPending || postMutation.isPending || cancelMutation.isPending;
   const hasActiveFilters = search.length > 0 || statusFilter !== '';
   const resetFilters = () => { setSearch(''); setStatusFilter(''); resetPaging(); };
 

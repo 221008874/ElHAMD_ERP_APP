@@ -530,7 +530,7 @@ export default function SuppliersPage() {
               type="search"
               value={search}
               onChange={(e) => handleSearch(e.target.value)}
-              placeholder="بحث بالكود، اسم المورد، أو جهة الاتصال..."
+              placeholder="بحث باسم المورد..."
               className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface pe-gutter-md ps-10 font-warm-body text-warm-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus:border-dark-primary dark:focus-visible:ring-dark-primary [&::-webkit-search-cancel-button]:appearance-none"
             />
             {search && (

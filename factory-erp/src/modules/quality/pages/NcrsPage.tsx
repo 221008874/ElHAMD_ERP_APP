@@ -427,8 +427,8 @@ export default function NcrsPage() {
       });
       setFormOpen(false);
       setForm({ title: '', description: '', severity: 'major', source: 'inspection', productCode: '', productName: '', productId: '', lotNumber: '', serialNumber: '', productionOrderId: '', goodsReceiptId: '', customerId: '', affectedQuantity: '', unit: '', reportedBy: '' });
-    } catch {
-      setFormError('فشل في إنشاء تقرير عدم المطابقة');
+    } catch (e) {
+      setFormError(toUserMessage(e, { fallback: 'فشل في إنشاء تقرير عدم المطابقة' }));
     }
   };
 
@@ -648,7 +648,7 @@ export default function NcrsPage() {
              and no touch target, in a non-wrapping cell. `flex-wrap` + 44px
              targets fix both; D: the blue branches gained their `dark:` pair. */
           <div className="flex flex-wrap items-center gap-x-2">
-            {(ncr.status === 'open' || ncr.status === 'containment') && (
+            {ncr.status === 'open' && (
               <button
                 onClick={() => openInvestigate(ncr)}
                 className="min-h-[44px] whitespace-nowrap rounded-warm px-2 font-warm-label text-warm-label-sm text-light-info hover:bg-light-info-container/60 hover:underline dark:text-dark-info dark:hover:bg-dark-info-container/60"

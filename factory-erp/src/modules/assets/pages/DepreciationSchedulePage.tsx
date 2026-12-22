@@ -9,6 +9,7 @@ import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { statusLabelsAr } from '../../../components/data-display/statusLabelsAr';
 import { fmtCurrency, fmtDateShort } from '../../../lib/arLocale';
 import { cn } from '../../../lib/utils';
+import { useAuthStore } from '../../../stores/authStore';
 import type { DepreciationRun, DepreciationRunLine } from '../../../types/firebase/assets';
 import { toUserMessage } from '../../../lib/errorMessages';
 
@@ -92,6 +93,13 @@ export default function DepreciationSchedulePage() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Mirrors the service gates: creating a run needs assets:write; posting and
+  // reversing also need accounting write+post. The page previously offered all
+  // three to any reader of the route.
+  const { hasPermission } = useAuthStore();
+  const canCreateRun = hasPermission('assets:write');
+  const canPostRun = canCreateRun && hasPermission('accounting:write') && hasPermission('accounting:post');
+
   const { data: runs, isLoading } = useDepreciationRuns();
   const createMutation = useCreateDepreciationRun();
   const postMutation = usePostDepreciationRun();
@@ -154,7 +162,8 @@ export default function DepreciationSchedulePage() {
         <button
           type="button"
           onClick={handleCreateRun}
-          disabled={createMutation.isPending}
+          disabled={createMutation.isPending || !canCreateRun}
+          title={canCreateRun ? undefined : 'يتطلب صلاحية تعديل الأصول'}
           className="inline-flex min-h-[44px] items-center justify-center gap-gutter-xs whitespace-nowrap rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-md text-light-on-primary transition-colors hover:bg-light-primary-container disabled:cursor-not-allowed disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container"
         >
           <PlusIcon />
@@ -215,7 +224,7 @@ export default function DepreciationSchedulePage() {
                       <bdi dir="ltr" className="whitespace-nowrap font-warm-mono text-warm-mono-md tabular-nums text-light-primary dark:text-dark-primary">{formatMoney(run.totalAmount)}</bdi>
                       <RunStatusPill status={run.status} />
                       <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
-                        {run.status === 'draft' && (
+                        {run.status === 'draft' && canPostRun && (
                           /* D: translucent hover token so the state is readable in
                              both themes (a light-mode-only background painted a
                              near-white block behind dark-green text in dark mode). */
@@ -228,7 +237,7 @@ export default function DepreciationSchedulePage() {
                             ترحيل
                           </button>
                         )}
-                        {run.status === 'posted' && (
+                        {run.status === 'posted' && canPostRun && (
                           <button
                             type="button"
                             onClick={() => setReverseRunId(run.id)}

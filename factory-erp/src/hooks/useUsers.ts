@@ -20,8 +20,12 @@ export const {
  * is small, so one bounded page covers it; an unresolved id falls back to the id
  * itself rather than to a blank, so a gap stays visible.
  */
-export function useUsersMap(): Map<string, string> {
-  const { data } = useUserList({ pageSize: 500 });
+export function useUsersMap(enabled = true): Map<string, string> {
+  // `users` is readable only with users:read. Without the gate, every surface
+  // that merely DISPLAYS an actor name raised a permission-denied toast for
+  // roles that legitimately lack that permission; unresolved ids fall back to
+  // the id, so a disabled read degrades visibly instead of erroring.
+  const { data } = useUserList({ pageSize: 500, enabled });
   const map = new Map<string, string>();
   for (const u of data?.data ?? []) map.set(u.id, u.displayName);
   return map;

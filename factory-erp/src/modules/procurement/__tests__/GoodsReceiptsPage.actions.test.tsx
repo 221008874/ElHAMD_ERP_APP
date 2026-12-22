@@ -104,7 +104,7 @@ vi.mock('../../inventory/hooks/useInventory', () => ({
   useWarehouseBinList: () => ({ data: { data: [] } }),
   usePutawayGoodsReceiptItem: () => mutation(),
 }));
-vi.mock('../../../services/InvoiceService', () => ({ invoiceService: { getByGoodsReceiptId: vi.fn(async () => []) } }));
+vi.mock('../../../services/InvoiceService', () => ({ invoiceService: { getInvoicesByGoodsReceipt: vi.fn(async () => []) } }));
 
 const { default: GoodsReceiptsPage } = await import('../pages/GoodsReceiptsPage');
 

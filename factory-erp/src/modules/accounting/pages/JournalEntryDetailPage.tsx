@@ -136,7 +136,7 @@ export default function JournalEntryDetailPage() {
   const handleConfirmReverse = async () => {
     if (!entry) return;
     try {
-      await reverseMutation.mutateAsync({ id: entry.id, reversalDate: new Date(reverseDate) });
+      await reverseMutation.mutateAsync({ id: entry.id, reversalDate: new Date(`${reverseDate}T00:00:00`) });
       toast({ type: 'success', title: 'تم العكس', description: 'تم إنشاء القيد العكسي.' });
       setReverseOpen(false);
     } catch (e) {

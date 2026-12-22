@@ -222,6 +222,12 @@ export class AccountingService extends BaseEntityService<Account> {
     if (parent && accountType !== parent.accountType) {
       throw new Error('نوع الحساب يجب أن يطابق نوع الحساب الأب');
     }
+    // A leaf cannot become a parent: `updateAccount` already refuses to turn a
+    // posting account into a group while it has children, but creation had no
+    // such check, so a posting leaf could acquire children through the form.
+    if (parent && !parent.isGroup) {
+      throw new Error('الحساب الأب يجب أن يكون حساب مجموعة');
+    }
     if (isGroup && data.allowPosting) {
       throw new Error('لا يمكن ترحيل القيود على حساب مجموعة');
     }

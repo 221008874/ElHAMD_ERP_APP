@@ -348,8 +348,8 @@ export default function InspectionsPage() {
       });
       setFormOpen(false);
       setForm({ inspectionType: 'incoming', referenceType: 'manual', referenceId: '', productCode: '', productName: '', productId: '', lotNumber: '', serialNumber: '', inspectorName: '', inspectorId: '', scheduledDate: new Date().toISOString().slice(0, 10), inspectedQuantity: '', checkParameter: '', checkExpected: '', toleranceLower: '', toleranceUpper: '' });
-    } catch {
-      setFormError('فشل في إنشاء الفحص');
+    } catch (e) {
+      setFormError(toUserMessage(e, { fallback: 'فشل في إنشاء الفحص' }));
     }
   };
 

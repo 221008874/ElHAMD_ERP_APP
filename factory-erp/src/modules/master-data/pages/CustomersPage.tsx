@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { deleteField } from 'firebase/firestore';
 import { customerInvoiceService } from '../../../services/CustomerInvoiceService';
 import {
   useReactTable,
@@ -165,6 +166,11 @@ export default function CustomersPage() {
   const [pageSize, setPageSize] = useState(20);
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('customers:write');
+  // `getCustomerExposure` reads customer_invoices / sales_orders / deliveries,
+  // which `firestore.rules` gates on sales:read or accounting:read - NOT on
+  // customers:read, the only permission this route requires. Ungated, the read
+  // was denied and the drawer showed "loading" forever.
+  const canReadExposure = hasPermission('sales:read') || hasPermission('accounting:read');
   const fmtCurrency = useFormatCurrency();
 
   const { data: listData, isLoading, error, refetch } = useCustomerList({
@@ -175,10 +181,10 @@ export default function CustomersPage() {
   });
 
   const { data: detailsCustomer } = useCustomer(detailsId);
-  const { data: exposure } = useQuery({
+  const { data: exposure, error: exposureError } = useQuery({
     queryKey: ['customerExposure', detailsId],
     queryFn: () => customerInvoiceService.getCustomerExposure(detailsId!),
-    enabled: !!detailsId,
+    enabled: !!detailsId && canReadExposure,
     staleTime: 30_000,
   });
 
@@ -188,7 +194,7 @@ export default function CustomersPage() {
   const { data: deleteExposure } = useQuery({
     queryKey: ['customerExposure', deleteId],
     queryFn: () => customerInvoiceService.getCustomerExposure(deleteId!),
-    enabled: !!deleteId,
+    enabled: !!deleteId && canReadExposure,
     staleTime: 30_000,
   });
   const deleteDescription = deleteCustomer
@@ -312,7 +318,13 @@ export default function CustomersPage() {
     const userEmail = user?.email ?? '';
     if (editingId) {
       try {
-        await updateMutation.mutateAsync({ id: editingId, values: values as unknown as Record<string, unknown>, userId, userEmail });
+        // An emptied credit limit must DELETE the stored value; `undefined`
+        // never reaches Firestore (ignoreUndefinedProperties).
+        const payload = {
+          ...values,
+          ...(values.creditLimit === undefined ? { creditLimit: deleteField() } : {}),
+        } as unknown as Record<string, unknown>;
+        await updateMutation.mutateAsync({ id: editingId, values: payload, userId, userEmail });
       } catch (e) {
         toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حفظ العميل.' }) });
         return;
@@ -486,7 +498,11 @@ export default function CustomersPage() {
       label: 'التعرض الائتماني',
       value: exposure
         ? `${fmtCurrency(exposure.total)} (ذمم ${fmtCurrency(exposure.arOpen)} + طلبات ${fmtCurrency(exposure.ordersOpen)})${exposure.limit != null && exposure.total > exposure.limit ? ' — متجاوز للحد!' : ''}`
-        : 'جارٍ تحميل التعرض الائتماني…',
+        : !canReadExposure
+          ? 'غير متاح — يتطلب صلاحية قراءة المبيعات أو المحاسبة'
+          : exposureError
+            ? 'تعذّر تحميل التعرض الائتماني'
+            : 'جارٍ تحميل التعرض الائتماني…',
     },
     { label: 'شروط الدفع', value: detailsCustomer.paymentTerms ?? '-' },
     { label: 'ملاحظات', value: detailsCustomer.notes ?? '-' },
@@ -537,7 +553,7 @@ export default function CustomersPage() {
               type="search"
               value={search}
               onChange={(e) => handleSearch(e.target.value)}
-              placeholder="بحث بالكود أو اسم العميل..."
+              placeholder="بحث باسم العميل..."
               className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface pe-gutter-md ps-10 font-warm-body text-warm-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus:border-dark-primary dark:focus-visible:ring-dark-primary [&::-webkit-search-cancel-button]:appearance-none"
             />
             {search && (

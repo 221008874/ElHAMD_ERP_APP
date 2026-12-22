@@ -667,7 +667,7 @@ export default function StockTransfersPage() {
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
   const [pageSize, setPageSize] = useState(20);
   const [sorting, setSorting] = useState<SortingState>([]);
-  const [formOpen, setFormOpen] = useCreateQueryParam();
+  const [createRequested, setCreateRequested] = useCreateQueryParam();
   const [actionId, setActionId] = useState<string | null>(null);
   const [actionType, setActionType] = useState<'approve' | 'complete' | 'cancel' | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
@@ -677,6 +677,11 @@ export default function StockTransfersPage() {
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('inventory:write');
   const canCreateTransfer = hasPermission('inventory:transfer');
+  // The URL can request creation, but it must not bypass the permission the
+  // button itself respects: a ?create=1 link used to open the dialog for a
+  // user without inventory:transfer, whose submit could only fail.
+  const formOpen = createRequested && canCreateTransfer;
+  const setFormOpen = setCreateRequested;
   const { toast } = useToast();
 
   const { data: listData, isLoading, error, refetch } = useTransferList({

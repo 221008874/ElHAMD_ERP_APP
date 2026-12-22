@@ -1,4 +1,4 @@
-import type { Timestamp } from 'firebase/firestore';
+import type { FieldValue, Timestamp } from 'firebase/firestore';
 import type { Timestamps } from './common';
 
 /**
@@ -218,8 +218,14 @@ export interface MaintenanceWorkOrderScheduledEdit {
   scheduledDate?: Date;
   estimatedDurationMinutes?: number;
   tasks?: Array<Pick<MaintenanceWorkOrderTask, 'description' | 'stepNumber'>>;
-  assignedTo?: string;
-  assignedToName?: string;
+  /**
+   * A user id, or `deleteField()` to CLEAR the assignment.
+   *
+   * `firestore.rules` validates these with `validOptionalNonEmptyString`, so an
+   * empty string is rejected: the only way to unassign is to delete the field.
+   */
+  assignedTo?: string | FieldValue;
+  assignedToName?: string | FieldValue;
 }
 
 /**

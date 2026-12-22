@@ -342,7 +342,7 @@ function StockTab({ canExport }: { canExport: boolean }) {
           page={page}
           hasMore={!!query.data?.hasMore}
           onPageChange={goToPage}
-          note={`عرض ${levels?.length ?? 0} عنصر من_levels_ — حد ${PAGE_SIZE} لكل صفحة`}
+          note={`عرض ${levels?.length ?? 0} عنصر من مستويات المخزون — حد ${PAGE_SIZE} لكل صفحة`}
         />
       </div>
     </TabBody>
@@ -682,7 +682,10 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
 
 function QualityTab({ canExport }: { canExport: boolean }) {
   const { productName } = useReferenceData();
-  const usersMap = useUsersMap();
+  // `users` requires users:read; without it this display-only lookup raised a
+  // permission-denied toast for roles that never needed the users collection.
+  const { hasPermission } = useAuthStore();
+  const usersMap = useUsersMap(!!hasPermission('users:read'));
   const [inspectionsPage, setInspectionsPage] = useState(0);
   const [inspectionCursors, setInspectionCursors] = useState<unknown[]>([]);
   const [ncrsPage, setNcrsPage] = useState(0);
@@ -775,7 +778,7 @@ function QualityTab({ canExport }: { canExport: boolean }) {
                     <td className="px-3 py-2">{i.inspectionType}</td>
                     <td className="px-3 py-2"><StatusBadge status={i.status} /></td>
                     <td className="px-3 py-2"><StatusBadge status={i.result ?? 'inactive'} /></td>
-                    <td className="px-3 py-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">{i.inspectorId}</td>
+                    <td className="px-3 py-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">{userNameOf(usersMap, i.inspectorId)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -869,7 +872,8 @@ function ProcurementTab({ canExport }: { canExport: boolean }) {
     placeholderData: (prev) => prev,
   });
   const { supplierName } = useReferenceData();
-  const usersMap = useUsersMap();
+  const { hasPermission } = useAuthStore();
+  const usersMap = useUsersMap(!!hasPermission('users:read'));
   const purchaseOrders = query.data?.data;
 
   const goToPage = (next: number) => {

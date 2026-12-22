@@ -83,6 +83,19 @@ describe('useJournalEntries routes each status filter to the right query', () =>
     svc.getEntriesByStatus.mockResolvedValue([reversedEntry]);
     const result = await runWith('reversed');
     // A reversed entry is now actually reachable from the UI.
-    expect(result.current.data).toEqual([reversedEntry]);
+    expect(result.current.data?.data).toEqual([reversedEntry]);
+  });
+
+  it('a source filter reads the complete status set instead of one page', async () => {
+    // No deployed (status, sourceModule) index exists, so the source filter
+    // must not be applied to a single loaded page (it used to hide matches on
+    // later pages). It reads the full status set and filters in the page.
+    const { result } = renderHook(
+      () => useJournalEntries({ status: 'posted', sourceModule: 'production', pageSize: 20 }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(svc.getPostedEntries).not.toHaveBeenCalled();
+    expect(svc.getEntriesByStatus).toHaveBeenCalledWith();
   });
 });

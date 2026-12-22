@@ -367,7 +367,10 @@ export default function GoodsReceiptsPage() {
   // Stakeholder-facing verification document for the selected receipt.
   const [printDoc, setPrintDoc] = useState<OperationDocInput | null>(null);
   const [returnTarget, setReturnTarget] = useState<GoodsReceipt | null>(null);
-  const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>({});
+  const [returnQuantities, setReturnQuantities] = useState<Record<number, number>>({});
+  // A return that was CREATED but failed to POST. Kept so the retry posts the
+  // same document instead of creating a second draft return.
+  const [pendingReturn, setPendingReturn] = useState<{ id: string; returnNumber: string } | null>(null);
   const [returnReason, setReturnReason] = useState('');
   const [returnNcrId, setReturnNcrId] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('');
@@ -410,6 +413,17 @@ export default function GoodsReceiptsPage() {
     return rows;
   }, [listData, deepLinkedGR, deepLinkTerm]);
   const { data: poData } = usePurchaseOrderList({ pageSize: 200 });
+  // The deep-linked PO may be outside the 200-row list page: resolve it by id so
+  // ?purchaseOrderId= prefill works for EVERY purchase order, not just the
+  // first 200. Null id keeps the query disabled (no extra read otherwise).
+  const { data: deepLinkedPO } = usePurchaseOrderById(preselectedPOId || null);
+  const poRows = useMemo(() => {
+    const rows = poData?.data ?? [];
+    if (deepLinkedPO && !rows.some((po) => po.id === deepLinkedPO.id)) {
+      return [deepLinkedPO, ...rows];
+    }
+    return rows;
+  }, [poData, deepLinkedPO]);
   const { data: warehousesData } = useWarehouseList({ pageSize: 200 });
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { data: suppliersData } = useSupplierList({ pageSize: 200 });
@@ -423,16 +437,16 @@ export default function GoodsReceiptsPage() {
 
   // Only auto-open/prefill when the preselected PO exists AND is GR-eligible. Otherwise the
   // form would submit a PO that `createGoodsReceipt` rejects ("sent purchase order" guard).
-  const preselectedPO = poData?.data.find((po) => po.id === preselectedPOId && canCreateAgainst(po.status));
+  const preselectedPO = poRows.find((po) => po.id === preselectedPOId && canCreateAgainst(po.status));
   const validPreselectedPOId = preselectedPO?.id ?? '';
   const preselectedPOCostCenterId = (preselectedPO as unknown as { costCenterId?: string } | undefined)?.costCenterId ?? '';
 
   useEffect(() => {
-    if (preselectedPOId && poData && preselectedPO && !formOpen) {
+    if (preselectedPOId && poRows.length > 0 && preselectedPO && !formOpen) {
       setFormOpen(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [poData, preselectedPOId]);
+  }, [poRows, preselectedPOId]);
 
   // Quick-create deep link (?create=1) used by the FAB / dashboard. Same
   // contract as the shared PageTemplate: open the create dialog, then consume
@@ -467,9 +481,9 @@ export default function GoodsReceiptsPage() {
 
   const poNumberMap = useMemo(() => {
     const m = new Map<string, string>();
-    for (const po of poData?.data ?? []) m.set(po.id, po.poNumber);
+    for (const po of poRows) m.set(po.id, po.poNumber);
     return m;
-  }, [poData?.data]);
+  }, [poRows]);
 
   const whMap2 = useMemo(() => {
     const m: Record<string, string> = {};
@@ -489,7 +503,7 @@ export default function GoodsReceiptsPage() {
   // Display-only PO option enrichment (supplier + expected qty + delivery).
   // Received/remaining per PO is NOT derivable here: the GR list is paginated
   // (pageSize 20), so any received total from it would be a partial count.
-  const purchaseOrderOptions = (poData?.data ?? [])
+  const purchaseOrderOptions = poRows
     .filter((po) => canCreateAgainst(po.status))
     .map((po) => {
       const base = purchaseOrderOption(
@@ -508,7 +522,7 @@ export default function GoodsReceiptsPage() {
   // Display-only PO context for GoodsReceiptForm (ordered lines for per-item hints).
   const poHints = useMemo(() => {
     const m: Record<string, PoDisplayHint> = {};
-    for (const po of poData?.data ?? []) {
+    for (const po of poRows) {
       m[po.id] = {
         supplierName: supplierMap.get(po.supplierId) ?? '—',
         expectedDelivery: po.expectedDelivery ? arDate(po.expectedDelivery) : '—',
@@ -518,13 +532,13 @@ export default function GoodsReceiptsPage() {
       };
     }
     return m;
-  }, [poData?.data, supplierMap]);
+  }, [poRows, supplierMap]);
 
   const poSupplierMap = useMemo(() => {
     const m = new Map<string, string>();
-    for (const po of poData?.data ?? []) m.set(po.id, po.supplierId);
+    for (const po of poRows) m.set(po.id, po.supplierId);
     return m;
-  }, [poData?.data]);
+  }, [poRows]);
 
   const userMap = useMemo(() => {
     const m = new Map<string, string>();
@@ -734,45 +748,63 @@ export default function GoodsReceiptsPage() {
 
   const openReturn = (gr: GoodsReceipt) => {
     setReturnTarget(gr);
-    const q: Record<string, number> = {};
-    for (const it of gr.items ?? []) q[it.productId] = 0;
+    // Keyed by LINE INDEX, not productId: two receipt lines of the same
+    // product would otherwise share one quantity and return double.
+    const q: Record<number, number> = {};
+    (gr.items ?? []).forEach((_, idx) => { q[idx] = 0; });
     setReturnQuantities(q);
     setReturnReason('');
     setReturnNcrId('');
+    setPendingReturn(null);
   };
 
   const handleCreateReturn = async () => {
     if (!returnTarget) return;
-    const items = (returnTarget.items ?? [])
-      .map((it) => ({ ...it, quantity: returnQuantities[it.productId] ?? 0, totalPrice: (returnQuantities[it.productId] ?? 0) * it.unitPrice }))
-      .filter((it) => it.quantity > 0);
-    if (items.length === 0) {
-      toast({ type: 'error', title: 'خطأ', description: 'حدد كمية موجبة للإرجاع.' });
-      return;
-    }
-    if (!returnReason.trim()) {
-      toast({ type: 'error', title: 'خطأ', description: 'سبب الإرجاع مطلوب.' });
-      return;
+    // Retry path: the return already exists as a draft, only the posting failed.
+    let created = pendingReturn;
+    if (!created) {
+      const items = (returnTarget.items ?? [])
+        .map((it, idx) => ({ ...it, quantity: returnQuantities[idx] ?? 0, totalPrice: (returnQuantities[idx] ?? 0) * it.unitPrice }))
+        .filter((it) => it.quantity > 0);
+      if (items.length === 0) {
+        toast({ type: 'error', title: 'خطأ', description: 'حدد كمية موجبة للإرجاع.' });
+        return;
+      }
+      if (!returnReason.trim()) {
+        toast({ type: 'error', title: 'خطأ', description: 'سبب الإرجاع مطلوب.' });
+        return;
+      }
+      try {
+        const ret = await createReturnMutation.mutateAsync({
+          purchaseOrderId: returnTarget.purchaseOrderId,
+          goodsReceiptId: returnTarget.id,
+          warehouseId: returnTarget.warehouseId,
+          items,
+          reason: returnReason.trim(),
+          ncrId: returnNcrId || undefined,
+        });
+        created = { id: ret.id, returnNumber: ret.returnNumber };
+        setPendingReturn(created);
+        toast({ type: 'success', title: 'تم إنشاء الإرجاع', description: `تم إنشاء طلب الإرجاع ${ret.returnNumber}.` });
+      } catch (e) {
+        toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء الإرجاع.' }) });
+        return;
+      }
     }
     try {
-      const ret = await createReturnMutation.mutateAsync({
-        purchaseOrderId: returnTarget.purchaseOrderId,
-        goodsReceiptId: returnTarget.id,
-        warehouseId: returnTarget.warehouseId,
-        items,
-        reason: returnReason.trim(),
-        ncrId: returnNcrId || undefined,
-      });
-      toast({ type: 'success', title: 'تم إنشاء الإرجاع', description: `تم إنشاء طلب الإرجاع ${ret.returnNumber}.` });
-      try {
-        await postReturnMutation.mutateAsync(ret.id);
-        toast({ type: 'success', title: 'تم ترحيل الإرجاع', description: 'تم عكس المخزون والقيد، وتسجيل التصرف على الـ NCR المرتبط إن وجد.' });
-      } catch (e) {
-        toast({ type: 'error', title: 'خطأ في الترحيل', description: toUserMessage(e, { fallback: 'فشل ترحيل الإرجاع.' }) });
-      }
+      await postReturnMutation.mutateAsync(created.id);
+      toast({ type: 'success', title: 'تم ترحيل الإرجاع', description: 'تم عكس المخزون والقيد، وتسجيل التصرف على الـ NCR المرتبط إن وجد.' });
+      setPendingReturn(null);
       setReturnTarget(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء الإرجاع.' }) });
+      // The draft return exists; the dialog stays open so the same document can
+      // be re-posted. Closing it here (old behaviour) orphaned the draft with no
+      // list to retry it from.
+      toast({
+        type: 'error',
+        title: 'خطأ في الترحيل',
+        description: `تم إنشاء الإرجاع ${created.returnNumber} لكن فشل ترحيله: ${toUserMessage(e, { fallback: 'فشل ترحيل الإرجاع.' })} أعد المحاولة بزر «إنشاء وترحيل الإرجاع».`,
+      });
     }
   };
 
@@ -803,12 +835,12 @@ export default function GoodsReceiptsPage() {
       cell: (info) => {
         const id = info.getValue();
         const poNum = poNumberMap.get(id);
-        // PurchaseOrdersPage has no deep-link/search param (no useSearchParams),
-        // so link to the list and show PO number + supplier context inline.
+        // The PO detail route (/procurement/purchase-orders/:id) exists, so
+        // the number links straight to the document it names.
         return (
           <div className="min-w-0">
             {poNum
-              ? <Link to="/procurement/purchase-orders" className="font-warm-mono text-warm-mono-sm text-light-primary hover:underline dark:text-dark-primary" dir="ltr">{poNum}</Link>
+              ? <Link to={`/procurement/purchase-orders/${id}`} className="font-warm-mono text-warm-mono-sm text-light-primary hover:underline dark:text-dark-primary" dir="ltr">{poNum}</Link>
               : <MissingPoLabel id={id} />}
             <div className="truncate font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={supplierNameFor(id)}>
               {supplierNameFor(id)}
@@ -1108,7 +1140,7 @@ export default function GoodsReceiptsPage() {
               type="search"
               value={search}
               onChange={(e) => handleSearch(e.target.value)}
-              placeholder="بحث برقم الاستلام أو أمر الشراء..."
+              placeholder="بحث برقم الاستلام..."
               aria-label="بحث في أذون الاستلام"
               className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface-container-low pe-gutter-md ps-[38px] font-warm-body text-warm-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus:border-dark-primary [&::-webkit-search-cancel-button]:appearance-none"
             />
@@ -1619,13 +1651,13 @@ export default function GoodsReceiptsPage() {
               سيتم خصم الكمية المرتجعة من المستودع وعكس القيد المحاسبي، وإصدار إشعار دائن للمورد.
             </div>
             <div className="space-y-2 rounded-warm border border-light-outline-variant p-2 dark:border-dark-outline-variant">
-              {(returnTarget.items ?? []).map((it) => (
+              {(returnTarget.items ?? []).map((it, idx) => (
                 // `flex-wrap` + `min-w-0` on the name and `shrink-0` +
                 // `whitespace-nowrap` on the received-quantity figure (audit
                 // B37): the name is the only elastic element, so the figure and
                 // the number input keep their size and the product name absorbs
                 // the shrink instead of the controls overflowing the panel.
-                <div key={it.productId} className="flex flex-wrap items-center gap-2 font-warm-body text-warm-body-sm">
+                <div key={`${it.productId}-${idx}`} className="flex flex-wrap items-center gap-2 font-warm-body text-warm-body-sm">
                   <span className="min-w-0 flex-1 truncate" title={`${it.productName ?? ''} (${it.productCode ?? ''})`}>
                     {it.productName} (<bdi dir="ltr">{it.productCode}</bdi>)
                   </span>
@@ -1636,8 +1668,8 @@ export default function GoodsReceiptsPage() {
                     type="number"
                     min={0}
                     max={it.quantity}
-                    value={returnQuantities[it.productId] ?? 0}
-                    onChange={(e) => setReturnQuantities((prev) => ({ ...prev, [it.productId]: Math.max(0, Number(e.target.value) || 0) }))}
+                    value={returnQuantities[idx] ?? 0}
+                    onChange={(e) => setReturnQuantities((prev) => ({ ...prev, [idx]: Math.max(0, Number(e.target.value) || 0) }))}
                     aria-label={`كمية الإرجاع من ${it.productName ?? it.productId}`}
                     className="min-h-[40px] w-20 shrink-0 rounded-warm border border-light-outline-variant bg-light-surface-container-low px-2 font-warm-mono text-warm-mono-sm text-light-on-surface dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface"
                   />
@@ -1650,7 +1682,9 @@ export default function GoodsReceiptsPage() {
                 <select
                   value={returnNcrId}
                   onChange={(e) => setReturnNcrId(e.target.value)}
-                  className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface-container-low px-3 font-warm-body text-warm-body-sm text-light-on-surface focus:border-light-primary focus:outline-none dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:focus:border-dark-primary"
+                  disabled={!canQuality}
+                  title={canQuality ? undefined : 'يتطلب صلاحية تعديل الجودة'}
+                  className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface-container-low px-3 font-warm-body text-warm-body-sm text-light-on-surface focus:border-light-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:focus:border-dark-primary"
                 >
                   <option value="">بدون ربط</option>
                   {(openNcrs ?? []).map((n) => (

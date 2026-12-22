@@ -51,7 +51,7 @@ const TAX_TYPE_LABELS: Record<string, string> = {
 };
 
 export default function FinancialMastersPage() {
-  const { hasPermission } = useAuthStore();
+  const { hasPermission, user } = useAuthStore();
   const canWrite = hasPermission('accounting:write');
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -77,42 +77,42 @@ export default function FinancialMastersPage() {
     mutationFn: () => {
       if (!f.code || !f.name || !(Number(f.rate) >= 0)) throw new Error('الكود والاسم والنسبة مطلوبة');
       if (f.effectiveFrom && f.effectiveTo && new Date(f.effectiveTo) <= new Date(f.effectiveFrom)) throw new Error('تاريخ الانتهاء يجب أن يكون بعد البداية');
-      return taxCodeService.create({
+      return taxCodeService.createTaxCode({
         code: f.code.trim(), name: f.name.trim(), type: (f.type || 'vat') as 'vat' | 'gst' | 'sales_tax' | 'withholding' | 'other',
         rate: Number(f.rate),
         effectiveFrom: f.effectiveFrom ? Timestamp.fromDate(new Date(f.effectiveFrom)) : undefined,
         effectiveTo: f.effectiveTo ? Timestamp.fromDate(new Date(f.effectiveTo)) : undefined,
         isActive: true, notes: f.notes || undefined,
-      } as Parameters<typeof taxCodeService.create>[0]);
+      }, user?.id ?? '', user?.email ?? '');
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['taxCodes'] }); setFormOpen(false); setF({}); },
     onError: (e) => toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الإنشاء' }) }),
   });
   const toggleTax = useMutation({
-    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => taxCodeService.update(id, { isActive } as Parameters<typeof taxCodeService.update>[1]),
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => taxCodeService.updateTaxCode(id, { isActive }, user?.id ?? '', user?.email ?? ''),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['taxCodes'] }),
     onError: (e) => toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل التغيير' }) }),
   });
   const createCc = useMutation({
     mutationFn: () => {
       if (!f.code || !f.name) throw new Error('الكود والاسم مطلوبان');
-      return costCenterService.create({ code: f.code.trim(), name: f.name.trim(), description: f.notes || undefined } as Parameters<typeof costCenterService.create>[0]);
+      return costCenterService.createCostCenter({ code: f.code.trim(), name: f.name.trim(), description: f.notes || undefined }, user?.id ?? '', user?.email ?? '');
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['costCenters'] }); setFormOpen(false); setF({}); },
     onError: (e) => toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الإنشاء' }) }),
   });
   const toggleCc = useMutation({
-    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => costCenterService.update(id, { isActive } as Parameters<typeof costCenterService.update>[1]),
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => costCenterService.updateCostCenter(id, { isActive }, user?.id ?? '', user?.email ?? ''),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['costCenters'] }),
     onError: (e) => toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل التغيير' }) }),
   });
   const createFx = useMutation({
     mutationFn: () => {
       if (!f.base || !f.target || !(Number(f.rate) > 0) || !f.effectiveDate) throw new Error('العملتان والسعر وتاريخ السريان مطلوبة');
-      return fxRateService.create({
+      return fxRateService.createFxRate({
         baseCurrency: f.base.trim().toUpperCase(), targetCurrency: f.target.trim().toUpperCase(),
         rate: Number(f.rate), effectiveDate: Timestamp.fromDate(new Date(f.effectiveDate)), notes: f.notes || undefined,
-      } as Parameters<typeof fxRateService.create>[0]);
+      }, user?.id ?? '', user?.email ?? '');
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['fxRates'] }); setFormOpen(false); setF({}); },
     onError: (e) => toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الإنشاء' }) }),

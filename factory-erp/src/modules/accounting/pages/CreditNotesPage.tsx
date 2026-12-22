@@ -15,6 +15,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { usePostingGate } from '../../../hooks/usePostingGate';
+import { useAuthStore } from '../../../stores/authStore';
 // C15: one numeral system for the whole module — see CustomerInvoicesPage.
 import { fmtCurrency } from '../../../lib/arLocale';
 import { toUserMessage } from '../../../lib/errorMessages';
@@ -43,10 +44,14 @@ const CANCELLED_PILL =
 function PostCreditNoteButton({ note }: { note: { id: string; direction: 'ap' | 'ar'; taxAmount?: number } }) {
   const postMutation = usePostCreditNote();
   const { toast } = useToast();
+  const { hasPermission } = useAuthStore();
   const gate = usePostingGate(note.direction === 'ap' ? 'creditNoteAp' : 'creditNoteAr', {
     entryDate: new Date(),
     hasTax: (note.taxAmount ?? 0) > 0.005,
   });
+  // The service requires accounting:write + accounting:post; hiding the
+  // action without them avoids a click that can only fail.
+  const canPost = hasPermission('accounting:write') && hasPermission('accounting:post');
   const handlePost = async () => {
     try {
       await postMutation.mutateAsync(note.id);
@@ -55,6 +60,7 @@ function PostCreditNoteButton({ note }: { note: { id: string; direction: 'ap' | 
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الترحيل' }) });
     }
   };
+  if (!canPost) return null;
   return (
     <button
       onClick={handlePost}
@@ -75,6 +81,12 @@ export default function CreditNotesPage() {
   const { data: suppliers } = useSuppliers();
   const { data: customers } = useCustomers();
   const { toast } = useToast();
+  const { hasPermission } = useAuthStore();
+  // Creating/cancelling a credit note is a sales or procurement write
+  // depending on its direction (the service checks exactly this).
+  const canWriteAp = hasPermission('procurement:write');
+  const canWriteAr = hasPermission('sales:write');
+  const canWriteDirection = (direction: 'ap' | 'ar') => (direction === 'ap' ? canWriteAp : canWriteAr);
 
   const [formOpen, setFormOpen] = useState(false);
   const [direction, setDirection] = useState<'ap' | 'ar'>('ap');
@@ -156,7 +168,13 @@ export default function CreditNotesPage() {
             إدارة إشعارات الخصم والمرتجعات المرتبطة بفواتير العملاء والموردين
           </p>
         </div>
-        <button type="button" onClick={() => setFormOpen(true)} className={BTN_PRIMARY}>
+        <button
+          type="button"
+          onClick={() => setFormOpen(true)}
+          disabled={!canWriteAp && !canWriteAr}
+          title={!canWriteAp && !canWriteAr ? 'يتطلب صلاحية تعديل المبيعات أو المشتريات' : undefined}
+          className={BTN_PRIMARY}
+        >
           <Plus className="h-5 w-5" aria-hidden="true" />
           <span>إضافة إشعار</span>
         </button>
@@ -244,14 +262,16 @@ export default function CreditNotesPage() {
                         {n.status === 'draft' && (
                           <>
                             <PostCreditNoteButton note={n} />
-                            <button
-                              type="button"
-                              onClick={() => setCancelId(n.id)}
-                              className="inline-flex min-h-8 items-center justify-center gap-1 rounded-warm px-2 font-warm-label text-warm-label-sm text-light-error transition-colors duration-100 hover:bg-light-error-container/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error dark:text-dark-error dark:hover:bg-dark-error-container/40 dark:focus-visible:ring-dark-error"
-                            >
-                              <Ban className="h-4 w-4" aria-hidden="true" />
-                              إلغاء
-                            </button>
+                            {canWriteDirection(n.direction) && (
+                              <button
+                                type="button"
+                                onClick={() => setCancelId(n.id)}
+                                className="inline-flex min-h-8 items-center justify-center gap-1 rounded-warm px-2 font-warm-label text-warm-label-sm text-light-error transition-colors duration-100 hover:bg-light-error-container/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error dark:text-dark-error dark:hover:bg-dark-error-container/40 dark:focus-visible:ring-dark-error"
+                              >
+                                <Ban className="h-4 w-4" aria-hidden="true" />
+                                إلغاء
+                              </button>
+                            )}
                           </>
                         )}
                         {n.postedEntryId && (

@@ -16,6 +16,7 @@ import {
   Plus,
   Search,
   ShieldAlert,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { useLotList, useCreateLot, useUpdateLot } from '../hooks/useInventory';
@@ -486,6 +487,17 @@ export default function LotsPage() {
     }
   }, [quarantineLot, updateLotMutation, toast]);
 
+  const handleRelease = useCallback(async (lot: { id: string; lotNumber?: string }) => {
+    try {
+      // `active` is routed by LotService.updateLot to the transactional
+      // release path (applyLotHold(false)), which restores availability.
+      await updateLotMutation.mutateAsync({ id: lot.id, data: { status: 'active' } });
+      toast({ type: 'success', title: 'تم إفراج الدفعة', description: `أصبحت الدفعة ${lot.lotNumber ?? ''} متاحة للاستخدام.` });
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إفراج الدفعة.' }) });
+    }
+  }, [updateLotMutation, toast]);
+
   const handleCreate = async () => {
     if (!form.lotNumber || !form.productId || !form.warehouseId) {
       setFormError('رقم الدفعة والمنتج والمستودع مطلوبون');
@@ -502,8 +514,8 @@ export default function LotsPage() {
       setFormOpen(false);
       setForm({ lotNumber: '', productId: '', warehouseId: '', quantity: '', expiryDate: '' });
       setFormError('');
-    } catch {
-      setFormError('فشل في إنشاء الدفعة');
+    } catch (e) {
+      setFormError(toUserMessage(e, { fallback: 'فشل في إنشاء الدفعة' }));
     }
   };
 
@@ -643,7 +655,24 @@ export default function LotsPage() {
       header: 'الإجراءات',
       cell: ({ row }) => {
         const lot = row.original;
-        if (lot.status !== 'active' || !canWrite) return null;
+        if (!canWrite) return null;
+        if (lot.status !== 'active') {
+          // Quarantined/recalled lots used to be a dead end: the only action
+          // was quarantine, with no way back. `expired` is deliberately not
+          // releasable - expiry is a fact, not a hold.
+          if (lot.status !== 'quarantine' && lot.status !== 'recalled') return null;
+          return (
+            <button
+              type="button"
+              onClick={() => void handleRelease(lot)}
+              disabled={updateLotMutation.isPending}
+              className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-warm border border-light-success/40 px-gutter-sm font-warm-label text-warm-label-sm text-light-success transition-colors hover:bg-light-success-container/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-success disabled:opacity-50 sm:min-h-9 dark:border-dark-success/40 dark:text-dark-success dark:hover:bg-dark-success-container/30 dark:focus-visible:ring-dark-success"
+            >
+              <ShieldCheck className="h-4 w-4" aria-hidden />
+              إفراج
+            </button>
+          );
+        }
         return (
           // E11: this is the actions column, which in RTL renders at the FAR
           // LEFT edge of the row. A bare text button there had no touch target
@@ -659,7 +688,7 @@ export default function LotsPage() {
         );
       },
     },
-  ], [canWrite, warehouseMap]);
+  ], [canWrite, warehouseMap, handleRelease, updateLotMutation.isPending]);
 
   const table = useReactTable({
     data: listData?.data ?? [],

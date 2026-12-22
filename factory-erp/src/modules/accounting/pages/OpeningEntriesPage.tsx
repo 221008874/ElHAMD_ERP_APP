@@ -7,6 +7,7 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { useAuthStore } from '../../../stores/authStore';
 import { useOpeningEntries, useCreateOpeningEntry, usePostJournalEntry, useReverseJournalEntry } from '../hooks/useJournalEntries';
 import { usePostingAccounts } from '../hooks/useAccounts';
 import { accountOption } from '../../../lib/selectLabels';
@@ -116,6 +117,12 @@ export default function OpeningEntriesPage() {
   const postMutation = usePostJournalEntry();
   const reverseMutation = useReverseJournalEntry();
   const { toast } = useToast();
+  // The route only requires accounting:read. Creating a draft needs
+  // accounting:write, posting/reversing needs accounting:post - the service
+  // enforces the same, so the UI must not offer the action without it.
+  const { hasPermission } = useAuthStore();
+  const canWrite = hasPermission('accounting:write');
+  const canPost = hasPermission('accounting:post');
 
   const [formOpen, setFormOpen] = useState(false);
   const [entryDate, setEntryDate] = useState(todayInput());
@@ -246,6 +253,8 @@ export default function OpeningEntriesPage() {
         <button
           type="button"
           onClick={() => setFormOpen(true)}
+          disabled={!canWrite}
+          title={!canWrite ? 'يتطلب صلاحية تعديل المحاسبة' : undefined}
           className={primaryButton}
         >
           <PlusIcon className="h-5 w-5" />
@@ -273,7 +282,7 @@ export default function OpeningEntriesPage() {
               أرصدته في قائمة المركز المالي وميزان المراجعة.
             </p>
           </div>
-          <button type="button" onClick={() => setFormOpen(true)} className={primaryButton}>
+          <button type="button" onClick={() => setFormOpen(true)} disabled={!canWrite} title={!canWrite ? 'يتطلب صلاحية تعديل المحاسبة' : undefined} className={primaryButton}>
             <PlusIcon className="h-5 w-5" />
             <span>إنشاء أول قيد افتتاحي</span>
           </button>
@@ -334,7 +343,7 @@ export default function OpeningEntriesPage() {
                     </td>
                     <td className="sticky end-0 z-10 border-s border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-md group-hover:bg-light-surface-container-low dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:group-hover:bg-dark-surface-container">
                       <div className="flex flex-wrap items-center gap-1">
-                        {entry.status === 'draft' && (
+                        {entry.status === 'draft' && canPost && (
                           <button
                             type="button"
                             onClick={() => handlePost(entry.id)}
@@ -344,7 +353,7 @@ export default function OpeningEntriesPage() {
                             ترحيل
                           </button>
                         )}
-                        {entry.status === 'posted' && (
+                        {entry.status === 'posted' && canPost && (
                           <button
                             type="button"
                             onClick={() => { setReverseId(entry.id); setReverseDate(todayInput()); }}

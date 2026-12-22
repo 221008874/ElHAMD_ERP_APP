@@ -226,7 +226,7 @@ export default function PurchaseOrdersPage() {
   const { data: prData } = useRequisitionList({ pageSize: 200 });
   const warehousesMap = useWarehousesMap();
   const { data: costCentersData } = useCostCenterList({ pageSize: 200 });
-  const { data: invoicesData } = useInvoices();
+  const { data: invoicesData } = useInvoices({ pageSize: 200 });
 
   const supplierOptions = (suppliersData?.data ?? []).map((s) => supplierOption(s));
 
@@ -426,7 +426,16 @@ export default function PurchaseOrdersPage() {
 
   const handleCreate = async (data: PurchaseOrderFormData) => {
     if (!user) return;
-    const subtotal = data.items.reduce((s, i) => s + i.totalPrice, 0);
+    // Round each line to 2 decimals before summing, exactly as
+    // `ProcurementService.validateProcurementLines` does. Summing raw
+    // quantity*price products produced a subtotal the service then rejected
+    // (it rounds per line, then the subtotal, and tolerates only 0.01).
+    const roundedLines = data.items.map((i) => ({
+      ...i,
+      unitPrice: i.unitPrice ?? 0,
+      totalPrice: Math.round(i.quantity * (i.unitPrice ?? 0) * 100) / 100,
+    }));
+    const subtotal = Math.round(roundedLines.reduce((s, i) => s + i.totalPrice, 0) * 100) / 100;
     try {
       await createMutation.mutateAsync({
         data: {
@@ -442,10 +451,7 @@ export default function PurchaseOrdersPage() {
           // changes a reachable value. `ProcurementService.validateProcurementLines`
           // re-validates at the service boundary and refuses an absent price, so
           // the narrowing cannot smuggle an unpriced line through.
-          items: data.items.map((i) => ({
-            ...i,
-            unitPrice: i.unitPrice ?? 0,
-          })),
+          items: roundedLines,
           subtotal,
           tax: 0,
           total: subtotal,
@@ -916,7 +922,7 @@ export default function PurchaseOrdersPage() {
               type="search"
               value={search}
               onChange={(e) => handleSearch(e.target.value)}
-              placeholder="بحث برقم PO أو اسم المورد..."
+              placeholder="بحث برقم أمر الشراء..."
               aria-label="بحث في أوامر الشراء"
               className="min-h-[40px] w-full rounded-warm border border-light-outline-variant bg-light-surface-container-low pe-gutter-md ps-[38px] font-warm-body text-warm-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus:border-dark-primary [&::-webkit-search-cancel-button]:appearance-none"
             />

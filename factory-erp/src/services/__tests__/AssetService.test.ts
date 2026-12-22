@@ -284,7 +284,9 @@ describe('AssetService', () => {
 
       const updated = await service.getAssetById(asset.id);
       expect(updated!.status).toBe('maintenance');
-      expect(updated!.lastPreventiveMaintenance).toBeDefined();
+      // Marking an asset "under maintenance" is NOT preventive service: the PM
+      // clock is stamped only when a maintenance work order completes.
+      expect(updated!.lastPreventiveMaintenance).toEqual(asset.lastPreventiveMaintenance);
     });
 
     it('should update status to breakdown without setting PM date', async () => {

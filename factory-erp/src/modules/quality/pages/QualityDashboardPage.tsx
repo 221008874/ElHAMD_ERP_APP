@@ -32,15 +32,18 @@ export default function QualityDashboardPage() {
         { label: 'إجراءات تصحيحية مفتوحة', value: summary.openCapas, tone: 'info', to: '/quality/capas' },
         { label: 'إجراءات تصحيحية متأخرة', value: summary.overdueCapas, tone: 'error', to: '/quality/capas' },
         { label: 'فحوصات معلقة', value: summary.pendingInspections, tone: 'primary', to: '/quality/inspections?status=in_progress' },
-        // Period per QualityDashboardSummary docs ("scheduled this week").
-        { label: 'مجدولة هذا الأسبوع', value: summary.scheduledThisWeek, tone: 'neutral', to: '/quality/inspections?status=scheduled', hint: 'الأسبوع الحالي' },
-        // Period per QualityDashboardSummary docs ("current month"); denominator is the additive summary field.
+        // The summary counts EVERY scheduled inspection (the query applies no
+        // date constraint), so the card must not claim a week it never filtered.
+        { label: 'فحوصات مجدولة', value: summary.scheduledThisWeek, tone: 'neutral', to: '/quality/inspections?status=scheduled', hint: 'الحالة: مجدولة' },
+        // `currentYield` is computed over the last 100 completed inspections
+        // (ordered by performedDate), not the calendar month - the hint states
+        // exactly what the denominator is.
         {
           label: 'نسبة المرور الأول',
           value: `${summary.currentYield}%`,
           tone: 'secondary',
           to: '/quality/inspections?status=completed',
-          hint: summary.yieldDenominator != null && summary.yieldDenominator > 0 ? `الشهر الحالي · من ${summary.yieldDenominator} فحص` : 'الشهر الحالي',
+          hint: summary.yieldDenominator != null && summary.yieldDenominator > 0 ? `آخر 100 فحص مكتمل · من ${summary.yieldDenominator} فحص` : 'آخر 100 فحص مكتمل',
         },
       ]
     : [];

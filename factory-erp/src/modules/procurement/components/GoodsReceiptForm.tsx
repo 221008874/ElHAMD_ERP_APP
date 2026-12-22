@@ -112,9 +112,16 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
       // Fetch received quantities for this PO
       procurementService.getReceivedByProductInPoUnits(selectedPO).then((received) => {
         setReceivedByProduct(received);
+        // Received is reported per PRODUCT, so it must be allocated across the
+        // PO's lines once. Subtracting the full received quantity from every
+        // line of the same product under-fills the receipt (or skips lines that
+        // are still outstanding).
+        const remainingReceived = new Map(received);
         const newItems = poHint.lines
           .map((poLine) => {
-            const receivedQty = received.get(poLine.productId) ?? 0;
+            const outstanding = remainingReceived.get(poLine.productId) ?? 0;
+            const receivedQty = Math.min(poLine.quantity, outstanding);
+            remainingReceived.set(poLine.productId, outstanding - receivedQty);
             const remaining = Math.max(0, poLine.quantity - receivedQty);
             // Only add lines with remaining quantity > 0
             if (remaining > 0) {

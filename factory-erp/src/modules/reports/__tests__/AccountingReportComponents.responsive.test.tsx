@@ -50,6 +50,10 @@ vi.mock('../../../services/AccountingService', () => ({
   accountingService: { getChart: async () => [] },
 }));
 
+// The permission gates read the auth store, which imports the Firebase client.
+// Mocking the module keeps this suite Firestore-free (enforced by the I/O gate).
+vi.mock('../../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
+
 const {
   DateRangePicker,
   AsOfDatePicker,

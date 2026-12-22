@@ -1,11 +1,24 @@
 import { where } from 'firebase/firestore';
 import { BaseService } from './BaseService';
+import { AuthorizationService } from './AuthorizationService';
+import { Permissions } from '../constants/permissions';
 import { COLLECTIONS } from '../constants/collections';
 import type { FxRate } from '../types/firebase/fx_rates';
 
 export class FxRateService extends BaseService<FxRate> {
   constructor() {
     super(COLLECTIONS.FX_RATES);
+  }
+
+  /** Guarded + audited like every other accounting master-data mutation. */
+  async createFxRate(data: Partial<FxRate> & Record<string, unknown>, userId: string, userEmail: string): Promise<FxRate> {
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
+    return this.createWithAudit(data, userId, userEmail);
+  }
+
+  async updateFxRate(id: string, data: Partial<FxRate> & Record<string, unknown>, userId: string, userEmail: string): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
+    return this.updateWithAudit(id, data, userId, userEmail);
   }
 
   async getRate(baseCurrency: string, targetCurrency: string, asOf: Date = new Date()): Promise<number | null> {

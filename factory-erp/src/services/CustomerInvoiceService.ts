@@ -359,10 +359,22 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
 
         const ref = doc(ctx.collectionRef(COLLECTIONS.CUSTOMER_INVOICES));
 
-        const linesWithId: CustomerInvoiceLine[] = data.lines.map((l, idx) => ({
-          ...l,
-          id: `line-${idx + 1}`,
-        }));
+        // The line total is DERIVED, never trusted from the caller: the form
+        // used to be the only thing computing `quantity × unitPrice`, so any
+        // other caller (or a tampered payload) could bill an arbitrary amount
+        // for a line. Mirrors the supplier path, which reprices its lines.
+        const linesWithId: CustomerInvoiceLine[] = data.lines.map((l, idx) => {
+          if (!l.productId) throw new Error(`Line ${idx + 1}: product is required`);
+          if (!(l.quantity > 0)) throw new Error(`Line ${idx + 1}: quantity must be greater than zero`);
+          if (!Number.isFinite(l.unitPrice) || l.unitPrice < 0) {
+            throw new Error(`Line ${idx + 1}: unit price must be a non-negative number`);
+          }
+          return {
+            ...l,
+            id: `line-${idx + 1}`,
+            totalPrice: Math.round(l.quantity * l.unitPrice * 100) / 100,
+          };
+        });
 
         const subtotal = linesWithId.reduce((sum, l) => sum + l.totalPrice, 0);
         const discountTotal = linesWithId.reduce((sum, l) => sum + (l.discountAmount ?? 0), 0);
@@ -633,13 +645,36 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
 
     await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
 
-    await this.updateWithAudit(id, {
-      status: 'cancelled' as CustomerInvoiceStatus,
-      ...(reason !== undefined ? { cancelReason: reason } : {}),
-      cancelledBy: userId,
-      cancelledAt: Timestamp.now(),
-      updatedAt: Timestamp.now(),
-    }, userId, userEmail);
+    // Status is re-checked inside the transaction: the pre-checks above can
+    // race a concurrent post, which used to leave a cancelled invoice with a
+    // posted journal entry.
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.CUSTOMER_INVOICES, id);
+        const snap = await ctx.get(ref);
+        const fresh = snap.data() as CustomerInvoice | undefined;
+        if (!fresh) throw new Error('Invoice not found');
+        if (fresh.status === 'posted' || fresh.status === 'partially_paid' || fresh.status === 'paid') {
+          throw new Error('Cannot cancel an invoice that has been posted or paid');
+        }
+        if (fresh.status === 'cancelled') throw new Error('Invoice is already cancelled');
+        ctx.update(ref, {
+          status: 'cancelled' as CustomerInvoiceStatus,
+          ...(reason !== undefined ? { cancelReason: reason } : {}),
+          cancelledBy: userId,
+          cancelledAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        });
+      },
+      audit: {
+        action: 'update',
+        resource: COLLECTIONS.CUSTOMER_INVOICES,
+        resourceId: id,
+        metadata: { status: 'cancelled', ...(reason !== undefined ? { cancelReason: reason } : {}) },
+        userId,
+        userEmail,
+      },
+    });
   }
 
   /** Get AR Aging report. */

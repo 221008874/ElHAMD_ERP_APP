@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { JournalService, journalService } from '../../../services/JournalService';
 import type {
+  JournalEntry,
   JournalSourceModule,
   OpeningEntryCreate,
 } from '../../../types/firebase/journal_entries';
@@ -14,22 +15,34 @@ export function useJournalEntries(params: {
 } = {}) {
   return useQuery({
     queryKey: ['journalEntries', params],
-    queryFn: async () => {
+    queryFn: async (): Promise<{
+      data: JournalEntry[];
+      hasMore?: boolean;
+      nextCursor?: unknown;
+    }> => {
       if (params.status === 'draft') {
-        return journalService.getDraftEntries();
+        return { data: await journalService.getDraftEntries() };
       }
-      if (params.status === 'posted') {
+      if (params.status === 'posted' && !params.sourceModule) {
         return journalService.getPostedEntries({
           cursor: params.cursor,
           pageSize: params.pageSize,
         });
       }
+      // A source filter cannot be pushed into the query: there is no deployed
+      // (status, sourceModule) composite index. Filtering the ONE loaded page
+      // client-side (the old behaviour) silently hid matching entries on later
+      // pages, so when a source is selected the complete status set is read and
+      // the page filters it. That is the same read shape the "all" filter
+      // already uses - no new unbounded query is introduced.
+      if (params.status === 'posted') {
+        return { data: await journalService.getEntriesByStatus() };
+      }
       // `reversed` and the "all" filter (status undefined) both used to fall
       // through to getPostedEntries, so reversed entries could never be seen and
       // "all" silently meant "posted only". They now honour the requested status.
-      return journalService.getEntriesByStatus(params.status);
+      return { data: await journalService.getEntriesByStatus(params.status) };
     },
-    select: (data) => Array.isArray(data) ? data : data.data,
   });
 }
 

@@ -32,6 +32,13 @@ vi.mock('firebase/firestore', () => ({}));
 
 vi.mock('../../../lib/firebase', () => ({ auth: {}, db: {} }));
 
+// The page gates its actions on assets/accounting permissions (the services do
+// the same). This styling suite inspects those buttons, so the session grants
+// them; the gate itself is covered by the permission-matrix suites.
+vi.mock('../../../stores/authStore', () => ({
+  useAuthStore: () => ({ hasPermission: () => true }),
+}));
+
 vi.mock('../hooks/useDepreciation', () => {
   const mutation = () => ({ mutateAsync: async () => {}, isPending: false });
   return {

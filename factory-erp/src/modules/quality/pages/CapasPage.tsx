@@ -107,6 +107,19 @@ const secondaryButton =
 const infoPanel =
   'rounded-warm border border-light-outline-variant bg-light-surface-container-low p-gutter-md font-warm-body text-warm-body-sm dark:border-dark-outline-variant dark:bg-dark-surface-container';
 
+/**
+ * The next legal forward step of the CAPA workflow. Without these controls the
+ * workflow dead-ended: CAPAs are created `open`, completing an action requires
+ * `action_planned`/`implementing`, and the page could only ever send `closed`
+ * (legal from `effective`) - so no CAPA could progress at all.
+ */
+const NEXT_CAPA_STATUS: Partial<Record<Capa['status'], { status: Capa['status']; label: string }>> = {
+  open: { status: 'investigating', label: 'بدء التحقيق' },
+  investigating: { status: 'action_planned', label: 'اعتماد خطة الإجراءات' },
+  action_planned: { status: 'implementing', label: 'بدء التنفيذ' },
+  implementing: { status: 'verifying', label: 'إرسال للتحقق' },
+};
+
 export default function CapasPage() {
   const { hasPermission, user } = useAuthStore();
   const canWrite = hasPermission('quality:write');
@@ -277,8 +290,8 @@ export default function CapasPage() {
         priority: 'medium', verificationCriteria: '',
         actions: [{ description: '', responsible: '', dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) }],
       });
-    } catch {
-      setFormError('فشل في إنشاء الإجراء التصحيحي الوقائي');
+    } catch (e) {
+      setFormError(toUserMessage(e, { fallback: 'فشل في إنشاء الإجراء التصحيحي الوقائي' }));
     }
   };
 
@@ -530,7 +543,7 @@ export default function CapasPage() {
                             {action.description}
                           </span>
                           <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{action.responsiblePersonName}</span>
-                          {canWrite && !complete && (
+                          {canWrite && !complete && (capa.status === 'action_planned' || capa.status === 'implementing') && (
                             <button
                               type="button"
                               onClick={() => { setCompleteActionTarget({ capa, actionId: action.id }); setActionNotes(''); }}
@@ -573,8 +586,18 @@ export default function CapasPage() {
                     )}
                   </div>
 
-                  {(canWrite && (capa.status === 'verifying' || isOpenCapa(capa.status))) && (
+                  {(canWrite && (isOpenCapa(capa.status) || capa.status === 'effective')) && (
                     <div className="flex flex-wrap items-center gap-2">
+                      {canWrite && NEXT_CAPA_STATUS[capa.status] && (
+                        <button
+                          type="button"
+                          onClick={() => updateStatusMutation.mutate({ id: capa.id, status: NEXT_CAPA_STATUS[capa.status]!.status })}
+                          disabled={updateStatusMutation.isPending}
+                          className={cn(secondaryButton, 'disabled:opacity-50')}
+                        >
+                          {NEXT_CAPA_STATUS[capa.status]!.label}
+                        </button>
+                      )}
                       {canWrite && capa.status === 'verifying' && (
                         <button
                           type="button"
@@ -584,7 +607,7 @@ export default function CapasPage() {
                           التحقق من الفعالية
                         </button>
                       )}
-                      {canWrite && isOpenCapa(capa.status) && (
+                      {canWrite && capa.status === 'effective' && (
                         <button
                           type="button"
                           onClick={() => setCloseTarget(capa)}

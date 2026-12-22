@@ -79,6 +79,7 @@ vi.mock('../hooks/useCustomerInvoices', () => {
   return {
     useCustomerInvoices: () => ({ data: { data: invoices, hasMore: false }, isLoading: false, error: null, refetch: () => {} }),
     useCreateCustomerInvoice: mutation,
+    useUpdateCustomerInvoice: mutation,
     usePostCustomerInvoice: mutation,
     useCancelCustomerInvoice: mutation,
     useCustomers: () => [],

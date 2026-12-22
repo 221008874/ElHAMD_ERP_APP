@@ -65,7 +65,7 @@ export class CreditNoteService extends BaseService<CreditNote> {
         // against the ledger base the same way the invoice's is — otherwise an
         // undeclared credit note on an EGP invoice would be labelled foreign and
         // demand a rate. Asserted here, immediately before the only write.
-        const { currency } = assertDocumentCurrency(data.currency, data.exchangeRate, baseCurrency);
+        const { currency, exchangeRate } = assertDocumentCurrency(data.currency, data.exchangeRate, baseCurrency);
         const docData = {
           creditNoteNumber,
           direction: data.direction,
@@ -75,6 +75,11 @@ export class CreditNoteService extends BaseService<CreditNote> {
           invoiceId: data.invoiceId,
           invoiceNumber,
           currency,
+          // Persisted: posting converts a foreign-currency credit note at its
+          // transaction-time rate and refuses to post one without a valid rate.
+          // Dropping it here made every foreign credit note unpostable even
+          // though the create form had collected the rate.
+          ...(exchangeRate !== undefined ? { exchangeRate } : {}),
           amount: data.amount,
           taxAmount: data.taxAmount ?? 0,
           total,
@@ -245,7 +250,13 @@ export class CreditNoteService extends BaseService<CreditNote> {
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.CREDIT_NOTES, id);
         const snap = await ctx.get(ref);
-        if (!snap.data()) throw new Error('Credit note not found');
+        const fresh = snap.data() as CreditNote | undefined;
+        if (!fresh) throw new Error('Credit note not found');
+        // Re-checked INSIDE the transaction: the pre-checks above can race a
+        // concurrent post, and cancelling a posted credit note would leave its
+        // journal entry orphaned.
+        if (fresh.status === 'posted') throw new Error('Cannot cancel a posted credit note');
+        if (fresh.status === 'cancelled') throw new Error('Credit note is already cancelled');
         ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
       },
       audit: {

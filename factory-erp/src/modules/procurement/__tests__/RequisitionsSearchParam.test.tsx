@@ -63,7 +63,7 @@ function renderPage(initialEntries: string[]) {
 }
 
 describe('RequisitionsPage ?search= deep-link (display only)', () => {
-  const SEARCH_PLACEHOLDER = 'بحث برقم الطلب أو مقدم الطلب أو القسم...';
+  const SEARCH_PLACEHOLDER = 'بحث باسم مقدم الطلب...';
 
   test('prefills the existing search box from ?search=', () => {
     renderPage(['/procurement/requisitions?search=PR-0001']);

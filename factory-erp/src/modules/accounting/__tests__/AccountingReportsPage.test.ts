@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { ACCOUNTING_SUB_TABS } from '../../reports/components/accountingReportConstants';
 import type { AccountingSubTab } from '../../reports/components/accountingReportConstants';
 
@@ -33,13 +35,18 @@ describe('AccountingReportsPage tab coverage', () => {
 });
 
 describe('route configuration for /accounting/reports', () => {
-  it('should be defined in the route tree (verified by manual inspection)', () => {
-    expect(true).toBe(true);
+  it('is registered in the route tree', () => {
+    // Static assertion on the real route table: a placeholder `expect(true)`
+    // could never fail if the route were dropped.
+    const routes = readFileSync(join(process.cwd(), 'src/app/routes/index.tsx'), 'utf8');
+    expect(routes).toContain("path: 'accounting'");
+    expect(routes).toMatch(/path:\s*'reports'/);
   });
 });
 
 describe('sidebar entry for accounting reports', () => {
   it('sidebar should have accountingReports key in i18n', () => {
-    expect(true).toBe(true);
+    const ar = readFileSync(join(process.cwd(), 'src/i18n/ar.ts'), 'utf8');
+    expect(ar).toContain('accountingReports:');
   });
 });

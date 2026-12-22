@@ -395,7 +395,7 @@ export default function PayrollPage() {
                       </td>
                       <td className="whitespace-nowrap px-gutter-md py-gutter-md">
                         <StatusBadge
-                          status={isDraft ? 'draft' : 'posted'}
+                          status={isDraft ? 'draft' : 'approved'}
                           className={isDraft ? DRAFT_PILL : APPROVED_PILL}
                         />
                       </td>
@@ -510,7 +510,7 @@ export default function PayrollPage() {
                 <bdi dir="ltr" className="font-warm-mono">{selected.period}</bdi>
               </h2>
               <StatusBadge
-                status={selected.status === 'approved' ? 'posted' : 'draft'}
+                status={selected.status}
                 className={selected.status === 'approved' ? APPROVED_PILL : DRAFT_PILL}
               />
             </div>

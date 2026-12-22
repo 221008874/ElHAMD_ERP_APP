@@ -54,6 +54,9 @@ export class ProductionStageService extends BaseService<ProductionStage> {
   }
 
   async createStage(data: ProductionStageCreate): Promise<ProductionStage> {
+    // The sibling lifecycle methods all check this; creation was the one write
+    // path that relied on the caller (createProductionOrder) and the rules.
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
     const order = await this.productionOrders.getById(data.productionOrderId);
     if (!order) throw new Error(`Production order not found: ${data.productionOrderId}`);
     if (data.routingId) {
