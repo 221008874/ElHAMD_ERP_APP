@@ -165,6 +165,24 @@ export default function LoginPage() {
         </div>
       </main>
 
+      {/*
+        Developer credit. The mark is white/silver artwork on a transparent
+        background (scripts/remove-logo-background.py), so on the light theme it
+        is inverted to dark ink; `hue-rotate` puts the blue accent back after the
+        inversion instead of leaving it orange. In the dark theme it is shown
+        untouched.
+      */}
+      <footer className="flex items-center justify-center gap-gutter-sm pb-gutter-lg">
+        <span className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          تطوير
+        </span>
+        <img
+          src="/boda-logo.png"
+          alt="BODA"
+          className="h-4 w-auto opacity-80 invert hue-rotate-180 dark:opacity-90 dark:invert-0 dark:hue-rotate-0"
+        />
+      </footer>
+
       <ForgotPasswordModal open={showResetModal} onOpenChange={setShowResetModal} />
     </div>
   );
