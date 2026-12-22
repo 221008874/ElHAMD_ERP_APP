@@ -514,7 +514,7 @@ export default function GoodsReceiptsPage() {
         expectedDelivery: po.expectedDelivery ? arDate(po.expectedDelivery) : '—',
         itemsCount: po.items?.length ?? 0,
         total: po.total,
-        lines: (po.items ?? []).map((it) => ({ productId: it.productId, quantity: it.quantity, unit: it.unit })),
+        lines: (po.items ?? []).map((it) => ({ productId: it.productId, quantity: it.quantity, unit: it.unit, unitPrice: it.unitPrice })),
       };
     }
     return m;

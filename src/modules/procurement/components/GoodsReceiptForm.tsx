@@ -23,6 +23,8 @@ export interface PoLineHint {
   productId: string;
   quantity: number;
   unit: string;
+  /** The ordered price, so the receipt starts priced like the order. */
+  unitPrice?: number;
 }
 
 export interface PoDisplayHint {
@@ -116,13 +118,21 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
             const remaining = Math.max(0, poLine.quantity - receivedQty);
             // Only add lines with remaining quantity > 0
             if (remaining > 0) {
+              // The code and the name are REQUIRED by `goodsReceiptFormSchema`,
+              // and nothing else fills them: the comment used to say
+              // "Will be filled by handleProductSelect", but the prefill never
+              // calls it, so every line was rejected and the receipt could not
+              // be saved at all. Resolve them from the loaded product list.
+              const product = mergedProducts.find((p) => p.id === poLine.productId);
+              const unitPrice = poLine.unitPrice;
+              const priced = typeof unitPrice === 'number' && Number.isFinite(unitPrice);
               return {
                 productId: poLine.productId,
-                productCode: '', // Will be filled by handleProductSelect
-                productName: '', // Will be filled by handleProductSelect
+                productCode: product?.code ?? poLine.productId,
+                productName: product?.name ?? poLine.productId,
                 quantity: remaining,
-                unit: poLine.unit,
-                totalPrice: 0, // Will be calculated when unitPrice is set
+                unit: poLine.unit || product?.unit || '',
+                ...(priced ? { unitPrice, totalPrice: remaining * unitPrice } : { totalPrice: 0 }),
               };
             }
             return null; // Skip fully received lines
