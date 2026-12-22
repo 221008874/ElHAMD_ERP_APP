@@ -10,6 +10,7 @@ import { useAuthStore } from '../../../stores/authStore';
 import { warehouseOption, zoneOption } from '../../../lib/selectLabels';
 import { statusLabelAr } from '../../../components/data-display/statusLabelsAr';
 import { cn } from '../../../lib/utils';
+import { toUserMessage } from '../../../lib/errorMessages';
 import type { WarehouseZone, WarehouseBin, ZoneType } from '../../../types/firebase';
 
 const zoneTypeOptions = [
@@ -273,8 +274,8 @@ export default function WarehouseLayoutPage() {
       setZoneFormOpen(false);
       setZoneForm({ name: '', code: '', warehouseId: '', type: '', description: '' });
       setFormError('');
-    } catch {
-      setFormError('فشل في إنشاء المنطقة');
+    } catch (e) {
+      setFormError(toUserMessage(e, { fallback: 'فشل في إنشاء المنطقة' }));
     }
   };
 

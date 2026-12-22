@@ -20,6 +20,9 @@ interface NavItem {
   to: string;
   icon: string;
   permission?: Permission;
+  /** Extra permissions when one is not enough (all required unless requireAll === false). */
+  permissions?: Permission[];
+  requireAll?: boolean;
   children?: NavChild[];
   /** Optional group caption rendered above this row (Stitch sidebar groups). */
   groupLabel?: string;
@@ -39,7 +42,7 @@ const navItems: NavItem[] = [
   { labelKey: 'nav.customers', to: '/master-data/customers', icon: 'users', permission: 'customers:read' },
   { labelKey: 'nav.warehouses', to: '/master-data/warehouses', icon: 'building', permission: 'warehouses:read' },
   { labelKey: 'nav.locations', to: '/master-data/locations', icon: 'map-pin', permission: 'locations:read' },
-  { labelKey: 'nav.dataImport', to: '/master-data/import', icon: 'upload', permission: 'products:read' },
+  { labelKey: 'nav.dataImport', to: '/master-data/import', icon: 'upload', permissions: ['products:read', 'customers:read', 'suppliers:read', 'warehouses:read'], requireAll: false },
   {
     labelKey: 'nav.inventory',
     to: '/inventory/dashboard',
@@ -233,6 +236,13 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   };
 
   const visibleItems = navItems.filter((item) => {
+    if (item.permissions && item.permissions.length > 0) {
+      // `hasPermission` only: the any/all helpers are convenience wrappers over
+      // it, and the sidebar is rendered by tests that provide just this one.
+      return item.requireAll === false
+        ? item.permissions.some((p) => hasPermission(p))
+        : item.permissions.every((p) => hasPermission(p));
+    }
     if (!item.permission) return true;
     return hasPermission(item.permission);
   });

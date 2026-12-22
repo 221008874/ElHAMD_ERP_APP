@@ -8,6 +8,7 @@ import { LoadingState } from '../../../components/feedback/LoadingState';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import type { JournalSourceModule } from '../../../types/firebase/journal_entries';
 import { accountOption } from '../../../lib/selectLabels';
+import { useAuthStore } from '../../../stores/authStore';
 import { SelectField } from '../../../components/forms/SelectField';
 import { useGeneralLedger, useTrialBalance, useIncomeStatement, useBalanceSheet, useCashFlow, useArAging, useApAging, useArAgingDetail, useApAgingDetail, useInventoryValuation, useVatSummary, useDunning, useFxExposure, useRecordDunningNotice, useFxRevaluation } from '../hooks/useAccountingReports';
 import type { ArAgingDetailRow } from '../../../types/firebase/customer_invoices';
@@ -83,6 +84,33 @@ export { ExportCsvButton };
 
 export function BasisNote({ text }: { text: string }) {
   return <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">أساس الاحتساب: {text}</p>;
+}
+
+/**
+ * A failed report query is NOT an empty report.
+ *
+ * Every tab used to destructure only `{ data, isLoading }`, so a permission
+ * denial, a missing index or a network failure rendered the same
+ * "لا توجد بيانات في هذا النطاق" as a genuinely empty period - the accountant
+ * cannot tell "nothing happened" from "we could not read it". This surfaces the
+ * real message with a retry that re-runs the same query.
+ */
+function ReportError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-col items-start gap-2 rounded-warm-md border border-light-error/40 bg-light-error-container p-4 text-light-on-error-container dark:border-dark-error/40 dark:bg-dark-error-container dark:text-dark-on-error-container"
+    >
+      <p className="text-sm">{toUserMessage(error, { fallback: 'تعذّر تحميل التقرير.' })}</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="rounded-warm border border-current px-3 py-1 text-xs hover:bg-light-surface-container dark:hover:bg-dark-surface-container"
+      >
+        إعادة المحاولة
+      </button>
+    </div>
+  );
 }
 
 /**
@@ -215,7 +243,7 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
   const [from, setFrom] = useState(startOfYear);
   const [to, setTo] = useState(today);
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
-  const { data: glData, isLoading } = useGeneralLedger(from, to);
+  const { data: glData, isLoading, isError, error, refetch } = useGeneralLedger(from, to);
   const gl = useMemo(() => glData?.rows ?? [], [glData]);
   const truncated = glData?.truncated ?? false;
   const { data: accounts } = useQuery({ queryKey: ['chart-of-accounts'], queryFn: async () => { const { accountingService } = await import('../../../services/AccountingService'); return accountingService.getChart(); } });
@@ -232,6 +260,8 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
   }, [gl, selectedAccountId]);
 
   if (isLoading) return <LoadingState />;
+
+  if (isError) return <ReportError error={error} onRetry={() => void refetch()} />;
 
   return (
     <div className="space-y-4">
@@ -339,9 +369,11 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
 export function TrialBalanceTab({ canExport }: { canExport: boolean }) {
   const [from, setFrom] = useState(startOfYear);
   const [to, setTo] = useState(today);
-  const { data, isLoading } = useTrialBalance(from, to);
+  const { data, isLoading, isError, error, refetch } = useTrialBalance(from, to);
 
   if (isLoading) return <LoadingState />;
+
+  if (isError) return <ReportError error={error} onRetry={() => void refetch()} />;
 
   return (
     <div className="space-y-4">
@@ -423,9 +455,11 @@ export function TrialBalanceTab({ canExport }: { canExport: boolean }) {
 export function IncomeStatementTab({ canExport }: { canExport: boolean }) {
   const [from, setFrom] = useState(startOfYear);
   const [to, setTo] = useState(today);
-  const { data, isLoading } = useIncomeStatement(from, to);
+  const { data, isLoading, isError, error, refetch } = useIncomeStatement(from, to);
 
   if (isLoading) return <LoadingState />;
+
+  if (isError) return <ReportError error={error} onRetry={() => void refetch()} />;
 
   // ONE shared money formatter for the whole module (decision 5). The local
   // `fmt` closures are gone; `fmtCurrency` already pins 'ar-EG' with 2
@@ -476,9 +510,11 @@ export function IncomeStatementTab({ canExport }: { canExport: boolean }) {
 
 export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
   const [asOfDate, setAsOfDate] = useState(today);
-  const { data, isLoading } = useBalanceSheet(asOfDate);
+  const { data, isLoading, isError, error, refetch } = useBalanceSheet(asOfDate);
 
   if (isLoading) return <LoadingState />;
+
+  if (isError) return <ReportError error={error} onRetry={() => void refetch()} />;
 
   // AccountingReportService.getBalanceSheet reports EVERY account as
   // `debit - credit`, so assets arrive with their natural (positive) debit
@@ -572,9 +608,11 @@ export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
 export function CashFlowTab({ canExport }: { canExport: boolean }) {
   const [from, setFrom] = useState(startOfYear);
   const [to, setTo] = useState(today);
-  const { data, isLoading } = useCashFlow(from, to);
+  const { data, isLoading, isError, error, refetch } = useCashFlow(from, to);
 
   if (isLoading) return <LoadingState />;
+
+  if (isError) return <ReportError error={error} onRetry={() => void refetch()} />;
 
   const fmt = fmtCurrency;
 
@@ -680,7 +718,7 @@ function AgingInvoiceDetailTable({ rows, listPath }: { rows: AgingDetailInvoice[
 export function ArAgingTab({ canExport }: { canExport: boolean }) {
   const navigate = useNavigate();
   const [asOfDate, setAsOfDate] = useState(today);
-  const { data, isLoading } = useArAging(asOfDate);
+  const { data, isLoading, isError, error, refetch } = useArAging(asOfDate);
   const { data: detail } = useArAgingDetail(asOfDate);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const detailByCustomer = useMemo(() => {
@@ -694,6 +732,8 @@ export function ArAgingTab({ canExport }: { canExport: boolean }) {
   }, [detail]);
 
   if (isLoading) return <LoadingState />;
+
+  if (isError) return <ReportError error={error} onRetry={() => void refetch()} />;
 
   return (
     <div className="space-y-4">
@@ -795,7 +835,7 @@ export function ArAgingTab({ canExport }: { canExport: boolean }) {
 export function ApAgingTab({ canExport }: { canExport: boolean }) {
   const navigate = useNavigate();
   const [asOfDate, setAsOfDate] = useState(today);
-  const { data, isLoading } = useApAging(asOfDate);
+  const { data, isLoading, isError, error, refetch } = useApAging(asOfDate);
   const { data: detail } = useApAgingDetail(asOfDate);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const detailBySupplier = useMemo(() => {
@@ -809,6 +849,8 @@ export function ApAgingTab({ canExport }: { canExport: boolean }) {
   }, [detail]);
 
   if (isLoading) return <LoadingState />;
+
+  if (isError) return <ReportError error={error} onRetry={() => void refetch()} />;
 
   return (
     <div className="space-y-4">
@@ -900,9 +942,11 @@ export function ApAgingTab({ canExport }: { canExport: boolean }) {
 }
 
 export function InventoryValuationTab({ canExport }: { canExport: boolean }) {
-  const { data, isLoading } = useInventoryValuation();
+  const { data, isLoading, isError, error, refetch } = useInventoryValuation();
 
   if (isLoading) return <LoadingState />;
+
+  if (isError) return <ReportError error={error} onRetry={() => void refetch()} />;
 
   return (
     <div className="space-y-4">
@@ -953,9 +997,11 @@ export function InventoryValuationTab({ canExport }: { canExport: boolean }) {
 export function VatSummaryTab({ canExport }: { canExport: boolean }) {
   const [from, setFrom] = useState(startOfYear);
   const [to, setTo] = useState(today);
-  const { data, isLoading } = useVatSummary(from, to);
+  const { data, isLoading, isError, error, refetch } = useVatSummary(from, to);
 
   if (isLoading) return <LoadingState />;
+
+  if (isError) return <ReportError error={error} onRetry={() => void refetch()} />;
 
   const fmt = fmtCurrency;
 
@@ -1001,14 +1047,19 @@ export function VatSummaryTab({ canExport }: { canExport: boolean }) {
 export function DunningTab({ canExport }: { canExport: boolean }) {
   const navigate = useNavigate();
   const [asOfDate, setAsOfDate] = useState(today);
-  const { data, isLoading } = useDunning(asOfDate);
+  const { data, isLoading, isError, error, refetch } = useDunning(asOfDate);
   const recordNotice = useRecordDunningNotice();
+  // Recording a notice is a sales write (CustomerInvoiceService checks it).
+  const { hasPermission } = useAuthStore();
+  const canRecordNotice = hasPermission('sales:write');
   const [noticeTarget, setNoticeTarget] = useState<string | null>(null);
   const [channel, setChannel] = useState<DunningChannel>('email');
   const [noticeNotes, setNoticeNotes] = useState('');
   const [noticeError, setNoticeError] = useState('');
 
   if (isLoading) return <LoadingState />;
+
+  if (isError) return <ReportError error={error} onRetry={() => void refetch()} />;
 
   const levelLabel: Record<number, string> = { 1: 'تذكير أول', 2: 'تذكير ثانٍ', 3: 'تصعيد' };
   const noticeRow = (data ?? []).find((r) => r.invoiceId === noticeTarget);
@@ -1081,9 +1132,13 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
                       : '—'}
                   </td>
                   <td className="px-3 py-2">
-                    <button onClick={() => { setNoticeTarget(r.invoiceId); setNoticeError(''); }} className="text-xs text-blue-600 hover:underline">
-                      تسجيل إشعار
-                    </button>
+                    {canRecordNotice ? (
+                      <button onClick={() => { setNoticeTarget(r.invoiceId); setNoticeError(''); }} className="text-xs text-blue-600 hover:underline">
+                        تسجيل إشعار
+                      </button>
+                    ) : (
+                      <span className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -1160,13 +1215,18 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
 export function FxExposureTab({ canExport }: { canExport: boolean }) {
   const navigate = useNavigate();
   const [asOfDate, setAsOfDate] = useState(today);
-  const { data, isLoading } = useFxExposure(asOfDate);
+  const { data, isLoading, isError, error, refetch } = useFxExposure(asOfDate);
   const revalue = useFxRevaluation();
+  // Posting a revaluation needs accounting:write + accounting:post.
+  const { hasPermission } = useAuthStore();
+  const canRevalue = hasPermission('accounting:write') && hasPermission('accounting:post');
   const [confirming, setConfirming] = useState(false);
   const [revalueError, setRevalueError] = useState('');
   const [revalueDone, setRevalueDone] = useState('');
 
   if (isLoading) return <LoadingState />;
+
+  if (isError) return <ReportError error={error} onRetry={() => void refetch()} />;
 
   const handleRevalue = async () => {
     try {
@@ -1191,9 +1251,11 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="font-semibold">التعرض للعملات ({data?.length ?? 0} فاتورة أجنبية)</h2>
         <div className="flex flex-wrap items-center gap-3">
-          <button onClick={() => { setConfirming(true); setRevalueError(''); setRevalueDone(''); }} className="rounded-warm border px-3 py-1.5 text-sm hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high">
-            ترحيل إعادة التقييم
-          </button>
+          {canRevalue && (
+            <button onClick={() => { setConfirming(true); setRevalueError(''); setRevalueDone(''); }} className="rounded-warm border px-3 py-1.5 text-sm hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high">
+              ترحيل إعادة التقييم
+            </button>
+          )}
           <AsOfDatePicker value={asOfDate} onChange={setAsOfDate} />
           <ExportCsvButton canExport={canExport} getData={() => data && toGovernedReportData(
             data.map((r) => ({ kind: r.kind, invoiceNumber: r.invoiceNumber, counterpartyName: r.counterpartyName, currency: r.currency, foreignBalance: r.foreignBalance, bookedRate: r.bookedRate, currentRate: r.currentRate ?? '', bookedBase: r.bookedBase, currentBase: r.currentBase ?? '', unrealized: r.unrealized ?? '' })),

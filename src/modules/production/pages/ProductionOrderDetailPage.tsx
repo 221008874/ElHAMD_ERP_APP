@@ -238,6 +238,10 @@ export default function ProductionOrderDetailPage() {
   const { toast } = useToast();
   const canWrite = hasPermission('production:write');
   const canApprove = hasPermission('production:approve');
+  // Mirror the service's permission sets (start/short-close/cancel need
+  // inventory:write too; completion needs accounting write+post).
+  const canRunInventoryStep = canWrite && hasPermission('inventory:write');
+  const canCompleteOrder = canRunInventoryStep && hasPermission('accounting:write') && hasPermission('accounting:post');
   const { data: order, isLoading: orderLoading, error: orderError, refetch: refetchOrder } = useProductionOrderById(id ?? null);
   const { data: stages, isLoading: stagesLoading, error: stagesError, refetch: refetchStages } = useStagesByOrder(id ?? null);
   const { data: productsData } = useProductList({ pageSize: 500 });
@@ -507,17 +511,17 @@ export default function ProductionOrderDetailPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-gutter-xs">
-          {order.status === 'pending' && canApprove && (
+          {order.status === 'pending' && canApprove && order.createdBy !== user?.id && (
             <button type="button" onClick={() => setApproveOpen(true)} className={actionOutline}>
               موافقة
             </button>
           )}
-          {order.status === 'approved' && canWrite && (
+          {order.status === 'approved' && canRunInventoryStep && (
             <button type="button" onClick={() => setStartOpen(true)} className={actionPrimary}>
               بدء
             </button>
           )}
-          {(order.status === 'processing' || order.status === 'partially_completed') && canWrite && (
+          {(order.status === 'processing' || order.status === 'partially_completed') && canCompleteOrder && (
             <button
               type="button"
               onClick={() => { setCompleteOpen(true); setCompleteQty(remaining); setCompleteWarehouse(''); setCompleteScrap(''); setCompleteScrapReason(''); setCompleteRework(''); setCompleteReworkNotes(''); }}
@@ -526,7 +530,7 @@ export default function ProductionOrderDetailPage() {
               إكمال
             </button>
           )}
-          {(order.status === 'processing' || order.status === 'partially_completed') && canWrite && (
+          {(order.status === 'processing' || order.status === 'partially_completed') && canRunInventoryStep && (
             <button
               type="button"
               onClick={() => { setShortCloseOpen(true); setShortCloseReason(''); }}
@@ -535,7 +539,7 @@ export default function ProductionOrderDetailPage() {
               إغلاق مبكر
             </button>
           )}
-          {(order.status === 'pending' || order.status === 'approved' || order.status === 'processing' || order.status === 'partially_completed') && canWrite && (
+          {(order.status === 'pending' || order.status === 'approved' || order.status === 'processing' || order.status === 'partially_completed') && canRunInventoryStep && (
             <button type="button" onClick={() => setCancelOpen(true)} className={actionDanger}>
               إلغاء
             </button>
@@ -1067,6 +1071,10 @@ export default function ProductionOrderDetailPage() {
             label="الكمية المنتجة"
             type="number"
             step="any"
+            min={0}
+            // Same bounds as the list page: the service caps production at the
+            // order quantity, so the input states the limit up front.
+            max={order.quantity}
             value={completeQty}
             onChange={(e) => setCompleteQty(Number(e.target.value))}
           />
@@ -1085,6 +1093,8 @@ export default function ProductionOrderDetailPage() {
             label="الكمية الهالكة (اختياري)"
             type="number"
             step="any"
+            min={0}
+            max={Math.max(0, order.quantity - (order.producedQuantity ?? 0) - (order.scrappedQuantity ?? 0))}
             value={completeScrap}
             onChange={(e) => setCompleteScrap(e.target.value)}
           />

@@ -6,6 +6,12 @@ export const paymentAllocationSchema = z.object({
   counterpartyId: z.string().optional(),
   counterpartyName: z.string().optional(),
   amountAllocated: z.number({ message: 'الرجاء إدخال مبلغ تخصيص صحيح' }).min(0.01, 'المبلغ المخصص يجب أن يكون أكبر من صفر'),
+}).superRefine((allocation, ctx) => {
+  // An allocation row with money but no invoice would be rejected (or worse,
+  // silently mis-applied) by the payment service - catch it in the form.
+  if (allocation.amountAllocated > 0 && !allocation.invoiceId) {
+    ctx.addIssue({ code: 'custom', path: ['invoiceId'], message: 'اختر الفاتورة المخصص لها المبلغ' });
+  }
 });
 
 const dateString = z

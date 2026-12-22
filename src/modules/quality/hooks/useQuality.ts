@@ -99,12 +99,14 @@ export function useCompleteInspection() {
 
 export function useCancelInspection() {
   const qc = useQueryClient();
+  const onError = useMutationErrorToast();
   return useMutation({
     mutationFn: (id: string) => qualityService.cancelInspection(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['quality', 'inspections'] });
       qc.invalidateQueries({ queryKey: ['quality', 'dashboard'] });
     },
+    onError,
   });
 }
 

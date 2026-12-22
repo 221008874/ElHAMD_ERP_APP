@@ -43,7 +43,7 @@ vi.mock('firebase/firestore', () => ({}));
 vi.mock('../../../lib/firebase', () => ({ auth: {}, db: {} }));
 vi.mock('../../../components/feedback/toast/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('../hooks/useJournalEntries', () => ({
-  useJournalEntries: () => ({ data: entries, isLoading: false, error: null }),
+  useJournalEntries: () => ({ data: { data: entries }, isLoading: false, error: null }),
   useJournalEntry: () => ({ data: entries[0], isLoading: false, error: null }),
   usePostJournalEntry: () => ({ mutateAsync: async () => {}, isPending: false }),
   useReverseJournalEntry: () => ({ mutateAsync: async () => {}, isPending: false }),

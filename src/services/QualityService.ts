@@ -29,7 +29,7 @@ const ncrTransitions: Record<Ncr['status'], readonly Ncr['status'][]> = {
   open: ['investigating', 'containment', 'cancelled'],
   investigating: ['containment', 'corrective_action', 'cancelled'],
   containment: ['corrective_action', 'cancelled'],
-  corrective_action: ['verified', 'cancelled'],
+  corrective_action: ['verified', 'closed', 'cancelled'],
   verified: ['closed', 'corrective_action'],
   closed: [],
   cancelled: [],
@@ -211,7 +211,20 @@ export class QualityService {
     });
 
     if (result === 'pass') {
-      await this.releaseInspectionStock(id);
+      // Post-commit: the completion above is already saved. A failed release
+      // must not be reported as a failed completion (the old behaviour told the
+      // user «فشل إتمام الفحص» and hid that the stock was still held).
+      try {
+        await this.releaseInspectionStock(id);
+      } catch (e) {
+        console.error('Failed to release inspection stock', id, e);
+        surfaceWarning({
+          title: 'لم يُحرَّر المخزون المحتجز',
+          description:
+            'تم إكمال الفحص بنجاح، لكن تعذّر تحرير الكمية المحتجزة في المخزون. '
+            + 'راجع مسؤول المخزون لتحرير الحجز حتى لا يبقى المخزون محتجزاً بلا سبب.',
+        });
+      }
     }
 
     // Post-commit linkage (additive, best-effort): a failed inspection

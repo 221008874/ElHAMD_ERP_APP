@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useId, type ReactNode } from 'react';
+import { deleteField } from 'firebase/firestore';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, flexRender, type SortingState } from '@tanstack/react-table';
 import { useWorkOrderList, useCreateWorkOrder, useUpdateWorkOrder, useStartWorkOrder, useCompleteWorkOrder, useCancelWorkOrder, useRecordWorkOrderTask, useMaintenancePlanList, useMaintenancePlan } from '../hooks/useMaintenance';
@@ -469,8 +470,13 @@ export default function WorkOrdersPage() {
           priority: editForm.priority,
           scheduledDate: new Date(editForm.scheduledDate),
           estimatedDurationMinutes: Number(editForm.estimatedDurationMinutes),
-          assignedTo: assignee?.id ?? '',
-          assignedToName: assignee?.displayName,
+          // `firestore.rules` validates `assignedTo` with
+          // validOptionalNonEmptyString, so writing '' was rejected. Clearing
+          // the assignee must DELETE the fields (omitting them would silently
+          // keep the old assignee).
+          ...(assignee
+            ? { assignedTo: assignee.id, assignedToName: assignee.displayName }
+            : { assignedTo: deleteField(), assignedToName: deleteField() }),
           tasks: editForm.taskDescriptions
             .split('\n')
             .map((line) => line.trim())
@@ -716,12 +722,12 @@ export default function WorkOrdersPage() {
               <button onClick={() => { setChecklistError(''); setChecklistTarget(wo); }} disabled={recordTaskMutation.isPending} className={cn(rowActionBase, 'text-light-on-surface hover:bg-light-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container')}>المهام</button>
             )}
             {wo.status === 'in_progress' && (
-              canComplete
+              canComplete && wo.createdBy !== user?.id
                 ? (
                   <button onClick={() => setCompleteTarget(wo)} disabled={completeMutation.isPending} className={cn(rowActionBase, 'text-light-success hover:bg-light-success-container dark:text-dark-success dark:hover:bg-dark-success-container')}>إكمال</button>
                 )
                 : (
-                  <span className="inline-flex min-h-[44px] items-center px-2 font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant sm:min-h-0" title="يتطلب صلاحية maintenance:write لإتمام أمر العمل">إكمال</span>
+                  <span className="inline-flex min-h-[44px] items-center px-2 font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant sm:min-h-0" title={wo.createdBy === user?.id ? 'لا يمكنك إتمام أمر عمل أنشأته بنفسك' : 'يتطلب صلاحية maintenance:write لإتمام أمر العمل'}>إكمال</span>
                 )
             )}
             {(wo.status === 'scheduled' || wo.status === 'in_progress') && (

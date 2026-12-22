@@ -843,7 +843,11 @@ export default function StockAdjustmentsPage() {
             <button
               type="button"
               onClick={() => void handleSave()}
-              disabled={adjustMutation.isPending}
+              // A zero delta is not a movement: InventoryTransactionService
+              // refuses a non-zero-quantity movement, so the button used to be
+              // enabled next to a preview that said «لا يوجد تغيير» and then
+              // failed on submit.
+              disabled={adjustMutation.isPending || deltaPreview === 0}
               className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-gutter-xs whitespace-nowrap rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:pointer-events-none disabled:opacity-50 sm:flex-none dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary"
             >
               {adjustMutation.isPending ? (

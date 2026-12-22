@@ -235,7 +235,10 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
     if (run.lines.length === 0) throw new Error('Depreciation run has no lines to post');
 
     const periodRuns = await this.query({ constraints: [where('period', '==', run.period)] });
-    if (periodRuns.some((candidate) => candidate.id !== id && (candidate.status === 'posted' || candidate.status === 'reversed'))) {
+    // Only a POSTED run owns the period. `reverseRun` releases its period claim,
+    // so counting a reversed run as an owner made the period permanently
+    // unpostable after a single reversal.
+    if (periodRuns.some((candidate) => candidate.id !== id && candidate.status === 'posted')) {
       throw new Error(`Depreciation for period ${run.period} has already been posted`);
     }
 

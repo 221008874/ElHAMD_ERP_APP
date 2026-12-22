@@ -2,6 +2,7 @@ import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { deleteField } from 'firebase/firestore';
 import {
   useReactTable,
   getCoreRowModel,
@@ -376,7 +377,13 @@ export default function ProductsPage() {
     const userEmail = user?.email ?? '';
     try {
       if (editingId) {
-        await updateMutation.mutateAsync({ id: editingId, values: values as unknown as Record<string, unknown>, userId, userEmail });
+        // Clearing ABC has to DELETE the stored value: `undefined` is dropped
+        // by `ignoreUndefinedProperties`, so the old class survived the clear.
+        const payload = {
+          ...values,
+          ...(values.abcClass ? {} : { abcClass: deleteField() }),
+        } as unknown as Record<string, unknown>;
+        await updateMutation.mutateAsync({ id: editingId, values: payload, userId, userEmail });
         toast({ type: 'success', title: 'تم التحديث', description: 'تم تحديث بيانات المنتج بنجاح.' });
       } else {
         await createMutation.mutateAsync({ values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });

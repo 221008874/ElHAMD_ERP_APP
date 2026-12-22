@@ -110,7 +110,7 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
   }
 
   /** Create a new fiscal period. Validates no overlapping periods exist. */
-  async createPeriod(data: FiscalPeriodCreate, _userId: string, _userEmail: string): Promise<FiscalPeriod> {
+  async createPeriod(data: FiscalPeriodCreate, userId: string, userEmail: string): Promise<FiscalPeriod> {
     await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
 
     // PHASE 6: payload validation before any read or write.
@@ -168,7 +168,9 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
       updatedAt: Timestamp.now(),
     };
 
-    return this.create(docData as unknown as Partial<FiscalPeriod> & Record<string, unknown>);
+    // Audited like close/lock: a fiscal period defines the accounting calendar,
+    // so its creation must be attributable, not just its state changes.
+    return this.createWithAudit(docData as unknown as Partial<FiscalPeriod> & Record<string, unknown>, userId, userEmail);
   }
 
   async updatePeriod(id: string, data: FiscalPeriodUpdate): Promise<void> {

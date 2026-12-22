@@ -176,6 +176,7 @@ const isOwnStocktake = (t: Stocktake) =>
   const [countInputs, setCountInputs] = useState<Record<string, string>>({});
   const [countError, setCountError] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Stocktake | null>(null);
+  const [approveTarget, setApproveTarget] = useState<Stocktake | null>(null);
 
   // A read that never settles (offline against an empty cache) stays `pending`
   // forever, so the error branch would be unreachable. Same guard DataTable
@@ -365,7 +366,7 @@ const isOwnStocktake = (t: Stocktake) =>
               {t.status === 'counted' && (
                 <>
                   <button
-                    onClick={() => approveTake.mutate(t.id)}
+                    onClick={() => setApproveTarget(t)}
                     disabled={approveTake.isPending || isOwnStocktake(t)}
                     title={isOwnStocktake(t)
                       ? 'لا يمكنك اعتماد جرد أنشأته بنفسك — اطلب من مستخدم آخر اعتماده'
@@ -740,6 +741,25 @@ const isOwnStocktake = (t: Stocktake) =>
         confirmLabel="إلغاء الجرد"
         variant="destructive"
         isLoading={cancelTake.isPending}
+      />
+
+      {/* Approve confirm: approving posts the variances as stock adjustments,
+          which is as irreversible as cancelling - it must not fire on a bare click. */}
+      <ConfirmDialog
+        open={!!approveTarget}
+        onOpenChange={(open) => { if (!open) setApproveTarget(null); }}
+        title="اعتماد الجرد"
+        description={approveTarget ? `اعتماد جلسة الجرد ${approveTarget.takeNumber}؟ سيتم ترحيل فروقات الكميات كتسويات مخزنية ولا يمكن التراجع.` : ''}
+        onConfirm={() => {
+          if (!approveTarget) return;
+          const target = approveTarget;
+          approveTake
+            .mutateAsync(target.id)
+            .then(() => setApproveTarget(null))
+            .catch(() => { /* reason already surfaced by the hook; keep the dialog for retry */ });
+        }}
+        confirmLabel="اعتماد وترحيل الفروقات"
+        isLoading={approveTake.isPending}
       />
     </div>
   );

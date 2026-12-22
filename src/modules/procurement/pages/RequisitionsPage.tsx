@@ -121,10 +121,10 @@ export default function RequisitionsPage() {
   const { data: poData } = usePurchaseOrderList({ pageSize: 200 });
 
   const poByRequisition = useMemo(() => {
-    const m = new Map<string, { poNumber: string; status: string }>();
+    const m = new Map<string, { id: string; poNumber: string; status: string }>();
     for (const po of poData?.data ?? []) {
       if (!po.requisitionId || m.has(po.requisitionId)) continue;
-      m.set(po.requisitionId, { poNumber: po.poNumber, status: po.status });
+      m.set(po.requisitionId, { id: po.id, poNumber: po.poNumber, status: po.status });
     }
     return m;
   }, [poData?.data]);
@@ -225,7 +225,7 @@ export default function RequisitionsPage() {
   const handleReject = async () => {
     if (!user || !rejectId) return;
     try {
-      await rejectMutation.mutateAsync({ id: rejectId, userId: user.id, userEmail: user.email, reason: rejectReason || 'Rejected' });
+      await rejectMutation.mutateAsync({ id: rejectId, userId: user.id, userEmail: user.email, reason: rejectReason.trim() || undefined });
       setRejectId(null);
       setRejectReason('');
     } catch (e) {
@@ -389,7 +389,7 @@ export default function RequisitionsPage() {
         if (!po) return <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>;
         return (
           <Link
-            to="/procurement/purchase-orders"
+            to={`/procurement/purchase-orders/${po.id}`}
             className="inline-flex flex-wrap items-center gap-1 font-warm-mono text-warm-mono-sm text-light-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:text-dark-primary dark:focus-visible:ring-dark-primary"
             title={`أمر الشراء ${po.poNumber}`}
           >
@@ -591,7 +591,7 @@ export default function RequisitionsPage() {
             type="search"
             value={search}
             onChange={(e) => handleSearch(e.target.value)}
-            placeholder="بحث برقم الطلب أو مقدم الطلب أو القسم..."
+            placeholder="بحث باسم مقدم الطلب..."
             aria-label="بحث في طلبات الشراء"
             className={cn(INPUT_CLASS, 'pe-10 [&::-webkit-search-cancel-button]:appearance-none')}
           />

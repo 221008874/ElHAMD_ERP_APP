@@ -146,6 +146,19 @@ export default function JournalEntriesPage() {
   const { toast } = useToast();
   const [statusFilter, setStatusFilter] = useState<'draft' | 'posted' | 'reversed' | ''>('posted');
   const [sourceFilter, setSourceFilter] = useState<JournalSourceModule | ''>('');
+  // Cursor pagination for the posted branch. `getPostedEntries` returns one
+  // page + nextCursor, so the pager has to drive the query: it previously
+  // rendered with pageCount=-1 and no-op handlers, which made every entry past
+  // the first page unreachable.
+  const [pageIndex, setPageIndex] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
+  const [cursor, setCursor] = useState<unknown>(undefined);
+  const [cursorStack, setCursorStack] = useState<unknown[]>([]);
+  const resetPaging = () => {
+    setPageIndex(0);
+    setCursor(undefined);
+    setCursorStack([]);
+  };
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [reverseId, setReverseId] = useState<string | null>(null);
   const [reverseDate, setReverseDate] = useState<string>(() => {
@@ -155,18 +168,46 @@ export default function JournalEntriesPage() {
   const postMutation = usePostJournalEntry();
   const reverseMutation = useReverseJournalEntry();
 
-  const { data: entries, isLoading, error } = useJournalEntries({
+  const { data: entriesPage, isLoading, error } = useJournalEntries({
     status: statusFilter || undefined,
     sourceModule: sourceFilter || undefined,
-    cursor: undefined,
-    pageSize: 20,
+    cursor,
+    pageSize,
   });
+  const entries = entriesPage?.data;
+  const hasMore = entriesPage?.hasMore ?? false;
 
   const filteredEntries = useMemo(() => {
     if (!entries) return [];
-    if (!sourceFilter) return entries;
-    return entries.filter((e) => e.sourceModule === sourceFilter);
-  }, [entries, sourceFilter]);
+    // In the paginated posted branch the query already applies the status
+    // constraint; in the full-read branches (a source filter, or a non-posted
+    // status) the page owns both filters. Applying them uniformly keeps the two
+    // modes identical and never hides a match on a later page.
+    return entries.filter(
+      (e) =>
+        (!statusFilter || e.status === statusFilter) &&
+        (!sourceFilter || e.sourceModule === sourceFilter),
+    );
+  }, [entries, statusFilter, sourceFilter]);
+
+  const handlePageChange = (next: number) => {
+    if (next === pageIndex) return;
+    if (next > pageIndex) {
+      if (!hasMore) return;
+      setCursorStack((stack) => [...stack, cursor]);
+      setCursor(entriesPage?.nextCursor);
+    } else {
+      const stack = [...cursorStack];
+      const previous = stack.pop();
+      setCursorStack(stack);
+      setCursor(previous);
+    }
+    setPageIndex(next);
+  };
+  const handlePageSizeChange = (size: number) => {
+    setPageSize(size);
+    resetPaging();
+  };
 
   /**
    * Double-entry check over the entries actually on screen. It is the same
@@ -194,7 +235,7 @@ export default function JournalEntriesPage() {
   const handleConfirmReverse = async () => {
     if (!reverseId) return;
     try {
-      await reverseMutation.mutateAsync({ id: reverseId, reversalDate: new Date(reverseDate) });
+      await reverseMutation.mutateAsync({ id: reverseId, reversalDate: new Date(`${reverseDate}T00:00:00`) });
       toast({ type: 'success', title: 'تم العكس', description: 'تم إنشاء القيد العكسي.' });
       setReverseId(null);
     } catch (e: unknown) {
@@ -282,7 +323,7 @@ export default function JournalEntriesPage() {
               <button
                 key={s}
                 type="button"
-                onClick={() => setStatusFilter(s)}
+                onClick={() => { setStatusFilter(s); resetPaging(); }}
                 aria-pressed={selected}
                 className={`${chipBase} ${selected ? chipActive : chipIdle}`}
               >
@@ -301,7 +342,7 @@ export default function JournalEntriesPage() {
               <button
                 key={s}
                 type="button"
-                onClick={() => setSourceFilter(s === 'all' ? '' : s)}
+                onClick={() => { setSourceFilter(s === 'all' ? '' : s); resetPaging(); }}
                 aria-pressed={selected}
                 className={`${chipBase} ${selected ? chipActive : chipIdle}`}
               >
@@ -537,12 +578,14 @@ export default function JournalEntriesPage() {
             );
           })}
           <PaginationControls
-            pageIndex={0}
-            pageCount={-1}
+            pageIndex={pageIndex}
+            // The total is unknown with cursor pagination: one extra page is
+            // offered exactly while the service reports more rows.
+            pageCount={hasMore ? pageIndex + 2 : pageIndex + 1}
             totalItems={-1}
-            pageSize={20}
-            onPageChange={() => {}}
-            onPageSizeChange={() => {}}
+            pageSize={pageSize}
+            onPageChange={handlePageChange}
+            onPageSizeChange={handlePageSizeChange}
           />
         </div>
       )}

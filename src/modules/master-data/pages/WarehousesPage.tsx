@@ -1,6 +1,7 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
+import { deleteField } from 'firebase/firestore';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   useReactTable,
@@ -350,10 +351,21 @@ export default function WarehousesPage() {
   const handleSave = useCallback(async () => {
     const valid = await form.trigger();
     if (!valid) return;
-    const values = form.getValues();
+    const { negativeStockPolicy, ...values } = form.getValues();
+    const allowNegativeStock = policyToPayload(negativeStockPolicy);
     const userId = user?.id ?? '';
     const userEmail = user?.email ?? '';
-    const payload = { ...values, allowNegativeStock: policyToPayload(values.negativeStockPolicy) } as unknown as Record<string, unknown>;
+    // `negativeStockPolicy` is FORM-ONLY and must never reach the document.
+    // Choosing "وراثة" has to REMOVE a stored per-warehouse override, but
+    // `undefined` is dropped by `ignoreUndefinedProperties`, so the old
+    // true/false survived while the UI showed "inherit" - deleteField() is the
+    // only write that actually clears it.
+    const payload = {
+      ...values,
+      ...(editingId
+        ? { allowNegativeStock: allowNegativeStock === undefined ? deleteField() : allowNegativeStock }
+        : allowNegativeStock === undefined ? {} : { allowNegativeStock }),
+    } as unknown as Record<string, unknown>;
     try {
       if (editingId) {
         await updateMutation.mutateAsync({ id: editingId, values: payload, userId, userEmail });

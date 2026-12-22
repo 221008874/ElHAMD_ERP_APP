@@ -562,10 +562,13 @@ export class ProcurementService {
           quantity: item.quantity,
           unit: item.unit,
           unitPrice: item.unitPrice,
-          totalPrice: item.totalPrice,
+          // Re-derive the line total with the same 2-decimal rounding the PO
+          // validator applies: copying the requisition's unrounded value could
+          // make the PO's stored totals disagree with its own lines.
+          totalPrice: Math.round(item.quantity * item.unitPrice * 100) / 100,
         }));
 
-        const subtotal = items.reduce((s, i) => s + i.totalPrice, 0);
+        const subtotal = Math.round(items.reduce((s, i) => s + i.totalPrice, 0) * 100) / 100;
         const total = subtotal;
 
         const ref = doc(ctx.collectionRef(COLLECTIONS.PURCHASE_ORDERS));

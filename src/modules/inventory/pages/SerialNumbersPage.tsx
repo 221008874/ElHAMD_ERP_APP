@@ -318,8 +318,8 @@ export default function SerialNumbersPage() {
       setFormOpen(false);
       setForm({ serialNumber: '', productId: '', warehouseId: '', lotNumber: '' });
       setFormError('');
-    } catch {
-      setFormError('فشل في إنشاء الرقم التسلسلي');
+    } catch (e) {
+      setFormError(toUserMessage(e, { fallback: 'فشل في إنشاء الرقم التسلسلي' }));
     }
   };
 

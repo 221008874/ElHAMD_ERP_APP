@@ -228,7 +228,7 @@ export default function MaintenancePlansPage() {
 
   const assigneeOptions = useMemo(() => {
     const rows = userList?.data ?? [];
-    return [{ value: '', label: 'اختياري' }, ...rows.map((u) => ({ value: u.displayName, label: u.displayName }))];
+    return [{ value: '', label: 'اختياري' }, ...rows.map((u) => ({ value: u.id, label: u.displayName }))];
   }, [userList]);
 
   const visiblePlans = useMemo(() => {
@@ -259,7 +259,7 @@ export default function MaintenancePlansPage() {
       frequency: plan.frequency,
       hoursInterval: plan.hoursInterval != null ? String(plan.hoursInterval) : '',
       estimatedDurationMinutes: String(plan.estimatedDurationMinutes),
-      assignedToName: plan.assignedToName ?? '',
+      assignedToName: plan.assignedTo ?? '',
       taskDescriptions: plan.tasks.map((t) => t.description).join('\n'),
       editingId: plan.id,
     });
@@ -278,7 +278,7 @@ export default function MaintenancePlansPage() {
       return;
     }
     const tasks = taskLines.map((description, index) => ({ id: `task-${index + 1}`, description, stepNumber: index + 1 }));
-    const assignee = (userList?.data ?? []).find((u) => u.displayName === form.assignedToName);
+    const assignee = (userList?.data ?? []).find((u) => u.id === form.assignedToName);
     try {
       if (form.editingId) {
         await updateMutation.mutateAsync({
@@ -290,7 +290,7 @@ export default function MaintenancePlansPage() {
             estimatedDurationMinutes: Number(form.estimatedDurationMinutes) || 0,
             tasks,
             assignedTo: assignee?.id,
-            assignedToName: form.assignedToName || undefined,
+            assignedToName: assignee?.displayName,
           },
         });
       } else {
@@ -305,7 +305,7 @@ export default function MaintenancePlansPage() {
           estimatedDurationMinutes: Number(form.estimatedDurationMinutes) || 0,
           tasks: taskLines.map((description, index) => ({ description, stepNumber: index + 1 })),
           assignedTo: assignee?.id,
-          assignedToName: form.assignedToName || undefined,
+          assignedToName: assignee?.displayName,
         });
       }
       setFormOpen(false);

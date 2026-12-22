@@ -220,6 +220,12 @@ export default function ProductionOrdersPage() {
   const navigate = useNavigate();
   const canWrite = hasPermission('production:write');
   const canApprove = hasPermission('production:approve');
+  // The service requires more than production:write for these transitions:
+  // start/short-close/cancel also need inventory:write, and completion also
+  // needs accounting write+post. Offering them on production:write alone
+  // guaranteed a failure after the click.
+  const canRunInventoryStep = canWrite && hasPermission('inventory:write');
+  const canCompleteOrder = canRunInventoryStep && hasPermission('accounting:write') && hasPermission('accounting:post');
   const { toast } = useToast();
 
   const [search, setSearch] = useState('');
@@ -339,6 +345,11 @@ export default function ProductionOrdersPage() {
           bomId: data.bomId,
           costCenterId: data.costCenterId || undefined,
           warehouseId: data.warehouseId || undefined,
+          // The form collects the open lot to attach this order to, and
+          // ProductionService.createProductionOrder reads it (lot allocation,
+          // lotId/lotNumber on the order) - dropping it here made the select a
+          // no-op.
+          lotId: data.lotId || undefined,
           quantity: data.quantity,
           startDate: data.startDate ? new Date(data.startDate) : undefined,
           assignedTo: data.assignedTo || undefined,
@@ -720,31 +731,31 @@ export default function ProductionOrdersPage() {
               <EyeIcon className="h-4 w-4" />
               تفاصيل
             </button>
-            {row.status === 'pending' && canApprove && (
+            {row.status === 'pending' && canApprove && row.createdBy !== user?.id && (
               <button type="button" onClick={(e) => { e.stopPropagation(); setApproveId(row.id); }} className={cn(rowActionBase, rowActionPrimary)}>
                 <CheckIcon className="h-4 w-4" />
                 موافقة
               </button>
             )}
-            {row.status === 'approved' && canWrite && (
+            {row.status === 'approved' && canRunInventoryStep && (
               <button type="button" onClick={(e) => { e.stopPropagation(); setStartId(row.id); }} className={cn(rowActionBase, rowActionPrimary)}>
                 <PlayIcon className="h-4 w-4" />
                 بدء
               </button>
             )}
-            {(row.status === 'processing' || row.status === 'partially_completed') && canWrite && (
+            {(row.status === 'processing' || row.status === 'partially_completed') && canCompleteOrder && (
               <button type="button" onClick={(e) => { e.stopPropagation(); openComplete(row); }} className={cn(rowActionBase, rowActionPrimary)}>
                 <PackageCheckIcon className="h-4 w-4" />
                 إكمال
               </button>
             )}
-            {(row.status === 'processing' || row.status === 'partially_completed') && canWrite && (
+            {(row.status === 'processing' || row.status === 'partially_completed') && canRunInventoryStep && (
               <button type="button" onClick={(e) => { e.stopPropagation(); setShortCloseId(row.id); setShortCloseReason(''); }} className={cn(rowActionBase, rowActionWarning)}>
                 <ScissorsIcon className="h-4 w-4" />
                 إغلاق مبكر
               </button>
             )}
-            {(row.status === 'pending' || row.status === 'approved' || row.status === 'processing' || row.status === 'partially_completed') && canWrite && (
+            {(row.status === 'pending' || row.status === 'approved' || row.status === 'processing' || row.status === 'partially_completed') && canRunInventoryStep && (
               <button type="button" onClick={(e) => { e.stopPropagation(); setCancelId(row.id); }} className={cn(rowActionBase, rowActionDanger)}>
                 <BanIcon className="h-4 w-4" />
                 إلغاء

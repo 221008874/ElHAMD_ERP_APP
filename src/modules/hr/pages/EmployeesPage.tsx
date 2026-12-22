@@ -36,7 +36,7 @@ import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { accountOption, ensureOption, userOption } from '../../../lib/selectLabels';
-import { monthlyGross, type Employee, type EmployeeStatus } from '../../../types/firebase/employees';
+import { isEmployeePayrollEligible, monthlyGross, type Employee, type EmployeeStatus } from '../../../types/firebase/employees';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { toUserMessage } from '../../../lib/errorMessages';
 import { cn } from '../../../lib/utils';
@@ -424,7 +424,12 @@ export default function EmployeesPage() {
         ];
         if (canWrite) {
           items.push({ label: 'تعديل', onClick: () => openEdit(employee) });
-          items.push({ label: 'حذف', onClick: () => setDeleteId(employee.id), variant: 'destructive' });
+          // The service refuses to delete anyone still on the payroll
+          // (active/on_leave). Offering it anyway turned a guard into a
+          // post-click error.
+          if (!isEmployeePayrollEligible(employee.status)) {
+            items.push({ label: 'حذف', onClick: () => setDeleteId(employee.id), variant: 'destructive' });
+          }
         }
         return <ActionsMenu items={items} />;
       },
@@ -720,12 +725,13 @@ export default function EmployeesPage() {
         <fieldset className="flex flex-col gap-gutter-md">
           <legend className={groupLegend}>1. بيانات الموظف</legend>
           <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
-            <TextField label="كود الموظف" placeholder="EMP-1088" error={form.formState.errors.code?.message} className={warmField} {...form.register('code')} />
+            <TextField label="كود الموظف" placeholder="EMP-1088" disabled={!!editingId} error={form.formState.errors.code?.message} className={warmField} {...form.register('code')} />
             <TextField label="الاسم الكامل" placeholder="مثال: م. خالد عبد الله" error={form.formState.errors.fullName?.message} className={warmField} {...form.register('fullName')} />
             <SelectField
               label="حساب الدخول"
               options={accountOptions}
               placeholder="اختر حساب الدخول"
+              disabled={!!editingId}
               error={form.formState.errors.userId?.message}
               triggerClassName={warmTrigger}
               {...form.register('userId')}

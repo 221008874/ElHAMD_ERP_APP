@@ -769,10 +769,11 @@ export default function AssetsPage() {
         <TextField label="العمر الإنتاجي (سنوات)" type="number" value={form.usefulLifeYears} onChange={(e) => setForm((f) => ({ ...f, usefulLifeYears: e.target.value }))} />
         <TextField label="قيمة الخردة" type="number" value={form.salvageValue} onChange={(e) => setForm((f) => ({ ...f, salvageValue: e.target.value }))} />
         <SelectField label="طريقة الإهلاك" value={form.depreciationMethod} onChange={(e) => setForm((f) => ({ ...f, depreciationMethod: e.target.value as DepreciationMethod }))} options={[
+          // Only the methods the type, firestore.rules and calculateLines
+          // actually support. sum_of_years_digits / units_of_production were
+          // offered here but silently depreciated as declining balance.
           { value: 'straight_line', label: 'القسط الثابت' },
           { value: 'declining_balance', label: 'القسط المتناقص' },
-          { value: 'sum_of_years_digits', label: 'مجموع أرقام السنين' },
-          { value: 'units_of_production', label: 'وحدات الإنتاج' },
         ]} />
         <TextField label="تاريخ بدء الإهلاك" type="date" value={form.depreciationStartDate} onChange={(e) => setForm((f) => ({ ...f, depreciationStartDate: e.target.value }))} />
         <SelectField

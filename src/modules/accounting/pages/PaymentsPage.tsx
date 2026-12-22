@@ -522,7 +522,7 @@ export default function PaymentsPage() {
 
 
     try {
-      await reverseMutation.mutateAsync({ id: reverseId, reversalDate: new Date(reverseDate) });
+      await reverseMutation.mutateAsync({ id: reverseId, reversalDate: new Date(`${reverseDate}T00:00:00`) });
       setReverseId(null);
     } catch (e) {
       const message = toUserMessage(e, { fallback: 'فشل عكس الدفعة' });
@@ -741,7 +741,7 @@ export default function PaymentsPage() {
               </>
             )}
             {canPost && p.status === 'posted' && p.unallocatedAmount > 0.005 && (
-              <button type="button" onClick={() => { setAdvancePaymentId(p.id); setAdvanceInvoiceId(''); setAdvanceAmount(Math.min(p.unallocatedAmount, 1000)); }} aria-label="تطبيق مقدم" title="تطبيق مقدم" className={rowActionClass('info')}>
+              <button type="button" onClick={() => { setAdvancePaymentId(p.id); setAdvanceInvoiceId(''); setAdvanceAmount(p.unallocatedAmount); }} aria-label="تطبيق مقدم" title="تطبيق مقدم" className={rowActionClass('info')}>
                 <Wallet className="h-[18px] w-[18px]" aria-hidden="true" />
               </button>
             )}

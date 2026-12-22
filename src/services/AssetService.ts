@@ -77,11 +77,11 @@ export class AssetService {
     await runBusinessBatch({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.ASSETS, id);
-        const update: Record<string, unknown> = { status, updatedAt: serverTimestamp() };
-        if (status === 'maintenance') {
-          update.lastPreventiveMaintenance = Timestamp.now();
-        }
-        ctx.update(ref, update);
+        // Marking an asset "under maintenance" says nothing about preventive
+        // service: `completeWorkOrder` is the only place that knows a
+        // maintenance job finished, and it stamps the maintenance dates.
+        // Stamping here reset the PM clock on every breakdown flag.
+        ctx.update(ref, { status, updatedAt: serverTimestamp() });
       },
       audit: { action: 'update_status', resource: COLLECTIONS.ASSETS, resourceId: () => id, metadata: { status } },
     });

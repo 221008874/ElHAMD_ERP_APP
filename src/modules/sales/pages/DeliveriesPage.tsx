@@ -216,7 +216,10 @@ export default function DeliveriesPage() {
   const [trackingNumber, setTrackingNumber] = useState('');
   const [returnTarget, setReturnTarget] = useState<Delivery | null>(null);
   const [returnReason, setReturnReason] = useState('');
-  const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>({});
+  const [returnQuantities, setReturnQuantities] = useState<Record<number, number>>({});
+  // A return CREATED but not yet POSTED. Kept so a failed post retries the same
+  // document instead of creating a second draft return.
+  const [pendingReturn, setPendingReturn] = useState<{ id: string; returnNumber: string } | null>(null);
   const [returnNcrId, setReturnNcrId] = useState('');
   const [sorting, setSorting] = useState<SortingState>([]);
   const [printId, setPrintId] = useState<string | null>(null);
@@ -563,11 +566,14 @@ export default function DeliveriesPage() {
 
   const openReturn = (d: Delivery) => {
     setReturnTarget(d);
-    const q: Record<string, number> = {};
-    for (const it of d.items) q[it.productId] = 0;
+    // Keyed by LINE INDEX: two delivery lines of the same product would
+    // otherwise share one quantity and the return would double-count.
+    const q: Record<number, number> = {};
+    d.items.forEach((_, idx) => { q[idx] = 0; });
     setReturnQuantities(q);
     setReturnReason('');
     setReturnNcrId('');
+    setPendingReturn(null);
   };
 
   const table = useReactTable({
@@ -583,36 +589,49 @@ export default function DeliveriesPage() {
 
   const handleCreateReturn = async () => {
     if (!returnTarget) return;
-    const items = returnTarget.items
-      .map((it) => ({ ...it, quantity: returnQuantities[it.productId] ?? 0, totalPrice: (returnQuantities[it.productId] ?? 0) * it.unitPrice }))
-      .filter((it) => it.quantity > 0);
-    if (items.length === 0) {
-      toast({ type: 'error', title: 'خطأ', description: 'حدد كمية موجبة للإرجاع.' });
-      return;
-    }
-    if (!returnReason.trim()) {
-      toast({ type: 'error', title: 'خطأ', description: 'سبب الإرجاع مطلوب.' });
-      return;
+    let created = pendingReturn;
+    if (!created) {
+      const items = returnTarget.items
+        .map((it, idx) => ({ ...it, quantity: returnQuantities[idx] ?? 0, totalPrice: (returnQuantities[idx] ?? 0) * it.unitPrice }))
+        .filter((it) => it.quantity > 0);
+      if (items.length === 0) {
+        toast({ type: 'error', title: 'خطأ', description: 'حدد كمية موجبة للإرجاع.' });
+        return;
+      }
+      if (!returnReason.trim()) {
+        toast({ type: 'error', title: 'خطأ', description: 'سبب الإرجاع مطلوب.' });
+        return;
+      }
+      try {
+        const ret = await createReturn.mutateAsync({
+          deliveryId: returnTarget.id,
+          warehouseId: returnTarget.warehouseId,
+          items,
+          reason: returnReason.trim(),
+          ncrId: returnNcrId || undefined,
+        });
+        created = { id: ret.id, returnNumber: ret.returnNumber };
+        setPendingReturn(created);
+        toast({ type: 'success', title: 'تم إنشاء الإرجاع', description: `تم إنشاء طلب الإرجاع ${ret.returnNumber}.` });
+      } catch (e) {
+        toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء الإرجاع.' }) });
+        return;
+      }
     }
     try {
-      const ret = await createReturn.mutateAsync({
-        deliveryId: returnTarget.id,
-        warehouseId: returnTarget.warehouseId,
-        items,
-        reason: returnReason.trim(),
-        ncrId: returnNcrId || undefined,
-      });
-      toast({ type: 'success', title: 'تم إنشاء الإرجاع', description: `تم إنشاء طلب الإرجاع ${ret.returnNumber}.` });
       // Auto-post for now (financial reversal + stock put-back)
-      try {
-        await postReturn.mutateAsync(ret.id);
-        toast({ type: 'success', title: 'تم ترحيل الإرجاع', description: 'تمت إعادة المخزون وعكس القيد المحاسبي.' });
-      } catch (e) {
-        toast({ type: 'error', title: 'خطأ في الترحيل', description: toUserMessage(e, { fallback: 'فشل ترحيل الإرجاع.' }) });
-      }
+      await postReturn.mutateAsync(created.id);
+      toast({ type: 'success', title: 'تم ترحيل الإرجاع', description: 'تمت إعادة المخزون وعكس القيد المحاسبي.' });
+      setPendingReturn(null);
       setReturnTarget(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء الإرجاع.' }) });
+      // The draft exists; keep the dialog open so the SAME return can be
+      // re-posted (there is no returns list to retry from).
+      toast({
+        type: 'error',
+        title: 'خطأ في الترحيل',
+        description: `تم إنشاء الإرجاع ${created.returnNumber} لكن فشل ترحيله: ${toUserMessage(e, { fallback: 'فشل ترحيل الإرجاع.' })} أعد المحاولة بنفس الزر.`,
+      });
     }
   };
 
@@ -637,7 +656,8 @@ export default function DeliveriesPage() {
             canExport
             getData={() =>
               toBusinessReportData(
-                deliveries.map((d) => ({
+                // Export the FILTERED rows, not the whole collection.
+                filteredDeliveries.map((d) => ({
                   deliveryNumber: d.deliveryNumber,
                   salesOrderId: soNumber(d.salesOrderId),
                   customerId: customerName(d.customerId),
@@ -1058,8 +1078,8 @@ export default function DeliveriesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                  {returnTarget.items.map((it) => (
-                    <tr key={it.productId}>
+                  {returnTarget.items.map((it, idx) => (
+                    <tr key={`${it.productId}-${idx}`}>
                       <td className="px-3 py-2">
                         <span className="block max-w-[240px] truncate" title={`${it.productName} (${it.productCode})`}>{it.productName}</span>
                         <span className="block font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">{it.productCode}</span>
@@ -1072,8 +1092,8 @@ export default function DeliveriesPage() {
                           type="number"
                           min={0}
                           max={it.quantity}
-                          value={returnQuantities[it.productId] ?? 0}
-                          onChange={(e) => setReturnQuantities((prev) => ({ ...prev, [it.productId]: Math.max(0, Number(e.target.value) || 0) }))}
+                          value={returnQuantities[idx] ?? 0}
+                          onChange={(e) => setReturnQuantities((prev) => ({ ...prev, [idx]: Math.max(0, Number(e.target.value) || 0) }))}
                           aria-label={`كمية الإرجاع للمنتج ${it.productName}`}
                           dir="ltr"
                           className="min-h-[44px] w-24 rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-2 font-warm-mono text-warm-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface dark:focus:border-dark-primary"

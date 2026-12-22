@@ -242,7 +242,7 @@ export default function SalesOrdersPage() {
   const canApprove = hasPermission('sales:approve');
   const canWrite = hasPermission('sales:write');
   const { customerName, warehousesMap, warehouseName } = useReferenceData();
-  const usersMap = useUsersMap();
+  const usersMap = useUsersMap(hasPermission('users:read'));
   const { toast } = useToast();
   const fmtCurrency = useFormatCurrency();
   const defaultWarehouseId = useDefaultWarehouseId();
@@ -802,7 +802,10 @@ export default function SalesOrdersPage() {
             canExport
             getData={() =>
               toBusinessReportData(
-                orders.map((o) => ({
+                // Export what the table SHOWS: exporting the whole collection
+                // while a search/status filter is active produced a file that
+                // silently did not match the screen.
+                filteredOrders.map((o) => ({
                   soNumber: o.soNumber,
                   customerId: customerName(o.customerId),
                   status: o.status,

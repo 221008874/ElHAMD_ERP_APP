@@ -14,7 +14,7 @@
     "test:watch": "vitest",
     "dev:e2e": "vite --mode e2e",
     "seed:emulator": "tsx scripts/seed-emulator.ts",
-    "test:e2e": "firebase emulators:exec --project demo-factory-erp --only auth,firestore \"tsx scripts/seed-emulator.ts && playwright test\"",
+    "test:e2e": "firebase emulators:exec --project demo-factory-erp --only auth,firestore \"ERP_SEED_ALLOW=1 ERP_SEED_PROJECT_ID=demo-factory-erp tsx scripts/seed-emulator.ts && playwright test\"",
     "audit:offline": "node audit/static/run-all.mjs",
     "audit:offline:bite": "node audit/static/firestore-io-guard.sandbox.test.mjs",
     "test:unit-only": "vitest run --project unit",

@@ -150,7 +150,14 @@ export default function ChartOfAccountsPage() {
   });
   const deleteRefs = useMemo(() => {
     if (!deleteUsages) return [];
-    return [...deleteUsages.settings, ...deleteUsages.assets.map((t) => `الأصل ${t}`)];
+    // `findAccountUsages` also reports business documents (payments, bank
+    // transactions, employees...). Leaving them out offered a "delete" for an
+    // account the service then refuses, so every refusal reason is listed.
+    return [
+      ...deleteUsages.settings,
+      ...deleteUsages.assets.map((t) => `الأصل ${t}`),
+      ...deleteUsages.documents,
+    ];
   }, [deleteUsages]);
 
   const form = useForm<AccountFormData>({
