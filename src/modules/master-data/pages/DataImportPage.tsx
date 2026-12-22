@@ -161,7 +161,7 @@ export default function DataImportPage() {
             rows={6}
             dir="ltr"
             className="mt-2 w-full rounded-warm border border-light-outline-variant bg-light-surface-container-lowest p-3 font-warm-mono text-warm-mono-sm text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:focus-visible:ring-dark-primary"
-            placeholder="code,name,category,unit,unitPrice,costPrice"
+            placeholder={target.columns.filter((c) => !c.omitFromTemplate).map((c) => c.header).join(',')}
           />
         </div>
 
@@ -172,7 +172,7 @@ export default function DataImportPage() {
               {target.columns.map((c) => (
                 <li key={c.header} className="font-warm-body text-warm-body-sm">
                   <span className="font-warm-mono text-warm-mono-sm" dir="ltr">{c.header}</span>
-                  {' — '}{c.label}{c.required ? ' (مطلوب)' : ' (اختياري)'}
+                  {' — '}{c.label}{c.note ? ` (${c.note})` : c.required ? ' (مطلوب)' : ' (اختياري)'}
                 </li>
               ))}
             </ul>
