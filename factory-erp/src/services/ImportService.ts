@@ -19,6 +19,7 @@
  */
 import { z } from 'zod';
 import { parseCsv, toTable } from '../lib/csv';
+import { nextCode } from '../lib/codeGenerator';
 import { COLLECTIONS } from '../constants/collections';
 import { productFormSchema } from '../schemas/productSchema';
 import { customerFormSchema } from '../schemas/customerSchema';
@@ -43,6 +44,23 @@ export interface ImportColumn {
   label: string;
   required?: boolean;
   example: string;
+  /**
+   * Left out of the downloadable template: the value is not the operator's to
+   * invent (the record code is generated on create). A file that still carries
+   * the column is accepted -- an explicitly supplied value always wins.
+   */
+  omitFromTemplate?: boolean;
+  /** Short Arabic note shown next to the column in the import screen. */
+  note?: string;
+}
+
+/** Hands out a code that is free in the database AND in earlier rows of the file. */
+type CodeAllocator = (prefix: string) => string;
+
+export interface ImportRowContext {
+  /** Values from the target's one-off `preload` lookup. */
+  preloaded: Record<string, string>;
+  allocateCode: CodeAllocator;
 }
 
 interface ImportTarget {
@@ -54,7 +72,7 @@ interface ImportTarget {
   columns: ImportColumn[];
   /** Optional one-off lookup shared by every row (e.g. category name -> id). */
   preload?: () => Promise<Record<string, string>>;
-  map: (row: Record<string, string>, preloaded: Record<string, string>) => Record<string, unknown>;
+  map: (row: Record<string, string>, ctx: ImportRowContext) => Record<string, unknown>;
 }
 
 /**
@@ -93,13 +111,13 @@ const TARGETS: Record<ImportTargetId, ImportTarget> = {
     service: productsService as unknown as ImportableService,
     schema: productFormSchema,
     columns: [
-      { header: 'code', label: 'الكود', required: true, example: 'PRD-100' },
+      { header: 'code', label: 'الكود', example: 'PRD-100', omitFromTemplate: true, note: 'يُنشأ تلقائيًا' },
       { header: 'name', label: 'الاسم', required: true, example: 'صامولة ستانلس 12 مم' },
       { header: 'category', label: 'الفئة (الاسم أو الكود)', required: true, example: 'المواد الخام' },
       { header: 'unit', label: 'الوحدة', required: true, example: 'قطعة' },
       { header: 'unitPrice', label: 'سعر البيع', required: true, example: '12.50' },
       { header: 'costPrice', label: 'سعر التكلفة', required: true, example: '9.75' },
-      { header: 'barcode', label: 'الباركود', example: '6221234567890' },
+      { header: 'barcode', label: 'الباركود', example: '6221234567890', omitFromTemplate: true, note: 'اختياري — يُضاف من شاشة المنتج' },
       { header: 'description', label: 'الوصف', example: 'اختياري' },
     ],
     preload: async () => {
@@ -112,8 +130,8 @@ const TARGETS: Record<ImportTargetId, ImportTarget> = {
       }
       return lookup;
     },
-    map: (row, lookup) => ({
-      code: row.code,
+    map: (row, { preloaded: lookup, allocateCode }) => ({
+      code: optional(row.code) ?? allocateCode('PRD'),
       name: row.name,
       categoryId: lookup[(row.category ?? '').trim().toLowerCase()] ?? row.category,
       unit: row.unit,
@@ -131,7 +149,7 @@ const TARGETS: Record<ImportTargetId, ImportTarget> = {
     service: customersService as unknown as ImportableService,
     schema: customerFormSchema,
     columns: [
-      { header: 'code', label: 'الكود', required: true, example: 'CUST-010' },
+      { header: 'code', label: 'الكود', example: 'CUST-010', omitFromTemplate: true, note: 'يُنشأ تلقائيًا' },
       { header: 'name', label: 'الاسم', required: true, example: 'مجموعة النيل للتجهيزات' },
       { header: 'contactPerson', label: 'جهة الاتصال', required: true, example: 'أحمد سمير' },
       { header: 'phone', label: 'الهاتف', required: true, example: '01001234567' },
@@ -142,8 +160,8 @@ const TARGETS: Record<ImportTargetId, ImportTarget> = {
       { header: 'taxId', label: 'الرقم الضريبي', example: '509-221-774' },
       { header: 'creditLimit', label: 'حد الائتمان', example: '50000' },
     ],
-    map: (row) => ({
-      code: row.code,
+    map: (row, { allocateCode }) => ({
+      code: optional(row.code) ?? allocateCode('CUS'),
       name: row.name,
       contactPerson: row.contactPerson,
       email: row.email ?? '',
@@ -161,7 +179,7 @@ const TARGETS: Record<ImportTargetId, ImportTarget> = {
     service: suppliersService as unknown as ImportableService,
     schema: supplierFormSchema,
     columns: [
-      { header: 'code', label: 'الكود', required: true, example: 'SUP-010' },
+      { header: 'code', label: 'الكود', example: 'SUP-010', omitFromTemplate: true, note: 'يُنشأ تلقائيًا' },
       { header: 'name', label: 'الاسم', required: true, example: 'شركة الدلتا للمعادن' },
       { header: 'contactPerson', label: 'جهة الاتصال', required: true, example: 'خالد الدسوقي' },
       { header: 'phone', label: 'الهاتف', required: true, example: '01119876543' },
@@ -171,8 +189,8 @@ const TARGETS: Record<ImportTargetId, ImportTarget> = {
       { header: 'country', label: 'الدولة', required: true, example: 'مصر' },
       { header: 'taxId', label: 'الرقم الضريبي', example: '310-449-821' },
     ],
-    map: (row) => ({
-      code: row.code,
+    map: (row, { allocateCode }) => ({
+      code: optional(row.code) ?? allocateCode('SUP'),
       name: row.name,
       contactPerson: row.contactPerson,
       email: row.email ?? '',
@@ -189,15 +207,15 @@ const TARGETS: Record<ImportTargetId, ImportTarget> = {
     service: warehousesService as unknown as ImportableService,
     schema: warehouseFormSchema,
     columns: [
-      { header: 'code', label: 'الكود', required: true, example: 'WH-100' },
+      { header: 'code', label: 'الكود', example: 'WH-100', omitFromTemplate: true, note: 'يُنشأ تلقائيًا' },
       { header: 'name', label: 'الاسم', required: true, example: 'مخزن الخامات' },
       { header: 'addressLine1', label: 'العنوان', required: true, example: 'مبنى الإنتاج A' },
       { header: 'city', label: 'المدينة', required: true, example: 'العاشر من رمضان' },
       { header: 'country', label: 'الدولة', required: true, example: 'مصر' },
       { header: 'notes', label: 'ملاحظات', example: 'اختياري' },
     ],
-    map: (row) => ({
-      code: row.code,
+    map: (row, { allocateCode }) => ({
+      code: optional(row.code) ?? allocateCode('WH'),
       name: row.name,
       address: address(row),
       ...(optional(row.notes) ? { notes: optional(row.notes) } : {}),
@@ -213,11 +231,19 @@ export function importTargets(): Array<{ id: ImportTargetId; label: string; colu
   }));
 }
 
-/** A ready-to-edit CSV: the header row plus one example row. */
+/**
+ * A ready-to-edit CSV: the header row plus one example row.
+ *
+ * Columns marked `omitFromTemplate` (the record code, the product barcode) are
+ * left out: asking the operator to invent them is how you get a sheet full of
+ * `1`, `2`, `3` in the code column. The importer still accepts a file that
+ * carries them, and an explicit value wins.
+ */
 export function buildImportTemplate(targetId: ImportTargetId): string {
   const target = TARGETS[targetId];
-  const header = target.columns.map((c) => c.header).join(',');
-  const example = target.columns.map((c) => (c.example.includes(',') ? `"${c.example}"` : c.example)).join(',');
+  const columns = target.columns.filter((c) => !c.omitFromTemplate);
+  const header = columns.map((c) => c.header).join(',');
+  const example = columns.map((c) => (c.example.includes(',') ? `"${c.example}"` : c.example)).join(',');
   return `\uFEFF${header}\n${example}\n`;
 }
 
@@ -286,9 +312,21 @@ export async function previewImport(targetId: ImportTargetId, csvText: string): 
   const preloaded = target.preload ? await target.preload() : {};
   const seenInFile = new Set<string>();
 
+  /**
+   * Codes the generator must skip: everything already stored, plus the codes
+   * handed out to earlier rows of THIS file (otherwise two rows without a code
+   * would both become PRD-101).
+   */
+  const reserved = new Set(existing);
+  const allocateCode: CodeAllocator = (prefix) => {
+    const code = nextCode([...reserved], { prefix });
+    reserved.add(code.toUpperCase());
+    return code;
+  };
+
   const rows: ImportRow[] = table.rows.map((raw, index) => {
     const line = index + 2;
-    const data = target.map(raw, preloaded);
+    const data = target.map(raw, { preloaded, allocateCode });
     const parsed = target.schema.safeParse(data);
     if (!parsed.success) {
       return { line, raw, status: 'error', message: zoneErrorMessage(parsed.error) };
