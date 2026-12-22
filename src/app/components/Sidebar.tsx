@@ -383,6 +383,22 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           </div>
         </div>
       )}
+
+      {/* Developer credit, always at the very bottom of the rail. The mark is
+          white/silver artwork on a transparent background
+          (scripts/remove-logo-background.py), so the light theme inverts it to
+          dark ink and `hue-rotate` restores the blue accent; the dark theme
+          shows it untouched. */}
+      <div className="flex shrink-0 items-center justify-center gap-2 border-t border-light-outline-variant px-3 py-2.5 dark:border-dark-outline-variant">
+        <span className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          تطوير
+        </span>
+        <img
+          src="/boda-logo.png"
+          alt="BODA"
+          className="h-3.5 w-auto opacity-70 invert hue-rotate-180 dark:opacity-80 dark:invert-0 dark:hue-rotate-0"
+        />
+      </div>
     </aside>
   );
 }
