@@ -193,18 +193,10 @@ export class AttendanceService extends BaseEntityService<EmployeeAttendance> {
         const ref = ctx.docRef(this.collectionName, id);
         const snapshot = await ctx.get(ref);
         const existed = snapshot.exists();
-        const before = existed ? { id: snapshot.id, ...snapshot.data() } : null;
-        ctx.set(ref, {
-          employeeId: input.employeeId,
-          date: dateKey(date),
-          status: input.status,
-          workedHours: input.workedHours ?? null,
-          overtimeHours: input.overtimeHours ?? null,
-          notes: input.notes ?? null,
-          corrected: existed,
-          isActive: true,
-          deletedAt: null,
-        });
+        const before: { id: string; createdAt?: unknown; createdBy?: unknown } | null = existed
+          ? { id: snapshot.id, ...snapshot.data() }
+          : null;
+        ctx.set(ref, this.attendancePayload(date, input, before));
         return { before, after: { id, employeeId: input.employeeId, status: input.status } };
       },
       audit: {
@@ -251,34 +243,28 @@ export class AttendanceService extends BaseEntityService<EmployeeAttendance> {
      * only. So the "did this day already have a record?" question is answered by
      * ONE read before any write, rather than a read inside the batch.
      *
-     * Correctness does not depend on it: every write is a `set` on a
-     * deterministic id, so this is an upsert whether or not the set is accurate.
-     * Only the informational `corrected` flag and the reported count depend on it,
-     * and the worst a concurrent writer can do is make that flag stale.
+     * Correctness of the upsert does not depend on it: every write is a `set`
+     * on a deterministic id. The snapshot is also what lets a correction keep
+     * the stored `createdAt`/`createdBy` (the update rule requires them
+     * unchanged), and it feeds the informational `corrected` flag. The worst a
+     * concurrent writer can do is make that flag stale.
      */
-    const existingIds = new Set((await this.listForDate(date)).map((row) => row.id));
+    const existingById = new Map((await this.listForDate(date)).map((row) => [row.id, row]));
 
     for (let index = 0; index < unique.length; index += CHUNK_SIZE) {
       const chunk = unique.slice(index, index + CHUNK_SIZE);
       const chunkCorrections = chunk.filter((entry) =>
-        existingIds.has(attendanceDocId(entry.employeeId, date)),
+        existingById.has(attendanceDocId(entry.employeeId, date)),
       ).length;
 
       await runBusinessBatch({
         operation: async (ctx) => {
           for (const entry of chunk) {
             const id = attendanceDocId(entry.employeeId, date);
-            ctx.set(ctx.docRef(this.collectionName, id), {
-              employeeId: entry.employeeId,
-              date: dateKey(date),
-              status: entry.status,
-              workedHours: entry.workedHours ?? null,
-              overtimeHours: entry.overtimeHours ?? null,
-              notes: entry.notes ?? null,
-              corrected: existingIds.has(id),
-              isActive: true,
-              deletedAt: null,
-            });
+            ctx.set(
+              ctx.docRef(this.collectionName, id),
+              this.attendancePayload(date, entry, existingById.get(id) ?? null),
+            );
           }
           return chunkCorrections;
         },
@@ -296,6 +282,41 @@ export class AttendanceService extends BaseEntityService<EmployeeAttendance> {
     }
 
     return { written, corrected };
+  }
+
+  /**
+   * The document body for one employee-day.
+   *
+   * Two rules-driven details, both of which made a save fail with a bare
+   * "Missing or insufficient permissions":
+   *
+   * - `notes` is OMITTED when empty. `firestore.rules` validates it as an
+   *   optional STRING (`validOptionalString`), so a present `null` is refused.
+   *   (`workedHours`/`overtimeHours` stay null: the attendance schema allows
+   *   null for those explicitly.)
+   * - `createdAt`/`createdBy` are carried over verbatim when correcting an
+   *   existing record. A `set` replaces the whole document and the update rule
+   *   requires both to equal the stored values, so re-stamping them would deny
+   *   every re-save of a day.
+   */
+  private attendancePayload(
+    date: Date,
+    entry: AttendanceEntryInput,
+    existing: { createdAt?: unknown; createdBy?: unknown } | null,
+  ): Record<string, unknown> {
+    return {
+      employeeId: entry.employeeId,
+      date: dateKey(date),
+      status: entry.status,
+      workedHours: entry.workedHours ?? null,
+      overtimeHours: entry.overtimeHours ?? null,
+      ...(entry.notes ? { notes: entry.notes } : {}),
+      corrected: existing !== null,
+      isActive: true,
+      deletedAt: null,
+      ...(existing?.createdAt !== undefined ? { createdAt: existing.createdAt } : {}),
+      ...(existing?.createdBy !== undefined ? { createdBy: existing.createdBy } : {}),
+    };
   }
 
   /** One row per employee: the last duplicate wins, matching the visible sheet. */

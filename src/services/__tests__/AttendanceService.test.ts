@@ -96,7 +96,16 @@ vi.mock('firebase/firestore', () => ({
     const limited = parts.some((part) => typeof part === 'object' && part !== null && '__limit' in part)
       ? rows.slice(0, 1)
       : rows;
-    return { docs: limited.map((data, index) => ({ id: `row-${index}`, data: () => data })) };
+    return {
+      docs: limited.map((data, index) => {
+        const row = data as { id?: string; employeeId?: string; date?: string };
+        return {
+          // Real attendance documents carry the deterministic employee-day id.
+          id: row.id ?? `${row.employeeId ?? 'row'}_${row.date ?? index}`,
+          data: () => data,
+        };
+      }),
+    };
   },
   getDoc: async () => ({ exists: () => false, id: '', data: () => undefined }),
   query: (...parts: unknown[]) => parts,
@@ -218,6 +227,7 @@ describe('AttendanceService.recordDay', () => {
     employeesGetById.mockClear();
     written.length = 0;
     batchRuns = 0;
+    for (const key of Object.keys(docsByDate)) delete docsByDate[key];
   });
 
   it('writes one record per employee and reports the count', async () => {
@@ -283,6 +293,49 @@ describe('AttendanceService.recordDay', () => {
     expect(result.written).toBe(45);
     expect(batchRuns).toBe(3);
     expect(written).toHaveLength(45);
+  });
+
+  // `firestore.rules` validates `notes` as an optional STRING: a present null is
+  // refused, and the whole batch dies with "Missing or insufficient permissions".
+  it('omits an empty note instead of writing null', async () => {
+    await attendanceService.recordDay(
+      new Date(2026, 0, 15),
+      [{ employeeId: 'EMP-0001', status: 'present' }],
+      'u',
+      'u@e.com',
+    );
+    expect(written[0]?.data).not.toHaveProperty('notes');
+  });
+
+  it('keeps a provided note', async () => {
+    await attendanceService.recordDay(
+      new Date(2026, 0, 15),
+      [{ employeeId: 'EMP-0001', status: 'leave', notes: 'إجازة سنوية' }],
+      'u',
+      'u@e.com',
+    );
+    expect(written[0]?.data.notes).toBe('إجازة سنوية');
+  });
+
+  // A `set` replaces the document, and the update rule requires createdAt and
+  // createdBy to equal the stored values. Re-stamping them denied every re-save.
+  it('preserves createdAt/createdBy when correcting an existing day', async () => {
+    docsByDate['2026-01-15'] = [
+      { employeeId: 'EMP-0001', date: '2026-01-15', createdAt: 'CREATED-AT', createdBy: 'first-user' },
+    ];
+    const result = await attendanceService.recordDay(
+      new Date(2026, 0, 15),
+      [{ employeeId: 'EMP-0001', status: 'absent' }],
+      'u',
+      'u@e.com',
+    );
+    expect(result.corrected).toBe(1);
+    expect(written[0]?.data).toMatchObject({
+      createdAt: 'CREATED-AT',
+      createdBy: 'first-user',
+      corrected: true,
+      status: 'absent',
+    });
   });
 });
 
