@@ -20,13 +20,14 @@ const fmtMoney = (n: number) => arNum(n, { minimumFractionDigits: 2, maximumFrac
 const fmtPct = (n: number) => `${arNum(n, { maximumFractionDigits: 1 })}%`;
 
 /**
- * Formula cost sheet (WI: factory mix-sheet parity — الخلطة رقم ٣).
+ * Formula cost sheet for ONE output unit of the BOM.
  *
- * Mirrors the sheet column-for-column: material, quantity, unit price,
- * % share, line total, pack contribution; footer with batch qty/cost,
- * cost per unit and cost per finished pack. Source selector switches
- * between the live BOM and any saved revision snapshot (read-only).
- * The top-share row is highlighted like the sheet's green row.
+ * `BomItem.quantity` is the recipe quantity for one unit of the parent product,
+ * so the sheet prices one production unit — it is not a batch/mix sheet.
+ * Shares are only shown when every line is in the same unit (a mixed-unit share
+ * is meaningless), and a package is priced only from the production unit.
+ * Source selector switches between the live BOM and any saved revision snapshot
+ * (read-only). The top-share row is highlighted when shares are meaningful.
  */
 export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialogProps) {
   const [sourceId, setSourceId] = useState<string>('live');
@@ -58,8 +59,14 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
   }, [bom, sourceId, revisions]);
 
   const sheet = useMemo(
-    () => computeCostSheet(bomItemsToCostInput(source?.items ?? []), { packageSize }),
-    [source, packageSize],
+    () =>
+      computeCostSheet(bomItemsToCostInput(source?.items ?? []), {
+        packageSize,
+        // The package size is stored in the finished product's unit; without
+        // that unit there is no meaningful pack cost.
+        productionUnit: finished?.unit,
+      }),
+    [source, packageSize, finished?.unit],
   );
   const currentPriceOf = (productId: string) => productById.get(productId)?.costPrice;
 
@@ -140,10 +147,12 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
                   <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">المواد الخام</th>
                   <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">الكمية</th>
                   <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">السعر</th>
-                  <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">النسبة %</th>
+                  {sheet.totals.uniformUnits && (
+                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">النسبة %</th>
+                  )}
                   <th scope="col" className="hidden px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant sm:table-cell">الهالك %</th>
                   <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">سعر الخلطة (البند)</th>
-                  {packageSize != null && (
+                  {sheet.totals.costPerPack != null && (
                     <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">
                       مساهمة العبوة{finished?.packageUnit ? ` (${finished.packageUnit})` : ''}
                     </th>
@@ -190,10 +199,10 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
                           </span>
                         )}
                       </td>
-                      <td className="px-3 py-2 text-end font-warm-mono tabular-nums">{fmtPct(r.sharePct)}</td>
+                      <td className="px-3 py-2 text-end font-warm-mono tabular-nums">{r.sharePct == null ? '—' : fmtPct(r.sharePct)}</td>
                       <td className="hidden px-3 py-2 text-end font-warm-mono tabular-nums sm:table-cell">{r.wastePercentage > 0 ? fmtPct(r.wastePercentage) : '—'}</td>
                       <td className="px-3 py-2 text-end font-warm-mono font-medium">{fmtMoney(r.lineTotal)}</td>
-                      {packageSize != null && (
+                      {sheet.totals.costPerPack != null && (
                         <td className="px-3 py-2 text-end font-warm-mono">{r.packShare == null ? '—' : fmtMoney(r.packShare)}</td>
                       )}
                     </tr>
@@ -203,13 +212,15 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
               <tfoot>
                 <tr className="border-t-2 border-light-outline-variant bg-light-surface-container font-semibold dark:border-dark-outline-variant dark:bg-dark-surface-container">
                   <td colSpan={2} className="px-3 py-2">الإجمالي</td>
-                  <td className="px-3 py-2 text-end font-warm-mono">{fmtQty(sheet.totals.totalQty)}</td>
+                  <td className="px-3 py-2 text-end font-warm-mono">{sheet.totals.uniformUnits ? fmtQty(sheet.totals.totalQty) : '—'}</td>
                   <td className="px-3 py-2" />
-                  <td className="px-3 py-2 text-end font-warm-mono tabular-nums">100%</td>
+                  {sheet.totals.uniformUnits && (
+                    <td className="px-3 py-2 text-end font-warm-mono tabular-nums">100%</td>
+                  )}
                   <td className="hidden px-3 py-2 sm:table-cell" />
                   <td className="px-3 py-2 text-end font-warm-mono">{fmtMoney(sheet.totals.totalCost)}</td>
-                  {packageSize != null && (
-                    <td className="px-3 py-2 text-end font-warm-mono">{sheet.totals.costPerPack == null ? '—' : fmtMoney(sheet.totals.costPerPack)}</td>
+                  {sheet.totals.costPerPack != null && (
+                    <td className="px-3 py-2 text-end font-warm-mono">{fmtMoney(sheet.totals.costPerPack)}</td>
                   )}
                 </tr>
               </tfoot>
@@ -217,15 +228,28 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
           </div>
         )}
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {sheet.rows.length > 0 && !sheet.totals.uniformUnits && (
+          <p className="mt-2 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            وحدات المكونات مختلفة ({[...new Set(sheet.rows.map((r) => r.unit).filter(Boolean))].join(' · ')})
+            {' '}— لا تُعرض نسبة الخلط لأن جمع الكميات بوحدات مختلفة بلا معنى. تكلفة الوحدة المنتجة لا تعتمد على هذا الجمع.
+          </p>
+        )}
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <div className="rounded-warm-md border border-light-outline-variant bg-light-surface-container-low p-3 dark:border-dark-outline-variant dark:bg-dark-surface-container">
-            <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">إجمالي الدفعة</p>
+            <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">إجمالي تكلفة المواد</p>
             <p className="font-warm-mono text-lg font-semibold tabular-nums break-words">{fmtMoney(sheet.totals.totalCost)}</p>
+            <p className="mt-1 text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              شامل الهالك: {fmtMoney(sheet.totals.effectiveTotalCost)}
+            </p>
           </div>
           <div className="rounded-warm-md border border-light-outline-variant bg-light-surface-container-low p-3 dark:border-dark-outline-variant dark:bg-dark-surface-container">
-            <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">التكلفة لكل وحدة</p>
+            <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">تكلفة المواد للوحدة المنتجة</p>
             <p className="font-warm-mono text-lg font-semibold tabular-nums break-words">
-              {sheet.totals.costPerUnit == null ? '—' : fmtMoney(sheet.totals.costPerUnit)}
+              {fmtMoney(sheet.totals.materialCostPerProductionUnit)}
+            </p>
+            <p className="mt-1 text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              لكل وحدة واحدة من المنتج{finished?.unit ? ` (${finished.unit})` : ''} — تشمل الهالك
             </p>
           </div>
           <div className="rounded-warm-md border border-light-outline-variant bg-light-surface-container-low p-3 dark:border-dark-outline-variant dark:bg-dark-surface-container">
@@ -234,15 +258,20 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
             </p>
             <p className="font-warm-mono text-lg font-semibold tabular-nums break-words">
               {sheet.totals.costPerPack == null ? (
-                <span className="text-sm font-normal text-light-on-surface-variant dark:text-dark-on-surface-variant">اضبط حجم العبوة على المنتج</span>
+                <span className="text-sm font-normal text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  {packageSize == null
+                    ? 'اضبط حجم العبوة على المنتج'
+                    : 'وحدة المنتج غير محددة — لا يمكن ربط العبوة بوحدة الإنتاج'}
+                </span>
               ) : (
                 fmtMoney(sheet.totals.costPerPack)
               )}
             </p>
-          </div>
-          <div className="rounded-warm-md border border-light-outline-variant bg-light-surface-container-low p-3 dark:border-dark-outline-variant dark:bg-dark-surface-container">
-            <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">شامل الهالك</p>
-            <p className="font-warm-mono text-lg font-semibold tabular-nums break-words">{fmtMoney(sheet.totals.effectiveTotalCost)}</p>
+            {sheet.totals.costPerPack != null && packageSize != null && (
+              <p className="mt-1 text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {fmtQty(packageSize)} {finished?.unit ?? ''} للعبوة
+              </p>
+            )}
           </div>
         </div>
         </div>
