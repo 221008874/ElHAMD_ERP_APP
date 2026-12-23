@@ -1,4 +1,5 @@
 import { useMemo, useState, type ChangeEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { FileUp, Download, CheckCircle2, AlertTriangle, XCircle, Loader2 } from 'lucide-react';
 import { useAuthStore } from '../../../stores/authStore';
 import { useToast } from '../../../components/feedback/toast/Toast';
@@ -12,6 +13,8 @@ import {
   type ImportPreview,
   type ImportTargetId,
 } from '../../../services/ImportService';
+import { buildImportWorkbook, readImportWorkbook } from '../../../lib/importWorkbook';
+import { downloadBlob } from '../../../lib/document/exportDocument';
 import { toUserMessage } from '../../../lib/errorMessages';
 
 const STATUS_STYLE: Record<string, { chip: string; label: string; Icon: typeof CheckCircle2 }> = {
@@ -31,7 +34,12 @@ const STATUS_STYLE: Record<string, { chip: string; label: string; Icon: typeof C
  */
 export default function DataImportPage() {
   const targets = useMemo(() => importTargets(), []);
-  const [targetId, setTargetId] = useState<ImportTargetId>('products');
+  const [searchParams] = useSearchParams();
+  const [targetId, setTargetId] = useState<ImportTargetId>(() => {
+    // Deep-link from a master-data page ("استيراد جماعي"), e.g. ?target=products.
+    const requested = searchParams.get('target');
+    return targets.some((t) => t.id === requested) ? (requested as ImportTargetId) : 'products';
+  });
   const [csvText, setCsvText] = useState('');
   const [fileName, setFileName] = useState('');
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -49,24 +57,38 @@ export default function DataImportPage() {
     setProgress(null);
   };
 
+  /**
+   * Excel and CSV both land in `csvText`: the preview/import pipeline is the
+   * same for both, so an Excel upload is validated and written exactly like a
+   * CSV one (no second, looser path).
+   */
   const onFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
     setFileName(file.name);
-    setCsvText(await file.text());
-    reset();
+    try {
+      const isExcel = /\.(xlsx|xlsm)$/i.test(file.name);
+      setCsvText(isExcel ? await readImportWorkbook(await file.arrayBuffer()) : await file.text());
+      reset();
+    } catch (err) {
+      setCsvText('');
+      reset();
+      toast({ title: 'تعذّرت قراءة الملف', description: toUserMessage(err), type: 'error' });
+    }
   };
 
-  const downloadTemplate = () => {
+  const downloadExcelTemplate = async () => {
+    try {
+      const { filename, blob } = await buildImportWorkbook(target);
+      downloadBlob(blob, filename);
+    } catch (err) {
+      toast({ title: 'تعذّر إنشاء القالب', description: toUserMessage(err), type: 'error' });
+    }
+  };
+
+  const downloadCsvTemplate = () => {
     const blob = new Blob([buildImportTemplate(targetId)], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `import-${targetId}-template.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 0);
+    downloadBlob(blob, `import-${targetId}-template.csv`);
   };
 
   const doPreview = async () => {
@@ -94,7 +116,12 @@ export default function DataImportPage() {
         (done, total) => setProgress({ done, total }),
       );
       setOutcome(result);
-      setPreview(await previewImport(targetId, csvText));
+      // Clear the loaded file: importing it twice would create duplicates,
+      // because a file without a code column gets a fresh generated code per
+      // row on every import. The outcome below keeps the per-line report.
+      setPreview(null);
+      setCsvText('');
+      setFileName('');
       toast({
         title: 'انتهى الاستيراد',
         description: `تم إنشاء ${result.created} سجل${result.failed.length ? ` · فشل ${result.failed.length}` : ''}`,
@@ -115,17 +142,26 @@ export default function DataImportPage() {
         <div className="min-w-0">
           <h1 className="font-warm-headline text-warm-headline-lg">استيراد البيانات</h1>
           <p className="mt-gutter-xs font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            استيراد ملف CSV إلى البيانات الرئيسية. يتم التحقق من كل صف بنفس قواعد النماذج، ولا يُكتب أي سجل قبل المعاينة.
+            استيراد ملف Excel أو CSV إلى البيانات الرئيسية. يتم التحقق من كل صف بنفس قواعد النماذج، ولا يُكتب أي سجل قبل المعاينة.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={downloadTemplate}
-          className="inline-flex min-h-[44px] items-center gap-gutter-xs rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md font-warm-label text-warm-label-md text-light-on-surface transition-colors hover:bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
-        >
-          <Download className="h-4 w-4" aria-hidden="true" />
-          تنزيل قالب {target.label}
-        </button>
+        <div className="flex flex-wrap items-center gap-gutter-sm">
+          <button
+            type="button"
+            onClick={() => void downloadExcelTemplate()}
+            className="inline-flex min-h-[44px] items-center gap-gutter-xs rounded-warm bg-light-primary px-gutter-md font-warm-label text-warm-label-md text-light-on-primary transition-colors hover:bg-light-primary-container dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container"
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            تنزيل قالب Excel — {target.label}
+          </button>
+          <button
+            type="button"
+            onClick={downloadCsvTemplate}
+            className="inline-flex min-h-[44px] items-center gap-gutter-xs rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md font-warm-label text-warm-label-md text-light-on-surface transition-colors hover:bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
+          >
+            CSV
+          </button>
+        </div>
       </header>
 
       <section className="grid gap-gutter-lg rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg dark:border-dark-outline-variant dark:bg-dark-surface-container md:grid-cols-2">
@@ -137,14 +173,17 @@ export default function DataImportPage() {
         />
 
         <div className="flex flex-col gap-2">
-          <label htmlFor="import-file" className="font-warm-label text-warm-label-lg">ملف CSV</label>
+          <label htmlFor="import-file" className="font-warm-label text-warm-label-lg">ملف Excel أو CSV</label>
           <input
             id="import-file"
             type="file"
-            accept=".csv,text/csv"
+            accept=".csv,.xlsx,.xlsm,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={(e) => void onFile(e)}
             className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-warm-body text-warm-body-sm file:me-3 file:rounded-warm file:border-0 file:bg-light-surface-container file:px-3 file:py-1.5 file:font-warm-label file:text-warm-label-sm dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:file:bg-dark-surface-container-high"
           />
+          <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            الصيغ المدعومة: xlsx أو csv. تُقرأ ورقة العمل الأولى فقط.
+          </span>
           {fileName && (
             <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
               {fileName} · {csvText.length} حرف
@@ -168,6 +207,9 @@ export default function DataImportPage() {
         <div className="md:col-span-2">
           <details className="rounded-warm border border-light-outline-variant p-3 dark:border-dark-outline-variant">
             <summary className="cursor-pointer font-warm-label text-warm-label-md">الأعمدة المتوقعة</summary>
+            <p className="mt-1 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              قالب Excel يتضمن الأعمدة التي تُدخلها يدويًا فقط؛ الأكواد والمعرّفات تُولَّد تلقائيًا عند الحفظ.
+            </p>
             <ul className="mt-2 grid gap-1 sm:grid-cols-2">
               {target.columns.map((c) => (
                 <li key={c.header} className="font-warm-body text-warm-body-sm">

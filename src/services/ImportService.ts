@@ -97,6 +97,25 @@ export function parseNumberCell(raw: string): number | string {
 const optional = (value: string | undefined): string | undefined =>
   value && value.trim() !== '' ? value.trim() : undefined;
 
+/**
+ * Item type from a spreadsheet cell: accepts the stored enum value or the
+ * Arabic label an operator would actually type. Anything else is passed
+ * through verbatim so the schema reports it against the row instead of the
+ * import silently dropping the classification.
+ */
+export function itemTypeCell(raw: string): string {
+  const byInput: Record<string, string> = {
+    'مادة خام': 'raw_material',
+    raw_material: 'raw_material',
+    'نصف مصنّع': 'semi_finished',
+    semi_finished: 'semi_finished',
+    'منتج نهائي': 'finished_product',
+    finished_product: 'finished_product',
+  };
+  const trimmed = raw.trim();
+  return byInput[trimmed.toLowerCase()] ?? trimmed;
+}
+
 const address = (row: Record<string, string>) => ({
   line1: row.addressLine1 ?? '',
   city: row.city ?? '',
@@ -122,7 +141,13 @@ const TARGETS: Record<ImportTargetId, ImportTarget> = {
       { header: 'unit', label: 'الوحدة', required: true, example: 'قطعة' },
       { header: 'unitPrice', label: 'سعر البيع', required: true, example: '12.50' },
       { header: 'costPrice', label: 'سعر التكلفة', required: true, example: '9.75' },
-      { header: 'barcode', label: 'الباركود', example: '6221234567890', omitFromTemplate: true, note: 'اختياري — يُضاف من شاشة المنتج' },
+      {
+        header: 'itemType',
+        label: 'نوع الصنف',
+        example: 'مادة خام',
+        note: 'اختياري — مادة خام / نصف مصنّع / منتج نهائي (اتركه فارغًا للتصنيف لاحقًا)',
+      },
+      { header: 'barcode', label: 'الباركود', example: '6221234567890', note: 'اختياري' },
       { header: 'description', label: 'الوصف', example: 'اختياري' },
     ],
     preload: async () => {
@@ -142,6 +167,7 @@ const TARGETS: Record<ImportTargetId, ImportTarget> = {
       unit: row.unit,
       unitPrice: parseNumberCell(row.unitPrice ?? ''),
       costPrice: parseNumberCell(row.costPrice ?? ''),
+      ...(optional(row.itemType) ? { itemType: itemTypeCell(row.itemType!) } : {}),
       ...(optional(row.barcode) ? { barcode: optional(row.barcode) } : {}),
       ...(optional(row.description) ? { description: optional(row.description) } : {}),
     }),
@@ -239,10 +265,11 @@ export function importTargets(): Array<{ id: ImportTargetId; label: string; colu
 /**
  * A ready-to-edit CSV: the header row plus one example row.
  *
- * Columns marked `omitFromTemplate` (the record code, the product barcode) are
- * left out: asking the operator to invent them is how you get a sheet full of
- * `1`, `2`, `3` in the code column. The importer still accepts a file that
- * carries them, and an explicit value wins.
+ * Columns marked `omitFromTemplate` (the record code) are left out: asking the
+ * operator to invent a code is how you get a sheet full of `1`, `2`, `3` in the
+ * code column. The importer still accepts a file that carries them, and an
+ * explicit value wins. The Excel template (`lib/importWorkbook`) applies the
+ * same rule but carries no example row.
  */
 export function buildImportTemplate(targetId: ImportTargetId): string {
   const target = TARGETS[targetId];
