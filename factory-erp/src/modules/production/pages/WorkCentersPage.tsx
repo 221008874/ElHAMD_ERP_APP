@@ -267,7 +267,7 @@ export default function WorkCentersPage() {
               type="search"
               value={search}
               onChange={(e) => handleSearch(e.target.value)}
-              placeholder="بحث بالكود أو اسم مركز العمل..."
+              placeholder="بحث بكود مركز العمل..."
               className={cn(toolbarControl, 'ps-10 pe-gutter-md [&::-webkit-search-cancel-button]:appearance-none')}
             />
             {search && (

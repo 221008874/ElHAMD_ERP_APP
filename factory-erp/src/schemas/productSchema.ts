@@ -21,6 +21,14 @@ export const productFormSchema = z.object({
   unitPrice: z.number({ message: 'سعر الوحدة مطلوب' }).min(0, 'سعر الوحدة يجب أن يكون أكبر من أو يساوي صفر'),
   costPrice: z.number({ message: 'تكلفة الوحدة مطلوبة' }).min(0, 'تكلفة الوحدة يجب أن تكون أكبر من أو يساوي صفر'),
   abcClass: z.enum(['A', 'B', 'C']).optional(),
+  /**
+   * What the item is in the material flow. Required: it is what keeps raw
+   * materials out of the finished-product pickers (and vice versa). Legacy
+   * documents without it stay selectable everywhere until re-saved.
+   */
+  itemType: z.enum(['raw_material', 'semi_finished', 'finished_product'], {
+    message: 'نوع الصنف مطلوب (مادة خام / نصف مصنّع / منتج نهائي)',
+  }),
   description: z.string().optional(),
   barcode: z.string().optional(),
   notes: z.string().optional(),

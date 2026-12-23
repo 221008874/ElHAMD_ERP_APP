@@ -26,7 +26,8 @@ import type { LotComponentLine } from '../types/firebase/production_lots';
 import { productionLotService } from './ProductionLotService';
 import type { ProductionRouting } from '../types/firebase/production_routings';
 import { Permissions } from '../constants/permissions';
-import { AccountingPostingError } from '../types/errors';
+import { AccountingPostingError, ActionRequiredError } from '../types/errors';
+import { NEXT_STEP } from '../lib/errorAction';
 import type { JournalEntryStatus } from '../types/firebase/journal_entries';
 import type { AccountingEvent } from '../types/firebase/accounting_events';
 import { resolvePostingAccounts, accountIdsOfLines } from './postingAccounts';
@@ -411,16 +412,21 @@ export class ProductionService {
 
     const bom = await this.boms.getById(data.bomId);
     if (!bom) {
-      throw new Error(`BOM not found: ${data.bomId}. Create and activate a BOM before raising a production order.`);
+      throw new ActionRequiredError(
+        `BOM not found: ${data.bomId}. Create and activate a BOM before raising a production order.`,
+        NEXT_STEP.boms,
+      );
     }
     if (bom.status !== 'active') {
-      throw new Error(
+      throw new ActionRequiredError(
         `BOM "${bom.name}" (version ${bom.version}) is ${bom.status}, not active. Only an active BOM may drive a production order.`,
+        NEXT_STEP.boms,
       );
     }
     if (bom.productId !== data.productId) {
-      throw new Error(
+      throw new ActionRequiredError(
         `BOM "${bom.name}" (version ${bom.version}) belongs to a different product than the production order. Select the product the BOM was built for.`,
+        NEXT_STEP.boms,
       );
     }
     // The window check the ROUTING gets on the very next block (M16), applied to
@@ -441,8 +447,9 @@ export class ProductionService {
     // further down, below the routing checks.
     const orderAsOf = data.startDate ?? new Date();
     if (!(bomWindow.from <= orderAsOf.getTime() && orderAsOf.getTime() <= bomWindow.to)) {
-      throw new Error(
+      throw new ActionRequiredError(
         `BOM "${bom.name}" (version ${bom.version}) is not effective on ${orderAsOf.toISOString().slice(0, 10)}. Use a BOM whose effective window covers the order start date.`,
+        NEXT_STEP.boms,
       );
     }
 
@@ -463,25 +470,28 @@ export class ProductionService {
     let routing: ProductionRouting | null = null;
     if (data.routingId) {
       routing = await routingService.getById(data.routingId);
-      if (!routing) throw new Error('Routing not found');
+      if (!routing) throw new ActionRequiredError('Routing not found', NEXT_STEP.routings);
       // M16: an explicitly selected routing is a promise that its steps, work
       // centers and standard costs apply to THIS order. An inactive routing
       // carries superseded standard costs; a routing for another product would
       // build stages against the wrong work centers and expected costs.
       if (routing.status !== 'active') {
-        throw new Error(
+        throw new ActionRequiredError(
           `Routing "${routing.name}" (version ${routing.version}) is ${routing.status}, not active. Only an active routing may drive a production order.`,
+          NEXT_STEP.routings,
         );
       }
       if (routing.productId !== data.productId) {
-        throw new Error(
+        throw new ActionRequiredError(
           `Routing "${routing.name}" (version ${routing.version}) belongs to a different product than the production order. Select the routing for ${data.productId}.`,
+          NEXT_STEP.routings,
         );
       }
       const windowCheck = ProductionService.routingWindowCovers(routing, startDate ?? new Date());
       if (!windowCheck) {
-        throw new Error(
+        throw new ActionRequiredError(
           `Routing "${routing.name}" (version ${routing.version}) is not effective on ${(startDate ?? new Date()).toISOString().slice(0, 10)}. Use a routing whose effective window covers the order start date.`,
+          NEXT_STEP.routings,
         );
       }
     } else {
@@ -790,8 +800,9 @@ export class ProductionService {
     const warehouseId = order.warehouseId;
     if (!warehouseId) {
       if (required) {
-        throw new Error(
+        throw new ActionRequiredError(
           `Production order ${order.orderNumber} has no warehouse, so its material cannot be held. Set the warehouse on the order before starting it — otherwise the shortage will only surface at completion, after the batch has run.`,
+          NEXT_STEP.productionOrders,
         );
       }
       return null;

@@ -1,31 +1,38 @@
-import { useMemo, useState, useCallback } from 'react';
+import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import {
   useReactTable,
   getCoreRowModel,
   flexRender,
   type ColumnDef,
 } from '@tanstack/react-table';
-import { CalendarDays, CheckCircle2, Lock, RefreshCw, Save, Users } from 'lucide-react';
+import { AlertTriangle, CalendarDays, CheckCircle2, Lock, RefreshCw, Save, Users } from 'lucide-react';
 import { useAuthStore } from '../../../stores/authStore';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { SelectField } from '../../../components/forms/SelectField';
+import { DocumentExportMenu } from '../../../components/feedback/DocumentExportMenu';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import {
   useAttendanceForDate,
   usePayrollEligibleEmployees,
+  usePendingAttendanceDays,
   useRecordAttendanceDay,
 } from '../../../hooks/useEmployees';
+import { attendanceService } from '../../../services/AttendanceService';
+import { notifyUsers } from '../../../services/NotificationFanout';
 import { dateFromKey, dateKey, type AttendanceStatus, type EmployeeAttendance } from '../../../types/firebase/attendance';
 import type { Employee } from '../../../types/firebase/employees';
 import { toUserMessage } from '../../../lib/errorMessages';
+import { fmtDateLong } from '../../../lib/arLocale';
 import { cn } from '../../../lib/utils';
-
-const STATUS_LABEL: Record<AttendanceStatus, string> = {
-  present: 'حاضر',
-  absent: 'غائب',
-  leave: 'إجازة',
-  holiday: 'عطلة',
-};
+import {
+  ATTENDANCE_STATUS_LABEL as STATUS_LABEL,
+  buildAttendanceRegisterReport,
+} from '../hrReports';
+import {
+  markAttendanceReminderSent,
+  pendingAttendanceMessage,
+  shouldSendAttendanceReminder,
+} from '../attendanceReminder';
 
 const STATUS_OPTIONS = (Object.entries(STATUS_LABEL) as Array<[AttendanceStatus, string]>).map(
   ([value, label]) => ({ value, label }),
@@ -89,11 +96,26 @@ export default function AttendancePage() {
 
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('hr:write');
+  // Mirrors the server's fanout capability: hr:write (a broadcast capability)
+  // or settings:write (the admin capability). A read-only user cannot notify.
+  const canNotify = canWrite || hasPermission('settings:write');
+  const canExport =
+    hasPermission('documents:read') ||
+    (hasPermission('reports:read') && hasPermission('reports:export'));
   const { toast } = useToast();
 
   const { data: employees, isLoading: loadingEmployees, error: employeesError, refetch: refetchEmployees } = usePayrollEligibleEmployees();
   const { data: recorded, isLoading: loadingRecorded, error: recordedError, refetch: refetchRecorded } = useAttendanceForDate(day);
+  const { data: pendingData } = usePendingAttendanceDays();
+  const pendingDays = useMemo(() => pendingData ?? [], [pendingData]);
   const recordDay = useRecordAttendanceDay();
+
+  /** Switch the sheet's day and drop drafts that belonged to the old day. */
+  const selectDay = useCallback((key: string) => {
+    setDay(key);
+    setDraft({});
+    setHoursDraft({});
+  }, []);
 
   const recordedByEmployee = useMemo(() => {
     const map = new Map<string, EmployeeAttendance>();
@@ -175,6 +197,61 @@ export default function AttendancePage() {
       });
     }
   }, [data, statusFor, overtimeFor, recordDay, day, user, toast]);
+
+  /* ── Missing-day warnings ────────────────────────────────────────────────
+   * A day with no records is not an error, so nothing throws and no query
+   * fails: it is a silent gap that quietly corrupts payroll. It therefore has
+   * to be announced (banner + toast + bell notification), not inferred.
+   */
+  const dayUnsaved = recorded !== undefined && recorded.length === 0;
+  const reminderStorage = typeof window === 'undefined' ? null : window.localStorage;
+
+  // Bell notification, at most once per day per user per browser.
+  useEffect(() => {
+    if (!user || !canNotify || pendingDays.length === 0) return;
+    if (!shouldSendAttendanceReminder(reminderStorage, today, user.id)) return;
+    markAttendanceReminderSent(reminderStorage, today, user.id);
+    void notifyUsers({
+      permissions: ['hr:write'],
+      excludeUserIds: [user.id],
+      title: 'تنبيه: أيام حضور غير مسجَّلة',
+      message: pendingAttendanceMessage(pendingDays),
+      type: 'warning',
+      link: '/hr/attendance',
+    });
+  }, [canNotify, pendingDays, reminderStorage, today, user]);
+
+  // Inline warning, once per distinct pending set per mount.
+  const toastedPendingRef = useRef('');
+  useEffect(() => {
+    if (pendingDays.length === 0) return;
+    const signature = pendingDays.join(',');
+    if (toastedPendingRef.current === signature) return;
+    toastedPendingRef.current = signature;
+    toast({
+      type: 'warning',
+      title: 'أيام حضور غير مسجَّلة',
+      description: pendingAttendanceMessage(pendingDays),
+    });
+  }, [pendingDays, toast]);
+
+  /**
+   * Export the register for the selected month up to the selected day.
+   * Resolved at export time: the range may hold weeks of records, and reading
+   * them during render would export a stale snapshot.
+   */
+  const getExportData = useCallback(async () => {
+    const selected = dateFromKey(day);
+    const from = new Date(selected.getFullYear(), selected.getMonth(), 1);
+    const records = await attendanceService.listForRange(from, selected);
+    const employeesById = new Map((employees ?? []).map((employee) => [employee.id, employee]));
+    return buildAttendanceRegisterReport({
+      records,
+      employeesById,
+      from: dateKey(from),
+      to: day,
+    });
+  }, [day, employees]);
 
   const columns = useMemo<ColumnDef<SheetRow>[]>(() => [
     {
@@ -276,14 +353,15 @@ export default function AttendancePage() {
               type="date"
               max={today}
               value={day}
-              onChange={(event) => {
-                setDay(event.target.value);
-                setDraft({});
-                setHoursDraft({});
-              }}
+              onChange={(event) => selectDay(event.target.value)}
               className={dateControl}
             />
           </label>
+          <DocumentExportMenu
+            getData={getExportData}
+            canExport={canExport}
+            disabledReason="تحتاج صلاحية documents:read أو reports:read + reports:export للتصدير"
+          />
           {canWrite && (
             <button
               type="button"
@@ -298,11 +376,72 @@ export default function AttendancePage() {
         </div>
       </header>
 
+      {/* Missed days: working days with nothing saved. Each opens its sheet,
+          where every employee defaults to حاضر for review before saving. */}
+      {pendingDays.length > 0 && (
+        <section
+          role="alert"
+          aria-live="polite"
+          className="flex items-start gap-gutter-md rounded-warm-md border border-light-warning/50 bg-light-warning-container p-gutter-md text-light-on-warning-container dark:border-dark-warning/50 dark:bg-dark-warning-container dark:text-dark-on-warning-container"
+        >
+          <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <h2 className="font-warm-headline text-warm-title-md">
+              يوجد {pendingDays.length} يوم عمل بدون تسجيل حضور
+            </h2>
+            <p className="mt-1 font-warm-body text-warm-body-sm">
+              افتح كل يوم، راجع حضور الموظفين (القيمة الافتراضية لكل موظف: حاضر) ثم احفظ.
+            </p>
+            <div className="mt-gutter-sm flex max-h-40 flex-wrap gap-2 overflow-y-auto">
+              {pendingDays.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => selectDay(key)}
+                  className={cn(
+                    headerButton,
+                    'min-h-9 border-light-warning/50 bg-light-surface-container-lowest px-3 text-light-on-surface',
+                    day === key && 'ring-2 ring-light-warning dark:ring-dark-warning',
+                  )}
+                >
+                  <CalendarDays className="h-4 w-4" aria-hidden="true" />
+                  {fmtDateLong(dateFromKey(key))}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* The selected day has no records at all (today, or a day outside the
+          pending window). Announced because it is silent otherwise. */}
+      {dayUnsaved && !pendingDays.includes(day) && (
+        <div
+          role="status"
+          className="flex items-start gap-gutter-sm rounded-warm-md border border-light-warning/40 bg-light-warning-container/60 p-gutter-md font-warm-body text-warm-body-sm text-light-on-warning-container dark:border-dark-warning/40 dark:bg-dark-warning-container/60 dark:text-dark-on-warning-container"
+        >
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <div>
+            <p className="font-warm-label text-warm-label-lg">
+              لم يُسجَّل حضور يوم <bdi dir="ltr" className="font-warm-mono">{day}</bdi> بعد
+            </p>
+            <p>
+              {canWrite
+                ? 'القيم الافتراضية (حاضر) معروضة لكل الموظفين — راجعها ثم اضغط «حفظ حضور اليوم».'
+                : 'ولا تملك صلاحية الحفظ (hr:write) لتصحيحه.'}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Permission / read-only notice */}
       {!canWrite && (
-        <div className="inline-flex w-fit items-center gap-1 rounded bg-light-warning-container px-3 py-1 font-warm-label text-warm-label-sm text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container">
-          <Lock className="h-4 w-4" aria-hidden="true" />
-          للقراءة فقط — لا تملك صلاحية التعديل
+        <div className="flex items-start gap-gutter-sm rounded-warm-md border border-light-warning/40 bg-light-warning-container/60 p-gutter-md font-warm-body text-warm-body-sm text-light-on-warning-container dark:border-dark-warning/40 dark:bg-dark-warning-container/60 dark:text-dark-on-warning-container">
+          <Lock className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <div>
+            <p className="font-warm-label text-warm-label-lg">لا تملك صلاحية حفظ الحضور (hr:write)</p>
+            <p>يمكنك العرض فقط — أبلغ مسؤول الموارد البشرية عند الحاجة إلى تسجيل أو تعديل الحضور.</p>
+          </div>
         </div>
       )}
 

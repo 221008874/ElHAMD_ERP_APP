@@ -34,7 +34,8 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { isCodeTakenError, nextCode } from '../../../lib/codeGenerator';
 import { translateError } from '../../../lib/surfaceError';
 import { registerNumber } from '../../../lib/formNumber';
-import type { Product } from '../../../types/firebase/products';
+import type { Product, ProductItemType } from '../../../types/firebase/products';
+import { PRODUCT_ITEM_TYPES, PRODUCT_ITEM_TYPE_LABELS } from '../../../types/firebase/products';
 import { toUserMessage } from '../../../lib/errorMessages';
 import { cn } from '../../../lib/utils';
 
@@ -220,6 +221,26 @@ export default function ProductsPage() {
 
   const [searchParams, setSearchParams] = useSearchParams();
 
+  /**
+   * Type filter for the list, and the default for a new item.
+   *
+   * Seeded from `?itemType=` so the two "add places" (raw materials / finished
+   * products) can be linked to directly from anywhere in the app.
+   *
+   * NOTE ON SCOPE: filtering happens on the LOADED PAGE, because
+   * `where('itemType', '==', …)` alongside `deletedAt` + `orderBy(name)` needs a
+   * `products(deletedAt, itemType, name)` composite that is not deployed (a
+   * missing index fails the whole read, i.e. an empty list). The page says so
+   * when a filter is active instead of pretending the list is complete.
+   */
+  const initialTypeFilter = (() => {
+    const raw = searchParams.get('itemType');
+    if (raw === 'unclassified') return 'unclassified' as const;
+    if (raw && (PRODUCT_ITEM_TYPES as readonly string[]).includes(raw)) return raw as ProductItemType;
+    return 'all' as const;
+  })();
+  const [typeFilter, setTypeFilter] = useState<'all' | ProductItemType | 'unclassified'>(initialTypeFilter);
+
   const { data: listData, isLoading, error, refetch } = useProductList({
     search: search || undefined,
     searchField,
@@ -265,7 +286,7 @@ export default function ProductsPage() {
 
   const form = useForm<ProductFormData>({
     resolver: zodResolver(productFormSchema),
-    defaultValues: { code: '', name: '', categoryId: '', unit: '', baseUnit: '', uomConversions: [], supplierId: '', abcClass: undefined, description: '', barcode: '', notes: '', packageSize: undefined, packageUnit: '' },
+    defaultValues: { code: '', name: '', categoryId: '', unit: '', baseUnit: '', uomConversions: [], supplierId: '', abcClass: undefined, itemType: undefined, description: '', barcode: '', notes: '', packageSize: undefined, packageUnit: '' },
   });
   const suppliersMap = useSuppliersMap();
   const supplierOptions = useMemo(
@@ -320,11 +341,11 @@ export default function ProductsPage() {
     [categoryMap],
   );
 
-  const openCreate = useCallback(() => {
+  const openCreate = useCallback((presetType?: ProductItemType) => {
     setEditingId(null);
     setCategorySearch('');
     const autoCode = nextCode((listData?.data ?? []).map((p) => p.code), { prefix: 'PRD' });
-    form.reset({ code: autoCode, name: '', categoryId: '', unit: '', baseUnit: '', uomConversions: [], supplierId: '', abcClass: undefined, description: '', barcode: '', notes: '', packageSize: undefined, packageUnit: '' });
+    form.reset({ code: autoCode, name: '', categoryId: '', unit: '', baseUnit: '', uomConversions: [], supplierId: '', abcClass: undefined, itemType: presetType, description: '', barcode: '', notes: '', packageSize: undefined, packageUnit: '' });
     setFormOpen(true);
   }, [form, listData, setFormOpen]);
 
@@ -352,6 +373,7 @@ export default function ProductsPage() {
       unitPrice: prod.unitPrice,
       costPrice: prod.costPrice,
       abcClass: prod.abcClass,
+      itemType: prod.itemType,
       description: prod.description ?? '',
       barcode: prod.barcode ?? '',
       notes: prod.notes ?? '',
@@ -385,10 +407,11 @@ export default function ProductsPage() {
   const createRequested = searchParams.get('create') === '1';
 
   // Deep link (quick-create FAB, dashboard): ?create=1 opens the same create
-  // dialog as the page's own create button, then the param is consumed.
+  // dialog as the page's own create button, then the param is consumed. A type
+  // filter in the URL pre-selects that type in the form.
   useEffect(() => {
     if (createRequested && canWrite && !formOpen) {
-      openCreate();
+      openCreate(typeFilter === 'all' || typeFilter === 'unclassified' ? undefined : typeFilter);
       setFormOpen(true);
       clearCreateParam();
     }
@@ -512,6 +535,25 @@ export default function ProductsPage() {
     },
     { accessorKey: 'unit', header: 'الوحدة' },
     {
+      id: 'itemType',
+      header: 'النوع',
+      cell: ({ row }) => {
+        const type = row.original.itemType;
+        return type ? (
+          <span className="inline-flex whitespace-nowrap rounded-full bg-light-surface-container-high px-2.5 py-0.5 font-warm-label text-warm-label-sm text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant">
+            {PRODUCT_ITEM_TYPE_LABELS[type]}
+          </span>
+        ) : (
+          // Unclassified rows stay selectable everywhere, so they are called
+          // out rather than silently treated as one of the three types.
+          <span title="لم يُصنَّف بعد — يظهر في كل قوائم الاختيار حتى تصنيفه" className="inline-flex whitespace-nowrap rounded-full bg-light-warning-container px-2.5 py-0.5 font-warm-label text-warm-label-sm text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container">
+            غير مصنّف
+          </span>
+        );
+      },
+      meta: { className: 'whitespace-nowrap' },
+    },
+    {
       accessorKey: 'unitPrice',
       header: 'سعر الوحدة',
       enableSorting: true,
@@ -566,8 +608,21 @@ export default function ProductsPage() {
   const pageCount = listData?.hasMore ? page + 2 : page + 1;
   const displayPageCount = Math.max(pageCount, 1);
 
+  /**
+   * The type filter is applied to the loaded page (see `typeFilter` above): a
+   * server-side equality would need an index that is not deployed. The note
+   * rendered with the filter says so, so a filtered list is never mistaken for
+   * the whole catalogue.
+   */
+  const allPageRows = listData?.data ?? [];
+  const filteredPageRows = typeFilter === 'all'
+    ? allPageRows
+    : typeFilter === 'unclassified'
+      ? allPageRows.filter((p) => !p.itemType)
+      : allPageRows.filter((p) => p.itemType === typeFilter);
+
   const table = useReactTable({
-    data: listData?.data ?? [],
+    data: filteredPageRows,
     columns,
     state: { sorting, pagination: { pageIndex: page, pageSize } },
     onSortingChange: setSorting,
@@ -602,6 +657,7 @@ export default function ProductsPage() {
     { label: 'الاسم', value: detailsProduct.name },
     { label: 'الفئة', value: categoryLabelOf(detailsProduct.categoryId).label },
     { label: 'الوحدة', value: detailsProduct.unit },
+    { label: 'نوع الصنف', value: detailsProduct.itemType ? PRODUCT_ITEM_TYPE_LABELS[detailsProduct.itemType] : 'غير مصنّف' },
     { label: 'الوحدة الأساسية للمخزون', value: detailsProduct.baseUnit ?? detailsProduct.unit },
     {
       label: 'تحويلات الوحدات',
@@ -647,13 +703,25 @@ export default function ProductsPage() {
           </p>
         </div>
         {canWrite && (
-          <button
-            type="button"
-            onClick={() => { openCreate(); handleFormOpenChange(true); }}
-            className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary"
-          >
-            <span>إضافة صنف جديد</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-gutter-sm">
+            {/* Two entry points, one per material-flow side: the form opens
+                with the type already chosen, so raw materials and finished
+                products are added from their own place. */}
+            <button
+              type="button"
+              onClick={() => { openCreate('raw_material'); handleFormOpenChange(true); }}
+              className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-lg font-warm-label text-warm-label-lg text-light-on-surface transition-colors hover:bg-light-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high dark:focus-visible:ring-dark-primary"
+            >
+              <span>إضافة مادة خام</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { openCreate('finished_product'); handleFormOpenChange(true); }}
+              className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary"
+            >
+              <span>إضافة منتج نهائي</span>
+            </button>
+          </div>
         )}
       </header>
 
@@ -677,6 +745,23 @@ export default function ProductsPage() {
             >
               <option value="name">بالاسم</option>
               <option value="code">بالكود</option>
+            </select>
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="products-type-filter" className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              نوع الصنف
+            </label>
+            <select
+              id="products-type-filter"
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value as typeof typeFilter)}
+              className="min-h-[44px] rounded-warm border border-light-outline-variant bg-light-surface px-3 font-warm-body text-warm-body-md text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface dark:text-dark-on-surface dark:focus:border-dark-primary dark:focus-visible:ring-dark-primary"
+            >
+              <option value="all">كل الأنواع</option>
+              {PRODUCT_ITEM_TYPES.map((type) => (
+                <option key={type} value={type}>{PRODUCT_ITEM_TYPE_LABELS[type]}</option>
+              ))}
+              <option value="unclassified">غير مصنّف</option>
             </select>
           </div>
           <div className="relative min-w-[240px] flex-1">
@@ -711,6 +796,15 @@ export default function ProductsPage() {
           <span>تحديث</span>
         </button>
       </section>
+
+      {/* Page-scoped filter notice: the type equality cannot run server-side
+          without a composite index that is not deployed, so the filter only
+          sees the loaded page. Said out loud rather than implied. */}
+      {typeFilter !== 'all' && (
+        <p className="rounded-warm-md border border-light-warning/40 bg-light-warning-container px-gutter-md py-gutter-sm font-warm-body text-warm-body-sm text-light-on-warning-container dark:border-dark-warning/40 dark:bg-dark-warning-container dark:text-dark-on-warning-container">
+          تصفية النوع مطبقة على الصفحة المحمّلة فقط. استخدم البحث أو انتقل بين الصفحات للوصول إلى بقية الأصناف.
+        </p>
+      )}
 
       {/* Error card */}
       {effectiveError ? (
@@ -1046,17 +1140,27 @@ export default function ProductsPage() {
               </button>
             </div>
           </fieldset>
-          <SelectField
-            label="فئة الجرد الدوري (ABC)"
-            options={[
-              { value: '', label: 'بدون تصنيف (تُعامل كـ C)' },
-              { value: 'A', label: 'A — جرد متكرر' },
-              { value: 'B', label: 'B — جرد متوسط' },
-              { value: 'C', label: 'C — جرد متباعد' },
-            ]}
-            value={form.watch('abcClass') ?? ''}
-            onChange={(e) => form.setValue('abcClass', (e.target.value || undefined) as 'A' | 'B' | 'C' | undefined)}
-          />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <SelectField
+              label="نوع الصنف"
+              options={PRODUCT_ITEM_TYPES.map((type) => ({ value: type, label: PRODUCT_ITEM_TYPE_LABELS[type] }))}
+              placeholder="اختر النوع..."
+              error={form.formState.errors.itemType?.message}
+              hint="مادة خام تُشترى وتُستهلك، نصف مصنّع يُنتج ويُستهلك، منتج نهائي يُنتج ويُباع."
+              {...form.register('itemType')}
+            />
+            <SelectField
+              label="فئة الجرد الدوري (ABC)"
+              options={[
+                { value: '', label: 'بدون تصنيف (تُعامل كـ C)' },
+                { value: 'A', label: 'A — جرد متكرر' },
+                { value: 'B', label: 'B — جرد متوسط' },
+                { value: 'C', label: 'C — جرد متباعد' },
+              ]}
+              value={form.watch('abcClass') ?? ''}
+              onChange={(e) => form.setValue('abcClass', (e.target.value || undefined) as 'A' | 'B' | 'C' | undefined)}
+            />
+          </div>
           <TextAreaField label="الوصف" error={form.formState.errors.description?.message} {...form.register('description')} />
           <TextAreaField label="ملاحظات" error={form.formState.errors.notes?.message} {...form.register('notes')} />
         </>

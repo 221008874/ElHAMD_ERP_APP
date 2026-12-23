@@ -74,11 +74,11 @@ const LOADING_TIMEOUT_MS = 15_000;
  */
 // Display-only predicate exported for unit tests; no state, hooks, or behavior.
 // eslint-disable-next-line react-refresh/only-export-components
-export function deliveryMatchesSearch(d: Delivery, rawSearch: string): boolean {
+export function deliveryMatchesSearch(d: Delivery, rawSearch: string, resolveCustomerName?: (id: string) => string): boolean {
   const trimmed = rawSearch.trim();
   if (!trimmed) return true;
   if (d.id === trimmed) return true;
-  return [d.deliveryNumber, d.salesOrderId, d.customerId, d.status, d.warehouseId, d.carrier ?? '', d.trackingNumber ?? '']
+  return [d.deliveryNumber, d.salesOrderId, d.customerId, resolveCustomerName?.(d.customerId) ?? '', d.status, d.warehouseId, d.carrier ?? '', d.trackingNumber ?? '']
     .join(' ')
     .toLowerCase()
     .includes(trimmed.toLowerCase());
@@ -555,8 +555,8 @@ export default function DeliveriesPage() {
   const filteredDeliveries = useMemo(() => {
     const list = deliveries ?? [];
     if (!search.trim()) return list;
-    return list.filter((d) => deliveryMatchesSearch(d, search));
-  }, [deliveries, search]);
+    return list.filter((d) => deliveryMatchesSearch(d, search, customerName));
+  }, [deliveries, search, customerName]);
 
   const handleComplete = useCallback(async () => {
     if (!completeTarget) return;

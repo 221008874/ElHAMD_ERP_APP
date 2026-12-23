@@ -334,9 +334,12 @@ export function CommandPalette({ open, onOpenChange, onShowShortcuts }: CommandP
                 }`}
               >
                 {item.kind === 'route' ? <NavIcon name={item.icon} /> : item.icon}
-                <span className="min-w-0 flex-1 truncate font-warm-body text-warm-body-md">{item.label}</span>
+                <span className="min-w-0 flex-1 truncate font-warm-body text-warm-body-md" title={item.label}>{item.label}</span>
                 {item.hint && (
-                  <span className="shrink-0 truncate font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  // Same rule as every option row: audit/context text truncates
+                  // before the primary label does. `shrink-0` with no bound let a
+                  // long hint squeeze `item.label` to an unreadable stub.
+                  <span className="min-w-0 max-w-[40%] shrink truncate font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={item.hint}>
                     {item.hint}
                   </span>
                 )}

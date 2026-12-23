@@ -27,6 +27,7 @@ import { useFormatCurrency, useCurrencySymbol } from '../../../hooks/useCurrency
 import { pushModal, popModal, isTopModal, createModalId } from '../../../lib/modalStack';
 import { cn } from '../../../lib/utils';
 import type { Quotation, QuotationItem, QuotationStatus } from '../../../types/firebase/quotations';
+import { filterProductsForUse } from '../../../types/firebase/products';
 import { computeQuotationTotals } from '../../../services/SalesService';
 import { toUserMessage } from '../../../lib/errorMessages';
 
@@ -354,16 +355,16 @@ export default function QuotationsPage() {
     const term = search.trim().toLowerCase();
     if (!term) return list;
     return list.filter((q) =>
-      [q.quoteNumber, q.customerId, q.status]
+      [q.quoteNumber, q.customerId, customerName(q.customerId), q.status, ...q.items.map((it) => it.productName ?? '')]
         .join(' ')
         .toLowerCase()
         .includes(term),
     );
-  }, [quotations, search, statusFilter]);
+  }, [quotations, search, statusFilter, customerName]);
 
   const productOptions = useMemo(
     () =>
-      (productsData?.data ?? [])
+      filterProductsForUse(productsData?.data ?? [], 'sellable')
         .filter((p) => p.isActive)
         .map((p) => productOption(p)),
     [productsData],

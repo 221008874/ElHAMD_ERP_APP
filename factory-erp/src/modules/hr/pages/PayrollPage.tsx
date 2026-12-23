@@ -4,6 +4,7 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { DocumentExportMenu } from '../../../components/feedback/DocumentExportMenu';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useChartOfAccounts } from '../../accounting/hooks/useAccounts';
@@ -20,6 +21,7 @@ import { payrollPeriodKey, type PayrollPaymentMethod, type PayrollRun } from '..
 import { parseDateOnly, toDateInputValue } from '../../../services/dateCompatibility';
 import { arDate, fmtNum as arNum } from '../../../lib/arLocale';
 import { toUserMessage } from '../../../lib/errorMessages';
+import { buildPayrollRunReport } from '../hrReports';
 
 const PAGE_SIZE = 10;
 
@@ -154,6 +156,11 @@ export default function PayrollPage() {
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('hr:write');
   const canApprove = hasPermission('hr:approve');
+  // Documents are exported through the audit gate: either the document
+  // authority, or the report pair, must be held or the audit POST is refused.
+  const canExport =
+    hasPermission('documents:read') ||
+    (hasPermission('reports:read') && hasPermission('reports:export'));
   // Approval posts a journal entry, so the service requires the accounting
   // authorities too. Offering the button to an approver without them produced a
   // click that could only fail.
@@ -585,6 +592,11 @@ export default function PayrollPage() {
               <StatusBadge
                 status={selected.status}
                 className={selected.status === 'approved' ? APPROVED_PILL : DRAFT_PILL}
+              />
+              <DocumentExportMenu
+                getData={() => buildPayrollRunReport(selected)}
+                canExport={canExport}
+                disabledReason="تحتاج صلاحية documents:read أو reports:read + reports:export للتصدير"
               />
             </div>
             {selected.status === 'approved' && (

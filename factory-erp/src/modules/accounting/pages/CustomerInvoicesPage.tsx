@@ -52,8 +52,9 @@ import { statusLabelAr } from '../../../components/data-display/statusLabelsAr';
 // `n.toLocaleString()` in this file rendered LATIN digits while the reports and
 // the detail drawer rendered Arabic-Indic, so the same 1,150 read two different
 // ways depending on the screen it appeared on.
-import { fmtCurrency, toDateSafe } from '../../../lib/arLocale';
+import { fmtCurrency, fmtNum, toDateSafe } from '../../../lib/arLocale';
 import type { CustomerInvoiceStatus, CustomerInvoiceLine, CustomerInvoice } from '../../../types/firebase/customer_invoices';
+import { filterProductsForUse } from '../../../types/firebase/products';
 import { DocumentChain } from '../../../components/documents/DocumentChain';
 import { toUserMessage } from '../../../lib/errorMessages';
 import { cn } from '../../../lib/utils';
@@ -290,7 +291,8 @@ export default function CustomerInvoicesPage() {
   [customers]);
 
   const productOptions = useMemo(() => {
-    const rows = productList?.data ?? [];
+    // What an invoice to a customer can bill: the SELLABLE side.
+    const rows = filterProductsForUse(productList?.data ?? [], 'sellable');
     return [{ value: '', label: 'اختر المنتج' }, ...rows.map(p => ({ ...productOption({ id: p.id, code: p.code, name: p.name, unit: p.unit }), code: p.code, name: p.name }))];
   }, [productList]);
 
@@ -604,27 +606,77 @@ export default function CustomerInvoicesPage() {
   const cancelDescription = cancelInv
     ? `سيتم إلغاء الفاتورة ${cancelInv.invoiceNumber} للعميل ${cancelInv.customerName} بمبلغ ${fmtCurrency(cancelInv.total)} ${cancelInv.currency} (المتبقي ${fmtCurrency(cancelInv.balance)} ${cancelInv.currency}). ستصبح حالتها ملغي.`
     : 'سيتم إلغاء الفاتورة المحددة (—). ستصبح حالتها ملغي.';
+  const detailsCurrency = detailsInv?.currency ?? '';
+  const amountRows: Array<{ label: string; value: number; strong?: boolean; tone?: 'warning' | 'success' }> = detailsInv ? [
+    { label: 'الصافي قبل الخصم والضريبة', value: detailsInv.subtotal },
+    { label: 'الخصم', value: detailsInv.discountTotal },
+    { label: 'الضريبة', value: detailsInv.taxTotal },
+    { label: 'الإجمالي', value: detailsInv.total, strong: true },
+    { label: 'المدفوع', value: detailsInv.paidAmount },
+    // A remaining balance is actionable (collect it); a settled one is not.
+    { label: 'المتبقي', value: detailsInv.balance, strong: true, tone: detailsInv.balance > 0.005 ? 'warning' : 'success' },
+  ] : [];
   const detailsFields: DetailField[] = detailsInv ? [
-    { label: 'رقم الفاتورة', value: detailsInv.invoiceNumber },
-    { label: 'العميل', value: detailsInv.customerName },
-    ...(detailsInv.customerTaxId ? [{ label: 'الرقم الضريبي للعميل', value: detailsInv.customerTaxId }] : []),
-    { label: 'تاريخ الفاتورة', value: formatDate(detailsInv.invoiceDate) },
-    { label: 'تاريخ الاستحقاق', value: formatDate(detailsInv.dueDate) },
-    { label: 'العملة', value: detailsInv.currency },
-    { label: 'الصافي قبل الخصم والضريبة', value: `${fmtCurrency(detailsInv.subtotal)} ${detailsInv.currency}` },
-    { label: 'الخصم', value: `${fmtCurrency(detailsInv.discountTotal)} ${detailsInv.currency}` },
-    { label: 'الضريبة', value: `${fmtCurrency(detailsInv.taxTotal)} ${detailsInv.currency}` },
-    { label: 'الإجمالي', value: `${fmtCurrency(detailsInv.total)} ${detailsInv.currency}` },
-    { label: 'المدفوع', value: `${fmtCurrency(detailsInv.paidAmount)} ${detailsInv.currency}` },
-    { label: 'المتبقي', value: `${fmtCurrency(detailsInv.balance)} ${detailsInv.currency}` },
-    { label: 'الحالة', value: <InvoiceStatusPill status={detailsInv.status} /> },
-    ...(detailsInv.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsInv.postedEntryId}`} className="inline-flex items-center gap-1 text-primary hover:underline">عرض القيد<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="inline-block rtl:scale-x-[-1]"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg></Link> }] : []),
-    { label: 'رقم التوصيلة', value: detailsInv.deliveryNumber ?? '-' },
-    { label: 'رقم أمر البيع', value: detailsInv.salesOrderNumber ?? '-' },
-    { label: 'الأصناف', value: detailsInv.lines.map(l => `${l.productName} ×${l.quantity} بسعر ${fmtCurrency(l.unitPrice)} = ${fmtCurrency(l.totalPrice)}${(l.discountAmount ?? 0) > 0 ? ` (خصم ${fmtCurrency(l.discountAmount ?? 0)})` : ''}${(l.taxAmount ?? 0) > 0 ? ` (ضريبة ${fmtCurrency(l.taxAmount ?? 0)})` : ''}`).join('؛ ') || '-' },
-     { label: 'ملاحظات', value: detailsInv.notes ?? '-' },
-     { label: 'سلسلة المستندات', value: <DocumentChain documentId={detailsInv.id} documentType="customer_invoice" /> },
-   ] : [];
+    // ── The document itself ──────────────────────────────────────────────
+    { section: 'بيانات الفاتورة', label: 'رقم الفاتورة', value: detailsInv.invoiceNumber },
+    { section: 'بيانات الفاتورة', label: 'العميل', value: detailsInv.customerName },
+    ...(detailsInv.customerTaxId ? [{ section: 'بيانات الفاتورة', label: 'الرقم الضريبي للعميل', value: detailsInv.customerTaxId }] : []),
+    { section: 'بيانات الفاتورة', label: 'تاريخ الفاتورة', value: formatDate(detailsInv.invoiceDate) },
+    { section: 'بيانات الفاتورة', label: 'تاريخ الاستحقاق', value: formatDate(detailsInv.dueDate) },
+    // ── Lifecycle ────────────────────────────────────────────────────────
+    { section: 'الحالة', label: 'الحالة', value: <InvoiceStatusPill status={detailsInv.status} /> },
+    ...(detailsInv.postedEntryId ? [{ section: 'الحالة', label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsInv.postedEntryId}`} className="inline-flex items-center gap-1 text-primary hover:underline">عرض القيد<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="inline-block rtl:scale-x-[-1]"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg></Link> }] : []),
+    // ── Money: one card, currency stated once, balance toned ─────────────
+    { section: 'المبالغ', label: 'الملخص', wide: true, value: (
+      <dl className="overflow-hidden rounded-warm border border-light-outline-variant dark:border-dark-outline-variant">
+        {detailsCurrency ? (
+          <div className="flex items-center justify-between gap-3 bg-light-surface-container px-3 py-1.5 dark:bg-dark-surface-container">
+            <dt className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">العملة</dt>
+            <dd className="font-warm-mono text-warm-mono-sm" dir="ltr">{detailsCurrency}</dd>
+          </div>
+        ) : null}
+        <div className="divide-y divide-light-outline-variant/60 dark:divide-dark-outline-variant/60">
+          {amountRows.map((row) => (
+            <div key={row.label} className="flex items-baseline justify-between gap-3 px-3 py-2">
+              <dt className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{row.label}</dt>
+              <dd className={cn(
+                'font-warm-mono text-warm-mono-md tabular-nums',
+                row.strong && 'font-semibold',
+                row.tone === 'warning' && 'text-light-warning dark:text-dark-warning',
+                row.tone === 'success' && 'text-light-success dark:text-dark-success',
+              )}>
+                <bdi dir="ltr">{fmtCurrency(row.value)}</bdi>
+              </dd>
+            </div>
+          ))}
+        </div>
+      </dl>
+    ) },
+    // ── Lines ────────────────────────────────────────────────────────────
+    { section: 'الأصناف', label: `الأصناف (${detailsInv.lines.length})`, wide: true, value: detailsInv.lines.length === 0 ? '-' : (
+      <ul className="divide-y divide-light-outline-variant/70 overflow-hidden rounded-warm border border-light-outline-variant dark:divide-dark-outline-variant/70 dark:border-dark-outline-variant">
+        {detailsInv.lines.map((line, index) => (
+          <li key={`${line.id}-${index}`} className="flex items-start justify-between gap-3 px-3 py-2">
+            <div className="min-w-0">
+              <p className="truncate font-warm-body text-warm-body-md" title={line.productName}>{line.productName}</p>
+              <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <bdi dir="ltr">{fmtNum(line.quantity)}</bdi> {line.unit} × <bdi dir="ltr">{fmtCurrency(line.unitPrice)}</bdi>
+                {(line.discountAmount ?? 0) > 0 ? <> · خصم <bdi dir="ltr">{fmtCurrency(line.discountAmount ?? 0)}</bdi></> : null}
+                {(line.taxAmount ?? 0) > 0 ? <> · ضريبة <bdi dir="ltr">{fmtCurrency(line.taxAmount ?? 0)}</bdi></> : null}
+              </p>
+            </div>
+            <bdi dir="ltr" className="shrink-0 font-warm-mono text-warm-mono-md font-semibold tabular-nums">{fmtCurrency(line.totalPrice)}</bdi>
+          </li>
+        ))}
+      </ul>
+    ) },
+    // ── What it is tied to ───────────────────────────────────────────────
+    { section: 'الربط', label: 'رقم التوصيلة', value: detailsInv.deliveryNumber ?? '-' },
+    { section: 'الربط', label: 'رقم أمر البيع', value: detailsInv.salesOrderNumber ?? '-' },
+    // ── References ───────────────────────────────────────────────────────
+    { section: 'المراجع', label: 'ملاحظات', wide: true, value: detailsInv.notes ?? '-' },
+    { section: 'المراجع', label: 'سلسلة المستندات', wide: true, value: <DocumentChain documentId={detailsInv.id} documentType="customer_invoice" /> },
+  ] : [];
 
   const printInv = printId ? invoices?.find((i) => i.id === printId) : undefined;
   const fmtMoney = (n: number) => `${fmtCurrency(n)} ${printInv?.currency ?? ''}`.trim();
@@ -712,7 +764,7 @@ export default function CustomerInvoicesPage() {
               type="search"
               value={search}
               onChange={e => { setSearch(e.target.value); resetPaging(); }}
-              placeholder="بحث برقم الفاتورة أو اسم العميل..."
+              placeholder="بحث برقم الفاتورة..."
               className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface pe-3 ps-10 font-warm-body text-warm-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none dark:border-dark-outline-variant dark:bg-dark-surface dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus:border-dark-primary"
             />
           </div>

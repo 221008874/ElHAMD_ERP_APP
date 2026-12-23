@@ -393,6 +393,7 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
             options={filteredBomOptions}
             placeholder={noBomForProduct ? 'لا توجد قائمة مواد نشطة لهذا المنتج' : 'اختر قائمة المواد'}
             error={errors.bomId?.message}
+            hint="وصفة لوحدة واحدة من المنتج — تُضرب في الكمية أدناه."
             triggerClassName={warmControlClass}
             {...register('bomId')}
           />
@@ -415,6 +416,7 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
             type="number"
             step="any"
             className={warmControlClass}
+            hint="عدد الوحدات المطلوب إنتاجها — تُضرب بها كميات قائمة المواد."
             error={errors.quantity?.message}
             {...register('quantity', registerNumber)}
           />

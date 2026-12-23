@@ -71,7 +71,7 @@ describe('BomForm line-unit hint vs the completion guard', () => {
       { productId: 'sugar', productCode: 'PRD-002', productName: 'سكر', quantity: 9.143, unit: 'جرام', unitCost: 25 },
     ]);
 
-    await waitFor(() => expect(screen.getByLabelText('الكمية')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText('الكمية لكل وحدة')).toBeInTheDocument());
     expect(hintText() ?? '').not.toContain('لا يوجد تحويل معلن');
     expect(hintText() ?? '').not.toContain('أضف التحويل في بطاقة المنتج');
   });
@@ -113,7 +113,7 @@ describe('BomForm line-unit hint vs the completion guard', () => {
       { productId: 'sugar', productCode: 'PRD-002', productName: 'سكر', quantity: 2, unit: 'كجم', unitCost: 25 },
     ]);
 
-    await waitFor(() => expect(screen.getByLabelText('الكمية')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText('الكمية لكل وحدة')).toBeInTheDocument());
     expect(hintText()).toBeNull();
   });
 
@@ -145,7 +145,7 @@ describe('BomForm line-unit hint vs the completion guard', () => {
         { productId, productCode: productId, productName: product.name, quantity: 1, unit, unitCost: 1 },
       ]);
 
-      await waitFor(() => expect(screen.getByLabelText('الكمية')).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByLabelText('الكمية لكل وحدة')).toBeInTheDocument());
       const flagged = (hintText() ?? '').includes('لا يوجد تحويل معلن');
       const resolvable = tryFactorToBase(product, unit) !== null;
 
@@ -177,10 +177,10 @@ describe('BomForm line-row layout', () => {
       { productId: 'oil', productCode: 'PRD-003', productName: 'زيت سرير', quantity: 1, unit: 'كجم', unitCost: 105 },
     ]);
 
-    await waitFor(() => expect(screen.getAllByLabelText('الكمية')).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByLabelText('الكمية لكل وحدة')).toHaveLength(2));
 
-    // Each line is its own grid container.
-    const rows = screen.getAllByLabelText('الكمية').map((el) => el.closest('.grid'));
+    // Each line's numeric fields sit in their own 2-up grid container.
+    const rows = screen.getAllByLabelText('الكمية لكل وحدة').map((el) => el.closest('.grid'));
     expect(rows).toHaveLength(2);
     for (const row of rows) {
       const cls = row!.className;
@@ -188,7 +188,9 @@ describe('BomForm line-row layout', () => {
       // The reflow the old fixed-width flex row could not do.
       expect(cls).toContain('grid-cols-1');
       expect(cls).toContain('sm:grid-cols-2');
-      expect(cls).toContain('lg:grid-cols-[');
+      // The regression: a VIEWPORT-based six-track template inside a
+      // `max-w-2xl` dialog left the product select ~14px wide.
+      expect(cls).not.toContain('lg:grid-cols-[');
     }
   });
 
@@ -198,7 +200,7 @@ describe('BomForm line-row layout', () => {
       { productId: 'oil', productCode: 'PRD-003', productName: 'زيت سرير', quantity: 1, unit: 'كجم', unitCost: 105 },
     ]);
 
-    await waitFor(() => expect(screen.getAllByLabelText('الكمية')).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByLabelText('الكمية لكل وحدة')).toHaveLength(2));
 
     // A bare "إزالة" gives an accessible name of "إزالة", which is what made it
     // indistinguishable from a Cancel. The per-line label makes the target and
@@ -214,7 +216,7 @@ describe('BomForm line-row layout', () => {
       { productId: 'sugar', productCode: 'PRD-002', productName: 'سكر', quantity: 1, unit: 'كجم', unitCost: 25 },
     ]);
 
-    await waitFor(() => expect(screen.getByLabelText('الكمية')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText('الكمية لكل وحدة')).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: /^إزالة بند / })).not.toBeInTheDocument();
   });
 });
@@ -232,9 +234,9 @@ describe('BomForm numeric inputs are RTL-safe', () => {
       { productId: 'sugar', productCode: 'PRD-002', productName: 'سكر', quantity: 9.143, unit: 'كجم', unitCost: 25, wastePercentage: 5 },
     ]);
 
-    await waitFor(() => expect(screen.getByLabelText('الكمية')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText('الكمية لكل وحدة')).toBeInTheDocument());
 
-    const numericLabels = ['الكمية', 'تكلفة الوحدة', 'نسبة الهدر %'];
+    const numericLabels = ['الكمية لكل وحدة', 'تكلفة الوحدة', 'نسبة الهدر %'];
     for (const label of numericLabels) {
       const input = screen.getByLabelText(label);
       // The digit run must not inherit RTL.

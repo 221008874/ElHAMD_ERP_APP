@@ -912,7 +912,7 @@ export default function PaymentsPage() {
               type="search"
               value={search}
               onChange={e => { setSearch(e.target.value); resetPaging(); }}
-              placeholder="بحث برقم الدفعة أو الطرف المقابل..."
+              placeholder="بحث برقم الدفعة..."
               className={cn(fieldClass, 'pe-10')}
             />
           </div>

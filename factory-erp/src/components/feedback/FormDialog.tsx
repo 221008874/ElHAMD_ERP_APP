@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { createPortal } from 'react-dom';
 import { cn } from '../../lib/utils';
 import { pushModal, popModal, isTopModal, createModalId, type ModalId } from '../../lib/modalStack';
+import { actionForMessage } from '../../lib/errorAction';
+import { ErrorActionLink } from './ErrorActionLink';
 
 interface FormDialogProps {
   open: boolean;
@@ -261,8 +263,14 @@ export function FormDialog({
         </div>
 
         {error && (
-          <div role="alert" aria-live="assertive" className="mx-6 mb-4 rounded-warm bg-light-error-container px-4 py-3 font-warm-body text-warm-body-sm text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container">
-            {error}
+          <div role="alert" aria-live="assertive" className="mx-6 mb-4 flex flex-col gap-1 rounded-warm bg-light-error-container px-4 py-3 font-warm-body text-warm-body-sm text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container">
+            <span>{error}</span>
+            {/* The refusal usually names a prerequisite; the link takes the
+                user straight to the page that satisfies it. */}
+            {(() => {
+              const action = actionForMessage(error);
+              return action ? <ErrorActionLink action={action} /> : null;
+            })()}
           </div>
         )}
 

@@ -883,28 +883,83 @@ export default function SupplierInvoicesPage() {
   };
 
   const detailsInvoice = detailsId ? invoices?.find(i => i.id === detailsId) : undefined;
+  const detailsCurrency = detailsInvoice?.currency ?? '';
+  const amountRows: Array<{ label: string; value: number; strong?: boolean; tone?: 'warning' | 'success' }> = detailsInvoice ? [
+    { label: 'الصافي قبل الضريبة', value: detailsInvoice.subtotal },
+    { label: 'الضريبة', value: detailsInvoice.taxTotal },
+    { label: 'الإجمالي', value: detailsInvoice.total, strong: true },
+    { label: 'المدفوع', value: detailsInvoice.paidAmount },
+    // A remaining balance is actionable (collect/pay it); a settled one is not.
+    { label: 'الرصيد', value: detailsInvoice.balance, strong: true, tone: detailsInvoice.balance > 0.005 ? 'warning' : 'success' },
+  ] : [];
   const detailsFields: DetailField[] = detailsInvoice ? [
-    { label: 'رقم الفاتورة', value: detailsInvoice.invoiceNumber },
-    { label: 'فاتورة المورد', value: detailsInvoice.supplierInvoiceNumber },
-    { label: 'المورد', value: detailsInvoice.supplierName },
-    { label: 'الرقم الضريبي', value: detailsInvoice.supplierTaxId ?? '-' },
-    { label: 'تاريخ الفاتورة', value: toDateSafe(detailsInvoice.invoiceDate)?.toLocaleDateString('ar-EG') ?? '—' },
-    { label: 'تاريخ الاستحقاق', value: toDateSafe(detailsInvoice.dueDate)?.toLocaleDateString('ar-EG') ?? '—' },
-    { label: 'شروط الدفع', value: detailsInvoice.paymentTerms ?? '-' },
-    { label: 'أمر الشراء', value: detailsInvoice.purchaseOrderNumber ?? (detailsInvoice.purchaseOrderId ? (poNumberById.get(detailsInvoice.purchaseOrderId) ?? detailsInvoice.purchaseOrderId) : '-') },
-    { label: 'استلام البضائع', value: detailsInvoice.goodsReceiptIds.length > 0 ? detailsInvoice.goodsReceiptIds.map((id) => grNumberById.get(id) ?? id).join('، ') : '-' },
-    { label: 'الحالة', value: <WarmStatusPill status={detailsInvoice.status} /> },
-    ...(detailsInvoice.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsInvoice.postedEntryId}`} className="inline-flex items-center gap-1 text-light-primary hover:underline dark:text-dark-primary">عرض القيد<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="inline-block rtl:scale-x-[-1]"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg></Link> }] : []),
-    { label: 'مطابقة', value: <WarmMatchPill status={detailsInvoice.matchStatus} /> },
-    { label: 'الصافي قبل الضريبة', value: `${fmtCurrency(detailsInvoice.subtotal)} ${detailsInvoice.currency}` },
-    { label: 'الضريبة', value: `${fmtCurrency(detailsInvoice.taxTotal)} ${detailsInvoice.currency}` },
-    { label: 'الإجمالي', value: `${fmtCurrency(detailsInvoice.total)} ${detailsInvoice.currency}` },
-    { label: 'المدفوع', value: `${fmtCurrency(detailsInvoice.paidAmount)} ${detailsInvoice.currency}` },
-    { label: 'الرصيد', value: `${fmtCurrency(detailsInvoice.balance)} ${detailsInvoice.currency}` },
-    { label: 'البنود', value: detailsInvoice.lines.map((l) => `${l.productName} ×${l.quantity} بسعر ${fmtCurrency(l.unitPrice)} = ${fmtCurrency(l.totalPrice)}`).join('؛ ') || '-' },
-     { label: 'الملاحظات', value: detailsInvoice.notes ?? '-' },
-     { label: 'سلسلة المستندات', value: <DocumentChain documentId={detailsInvoice.id} documentType="supplier_invoice" /> },
-   ] : [];
+    // ── The document itself ──────────────────────────────────────────────
+    { section: 'بيانات الفاتورة', label: 'رقم الفاتورة', value: detailsInvoice.invoiceNumber },
+    { section: 'بيانات الفاتورة', label: 'فاتورة المورد', value: detailsInvoice.supplierInvoiceNumber },
+    { section: 'بيانات الفاتورة', label: 'المورد', value: detailsInvoice.supplierName },
+    { section: 'بيانات الفاتورة', label: 'الرقم الضريبي', value: detailsInvoice.supplierTaxId ?? '-' },
+    { section: 'بيانات الفاتورة', label: 'تاريخ الفاتورة', value: toDateSafe(detailsInvoice.invoiceDate)?.toLocaleDateString('ar-EG') ?? '—' },
+    { section: 'بيانات الفاتورة', label: 'تاريخ الاستحقاق', value: toDateSafe(detailsInvoice.dueDate)?.toLocaleDateString('ar-EG') ?? '—' },
+    { section: 'بيانات الفاتورة', label: 'شروط الدفع', value: detailsInvoice.paymentTerms ?? '-' },
+    // ── What it is tied to ───────────────────────────────────────────────
+    { section: 'الربط', label: 'أمر الشراء', value: detailsInvoice.purchaseOrderNumber ?? (detailsInvoice.purchaseOrderId ? (poNumberById.get(detailsInvoice.purchaseOrderId) ?? detailsInvoice.purchaseOrderId) : '-') },
+    { section: 'الربط', label: 'استلام البضائع', value: detailsInvoice.goodsReceiptIds.length > 0 ? detailsInvoice.goodsReceiptIds.map((id) => grNumberById.get(id) ?? id).join('، ') : '-' },
+    // ── Where it is in its lifecycle ─────────────────────────────────────
+    { section: 'الحالة والمطابقة', label: 'الحالة', value: <WarmStatusPill status={detailsInvoice.status} /> },
+    ...(detailsInvoice.postedEntryId ? [{ section: 'الحالة والمطابقة', label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsInvoice.postedEntryId}`} className="inline-flex items-center gap-1 text-light-primary hover:underline dark:text-dark-primary">عرض القيد<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="inline-block rtl:scale-x-[-1]"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg></Link> }] : []),
+    { section: 'الحالة والمطابقة', label: 'مطابقة', value: <WarmMatchPill status={detailsInvoice.matchStatus} /> },
+    // ── Money ────────────────────────────────────────────────────────────
+    // One card instead of five stacked fields: the figures are one fact and
+    // only read as a column when they sit together. The currency is stated
+    // ONCE in the card header rather than repeated on every row.
+    { section: 'المبالغ', label: 'الملخص', wide: true, value: (
+      <dl className="overflow-hidden rounded-warm border border-light-outline-variant dark:border-dark-outline-variant">
+        {detailsCurrency ? (
+          <div className="flex items-center justify-between gap-3 bg-light-surface-container px-3 py-1.5 dark:bg-dark-surface-container">
+            <dt className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">العملة</dt>
+            <dd className="font-warm-mono text-warm-mono-sm" dir="ltr">{detailsCurrency}</dd>
+          </div>
+        ) : null}
+        <div className="divide-y divide-light-outline-variant/60 dark:divide-dark-outline-variant/60">
+          {amountRows.map((row) => (
+            <div key={row.label} className="flex items-baseline justify-between gap-3 px-3 py-2">
+              <dt className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{row.label}</dt>
+              <dd className={cn(
+                'font-warm-mono text-warm-mono-md tabular-nums',
+                row.strong && 'font-semibold',
+                row.tone === 'warning' && 'text-light-warning dark:text-dark-warning',
+                row.tone === 'success' && 'text-light-success dark:text-dark-success',
+              )}>
+                <bdi dir="ltr">{fmtCurrency(row.value)}</bdi>
+              </dd>
+            </div>
+          ))}
+        </div>
+      </dl>
+    ) },
+    // ── Lines ────────────────────────────────────────────────────────────
+    // One row per line. The previous value was a single joined paragraph
+    // ("name ×qty بسعر price = total؛ ..."), so a wrapped line split in the
+    // middle of a number and no two lines could be compared.
+    { section: 'البنود', label: `البنود (${detailsInvoice.lines.length})`, wide: true, value: detailsInvoice.lines.length === 0 ? '-' : (
+      <ul className="divide-y divide-light-outline-variant/70 overflow-hidden rounded-warm border border-light-outline-variant dark:divide-dark-outline-variant/70 dark:border-dark-outline-variant">
+        {detailsInvoice.lines.map((line, index) => (
+          <li key={`${line.id}-${index}`} className="flex items-start justify-between gap-3 px-3 py-2">
+            <div className="min-w-0">
+              <p className="truncate font-warm-body text-warm-body-md" title={line.productName}>{line.productName}</p>
+              <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <bdi dir="ltr">{fmtNum(line.quantity)}</bdi> {line.unit} × <bdi dir="ltr">{fmtCurrency(line.unitPrice)}</bdi>
+              </p>
+            </div>
+            <bdi dir="ltr" className="shrink-0 font-warm-mono text-warm-mono-md font-semibold tabular-nums">{fmtCurrency(line.totalPrice)}</bdi>
+          </li>
+        ))}
+      </ul>
+    ) },
+    // ── References ───────────────────────────────────────────────────────
+    { section: 'المراجع', label: 'الملاحظات', wide: true, value: detailsInvoice.notes ?? '-' },
+    { section: 'المراجع', label: 'سلسلة المستندات', wide: true, value: <DocumentChain documentId={detailsInvoice.id} documentType="supplier_invoice" /> },
+  ] : [];
 
   const deleteInvoice = deleteId ? invoices?.find((i) => i.id === deleteId) : undefined;
   const matchInvoice = matchId ? invoices?.find((i) => i.id === matchId) : undefined;
@@ -984,7 +1039,7 @@ export default function SupplierInvoicesPage() {
               type="search"
               value={search}
               onChange={(e) => { setSearch(e.target.value); resetPaging(); }}
-              placeholder="بحث برقم الفاتورة أو المورد..."
+              placeholder="بحث برقم الفاتورة..."
               className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface pe-3 ps-10 font-warm-body text-warm-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none dark:border-dark-outline-variant dark:bg-dark-surface dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus:border-dark-primary"
             />
           </div>
@@ -1285,15 +1340,35 @@ export default function SupplierInvoicesPage() {
            and total become rows in the body, where nothing is lost. */
         <DetailsDrawer open={!!matchId} onOpenChange={() => { setMatchId(null); setMatchResult(null); }} title={matchInvoice ? `نتيجة المطابقة — ${matchInvoice.invoiceNumber}` : 'نتيجة المطابقة الثلاثية'} fields={[
           ...(matchInvoice ? [
-            { label: 'المورد', value: matchInvoice.supplierName },
-            { label: 'إجمالي الفاتورة', value: `${fmtCurrency(matchInvoice.total)} ${matchInvoice.currency}` },
+            { section: 'الفاتورة', label: 'المورد', value: matchInvoice.supplierName },
+            { section: 'الفاتورة', label: 'إجمالي الفاتورة', value: <><bdi dir="ltr">{fmtCurrency(matchInvoice.total)}</bdi> {matchInvoice.currency}</> },
           ] : []),
-          { label: 'الحالة العامة', value: MATCH_STATUS_LABELS[matchResult.overallStatus] ?? matchResult.overallStatus },
-          { label: 'تباين السعر الإجمالي', value: fmtCurrency(matchResult.totalPriceVariance) },
-          { label: 'تباين الكمية الإجمالي', value: fmtNum(matchResult.totalQtyVariance) },
-          { label: 'البنود المطابقة', value: String(matchResult.lineResults.filter(r => r.matchResult === 'matched').length) },
-          { label: 'البنود ذات التباين', value: String(matchResult.lineResults.filter(r => r.matchResult !== 'matched').length) },
-          { label: 'تفاصيل البنود', value: matchResult.lineResults.map((r) => `${r.productName} (${r.productCode}): أمر ${r.poQty} / استلام ${r.grQty} / فاتورة ${r.invQty} — ${LINE_MATCH_LABELS[r.matchResult] ?? r.matchResult}`).join('؛ ') || '-' },
+          { section: 'نتيجة المطابقة', label: 'الحالة العامة', value: MATCH_STATUS_LABELS[matchResult.overallStatus] ?? matchResult.overallStatus },
+          { section: 'نتيجة المطابقة', label: 'تباين السعر الإجمالي', value: fmtCurrency(matchResult.totalPriceVariance) },
+          { section: 'نتيجة المطابقة', label: 'تباين الكمية الإجمالي', value: fmtNum(matchResult.totalQtyVariance) },
+          { section: 'نتيجة المطابقة', label: 'البنود المطابقة', value: String(matchResult.lineResults.filter(r => r.matchResult === 'matched').length) },
+          { section: 'نتيجة المطابقة', label: 'البنود ذات التباين', value: String(matchResult.lineResults.filter(r => r.matchResult !== 'matched').length) },
+          // One row per matched line instead of a joined paragraph: the
+          // quantities are compared side by side, which a wrapped run of text
+          // made impossible.
+          { section: 'تفاصيل البنود', label: 'مقارنة الكميات', wide: true, value: matchResult.lineResults.length === 0 ? '-' : (
+            <ul className="divide-y divide-light-outline-variant/70 overflow-hidden rounded-warm border border-light-outline-variant dark:divide-dark-outline-variant/70 dark:border-dark-outline-variant">
+              {matchResult.lineResults.map((r, index) => (
+                <li key={`${r.productCode}-${index}`} className="px-3 py-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="min-w-0 truncate font-warm-body text-warm-body-md" title={r.productName}>{r.productName}</span>
+                    <span className="shrink-0 font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      {LINE_MATCH_LABELS[r.matchResult] ?? r.matchResult}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    <bdi dir="ltr" className="me-2">{r.productCode}</bdi>
+                    أمر <bdi dir="ltr">{fmtNum(r.poQty)}</bdi> · استلام <bdi dir="ltr">{fmtNum(r.grQty)}</bdi> · فاتورة <bdi dir="ltr">{fmtNum(r.invQty)}</bdi>
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) },
         ]} />
       )}
 

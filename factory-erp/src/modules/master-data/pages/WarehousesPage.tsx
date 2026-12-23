@@ -27,6 +27,7 @@ import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { isCodeTakenError, nextCode } from '../../../lib/codeGenerator';
 import type { Warehouse } from '../../../types/firebase/warehouses';
+import { WAREHOUSE_TYPES, WAREHOUSE_TYPE_LABELS, type WarehouseType } from '../../../types/firebase/warehouses';
 
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { toUserMessage } from '../../../lib/errorMessages';
@@ -282,6 +283,7 @@ export default function WarehousesPage() {
       code: '', name: '',
       address: { line1: '', city: '', country: '' },
       notes: '',
+      warehouseType: 'mixed',
       negativeStockPolicy: 'inherit',
     },
   });
@@ -293,6 +295,7 @@ export default function WarehousesPage() {
       code: autoCode, name: '',
       address: { line1: '', line2: '', city: '', state: '', postalCode: '', country: '' },
       notes: '',
+      warehouseType: 'mixed',
       negativeStockPolicy: 'inherit',
     });
     setFormOpen(true);
@@ -312,6 +315,7 @@ export default function WarehousesPage() {
         country: wh.address.country,
       },
       notes: wh.notes ?? '',
+      warehouseType: wh.warehouseType ?? 'mixed',
       negativeStockPolicy: policyToForm(wh),
     });
     setFormOpen(true);
@@ -450,6 +454,19 @@ export default function WarehousesPage() {
       meta: { className: 'whitespace-nowrap' },
     },
     {
+      id: 'warehouseType',
+      header: 'نوع المستودع',
+      cell: ({ row }) => {
+        const type = row.original.warehouseType ?? 'mixed';
+        return (
+          <span className="inline-flex whitespace-nowrap rounded-full bg-light-surface-container-high px-2.5 py-0.5 font-warm-label text-warm-label-sm text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant">
+            {WAREHOUSE_TYPE_LABELS[type]}
+          </span>
+        );
+      },
+      meta: { className: 'whitespace-nowrap' },
+    },
+    {
       id: 'policy',
       header: 'سياسة السالب',
       cell: ({ row }) => (
@@ -528,6 +545,7 @@ export default function WarehousesPage() {
     { label: 'الكود', value: <bdi dir="ltr" className="font-warm-mono">{detailsWarehouse.code}</bdi> },
     { label: 'الاسم', value: detailsWarehouse.name },
     { label: 'العنوان', value: formatAddress(detailsWarehouse.address) },
+    { label: 'نوع المستودع', value: WAREHOUSE_TYPE_LABELS[detailsWarehouse.warehouseType ?? 'mixed'] },
     {
       label: 'سياسة المخزون السالب',
       value: <PolicyPill policy={policyToForm(detailsWarehouse)} fullLabel={policyLabel(detailsWarehouse)} />,
@@ -834,6 +852,12 @@ export default function WarehousesPage() {
             </div>
           </fieldset>
           <TextAreaField label="ملاحظات" {...form.register('notes')} />
+          <SelectField
+            label="نوع المستودع"
+            options={WAREHOUSE_TYPES.map((type) => ({ value: type, label: WAREHOUSE_TYPE_LABELS[type] }))}
+            value={form.watch('warehouseType') ?? 'mixed'}
+            onChange={(e) => form.setValue('warehouseType', e.target.value as WarehouseType)}
+          />
           <SelectField
             label="سياسة المخزون السالب"
             options={[

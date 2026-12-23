@@ -2698,7 +2698,7 @@ async function m_production() {
     // BOM line product is a picker (doc id) — free text used to store the
     // bare code and silently break MRP/stock/match joins.
     if (!(await pickSelect(d, 'منتج البند', prodN))) return status('FAIL', `BOM line product not picked (${prodN})`);
-    await fillField(d, 'الكمية', '1');
+    await fillField(d, 'الكمية لكل وحدة', '1');
     if (!(await pickSelect(d, 'الوحدة', 'قطعة'))) return status('FAIL', 'unit not picked');
     await fillField(d, 'تكلفة الوحدة', '3');
     await fillField(d, 'نسبة الهدر', '0');
@@ -5715,7 +5715,7 @@ async function m_ux() {
       await fillField(d, 'الإصدار', '1.0');
       await clickIfExists('+ إضافة عنصر', { root: d });
       if (!(await pickSelect(d, 'منتج البند', prodN))) return status('FAIL', `BOM line product not picked (${prodN})`);
-      await fillField(d, 'الكمية', '1');
+      await fillField(d, 'الكمية لكل وحدة', '1');
       await pickSelect(d, 'الوحدة', 'قطعة').catch(() => {});
       await fillField(d, 'تكلفة الوحدة', '3');
       await dialogButton('تأكيد');
@@ -6816,7 +6816,7 @@ async function m_flow_mts() {
     // here used to store the bare code and silently break every join.
     const linePick = await pickAndVerify(d, 'منتج البند', flowRM);
     if (!linePick.ok) return status('FAIL', 'BOM line product not picked: ' + linePick.detail);
-    await fillField(d, 'الكمية', '2');
+    await fillField(d, 'الكمية لكل وحدة', '2');
     if (!(await pickSelect(d, 'الوحدة', 'قطعة'))) return status('FAIL', 'unit not picked');
     await fillField(d, 'تكلفة الوحدة', '3');
     await fillField(d, 'نسبة الهدر', '0');
