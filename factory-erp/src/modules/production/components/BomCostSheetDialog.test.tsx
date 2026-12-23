@@ -70,20 +70,23 @@ beforeEach(() => {
   cleanup();
 });
 
-describe('BomCostSheetDialog: mix-sheet parity', () => {
-  test('renders line totals, shares, batch totals and per-unit cost', () => {
+describe('BomCostSheetDialog: per-production-unit cost sheet', () => {
+  test('renders line totals, shares and the material cost of one production unit', () => {
     renderDialog();
-    // 225*25=5625, 143*105=15015; batch 368 units, cost 20640
+    // 225*25=5625, 143*105=15015; total 20640 for ONE output unit
     expect(screen.getByText(arMoney(5625))).toBeInTheDocument();
     expect(screen.getByText(arMoney(15015))).toBeInTheDocument();
     expect(screen.getAllByText(arMoney(20640)).length).toBeGreaterThanOrEqual(2); // footer + summary
-    expect(screen.getByText(arMoney(20640 / 368))).toBeInTheDocument(); // per kg
+    expect(screen.getByText('إجمالي تكلفة المواد')).toBeInTheDocument();
+    expect(screen.getByText('تكلفة المواد للوحدة المنتجة')).toBeInTheDocument();
+    // The old invalid "cost per kg" (total ÷ Σ component quantities) is gone.
+    expect(screen.queryByText(arMoney(20640 / 368))).not.toBeInTheDocument();
   });
 
-  test('per-pack cost uses the finished product pack size', () => {
+  test('per-pack cost = per-unit cost × finished product pack size', () => {
     renderDialog();
-    // 20640 * 0.2 / 368 = 11.217...
-    expect(screen.getAllByText(arMoney(11.22)).length).toBeGreaterThanOrEqual(2); // footer + card
+    // 20640 (one unit) × 0.2 kg per pack = 4128
+    expect(screen.getAllByText(arMoney(4128)).length).toBeGreaterThanOrEqual(2); // footer + card
   });
 
   test('stale stored price is flagged against the current product cost', () => {

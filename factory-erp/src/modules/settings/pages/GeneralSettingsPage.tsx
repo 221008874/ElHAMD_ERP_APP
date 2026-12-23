@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Building2, CalendarClock, Lock, RotateCcw, Save, TriangleAlert, Warehouse } from 'lucide-react';
+import { Building2, CalendarClock, Factory, Lock, RotateCcw, Save, TriangleAlert, Warehouse } from 'lucide-react';
 import { useAuthStore } from '../../../stores/authStore';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { useGeneralSettings, useUpdateGeneralSettings } from '../hooks/useSettings';
@@ -87,6 +87,7 @@ export default function GeneralSettingsPage() {
       cycleCountDaysA: settings?.cycleCountDays?.A ?? 30,
       cycleCountDaysB: settings?.cycleCountDays?.B ?? 90,
       cycleCountDaysC: settings?.cycleCountDays?.C ?? 180,
+      productionCostTolerancePct: settings?.productionCostTolerancePct ?? 10,
     }),
     [settings],
   );
@@ -133,6 +134,7 @@ export default function GeneralSettingsPage() {
           B: data.cycleCountDaysB ?? 90,
           C: data.cycleCountDaysC ?? 180,
         },
+        productionCostTolerancePct: data.productionCostTolerancePct ?? undefined,
       });
     } catch {
       // error handled by mutation state
@@ -373,6 +375,40 @@ export default function GeneralSettingsPage() {
                   {...register('cycleCountDaysC', registerNumber)}
                 />
               </Field>
+            </div>
+          </section>
+
+          {/* Card 4: production cost reconciliation */}
+          <section aria-labelledby="general-production-heading" className={cardCls}>
+            <div>
+              <h2 id="general-production-heading" className={cardTitleCls}>
+                <Factory className="h-5 w-5" aria-hidden="true" />
+                الإنتاج
+              </h2>
+              <p className={`mt-1 ${cardHintCls}`}>
+                مقارنة تكلفة المواد القياسية في المسار بتكلفة قائمة المواد — تُظهر تنبيهًا عند تجاوز السماحية
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
+              <Field
+                id="productionCostTolerancePct"
+                label="سماحية فرق تكلفة المواد (%)"
+                error={errors.productionCostTolerancePct?.message}
+              >
+                <input
+                  id="productionCostTolerancePct"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="any"
+                  dir="ltr"
+                  className={warmCodeInputCls}
+                  {...register('productionCostTolerancePct', registerNumber)}
+                />
+              </Field>
+              <p className={`self-end ${cardHintCls}`}>
+                عند إصدار أمر إنتاج: إذا اختلفت تكلفة المواد القياسية في المسار عن تكلفة قائمة المواد بنسبة أكبر من هذه القيمة يظهر تنبيه — لا يُمنع الحفظ. القيمة 0 تعني التنبيه عند أي فرق.
+              </p>
             </div>
           </section>
 

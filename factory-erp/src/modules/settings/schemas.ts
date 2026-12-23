@@ -48,6 +48,9 @@ export const generalSettingsSchema = z.object({
   cycleCountDaysA: optionalNumber(z.number({ message: 'الرجاء إدخال عدد أيام صحيح' }).min(1, 'يوم واحد على الأقل').max(3650)),
   cycleCountDaysB: optionalNumber(z.number({ message: 'الرجاء إدخال عدد أيام صحيح' }).min(1, 'يوم واحد على الأقل').max(3650)),
   cycleCountDaysC: optionalNumber(z.number({ message: 'الرجاء إدخال عدد أيام صحيح' }).min(1, 'يوم واحد على الأقل').max(3650)),
+  // Relative tolerance (%) between a routing's standard material cost and the
+  // BOM's theoretical cost before production screens warn. 0 = warn on any gap.
+  productionCostTolerancePct: optionalNumber(z.number({ message: 'الرجاء إدخال نسبة صحيحة' }).min(0, 'لا يمكن أن تكون سالبة').max(100, 'الحد الأقصى 100%')),
 });
 
 export type GeneralSettingsFormData = z.infer<typeof generalSettingsSchema>;

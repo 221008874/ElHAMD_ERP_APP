@@ -32,6 +32,12 @@ export interface GeneralSettings extends Timestamps {
   cycleCountDays?: { A?: number; B?: number; C?: number };
   /** Grace period (days) before expired lots are flagged */
   expiryAlertDays?: number;
+  /**
+   * Allowed relative gap (%) between a routing's standard material cost and
+   * the BOM's theoretical material cost before production screens warn.
+   * Missing means the app default (10%).
+   */
+  productionCostTolerancePct?: number;
   /** Updated by */
   updatedBy?: string;
 }
@@ -53,5 +59,6 @@ export interface GeneralSettingsUpdate {
   allowNegativeStock?: boolean;
   cycleCountDays?: { A?: number; B?: number; C?: number };
   expiryAlertDays?: number;
+  productionCostTolerancePct?: number;
   updatedBy?: string;
 }
