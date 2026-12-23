@@ -679,3 +679,29 @@ html[dir="ltr"] body {
     padding: 0 !important;
   }
 }
+
+/* ===== Table header alignment =====
+   List tables set `text-start` on every <th> as a base and let a column's
+   `meta.className` add `text-end` for numeric columns. Tailwind emits
+   `.text-start` after `.text-end`, so when both classes are present the base
+   always wins: the header sat at the start edge while its numbers sat at the
+   end edge, and every numeric column read as two misaligned halves. This rule
+   has one extra class of specificity, so an explicit column alignment wins
+   without editing the dozens of tables that use the pattern. */
+th.text-end {
+  text-align: end;
+}
+
+/* ===== Pinned actions column =====
+   Every list table pins its actions column to the inline-end edge. When the
+   table is wider than its scroller, the columns sliding underneath it were cut
+   off mid-word with no visual cue that they continue. A soft edge shadow on
+   the pinned cell reads as "content goes on under here". RTL puts the pinned
+   column on the LEFT, so the shadow is cast to its right; LTR mirrors it. */
+.sticky.end-0 {
+  box-shadow: 8px 0 16px -14px rgb(31 27 23 / 0.45);
+}
+
+[dir='ltr'] .sticky.end-0 {
+  box-shadow: -8px 0 16px -14px rgb(31 27 23 / 0.45);
+}

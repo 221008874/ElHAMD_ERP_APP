@@ -103,3 +103,81 @@ export function isRedactedAuditField(key: string, collectionName?: string): bool
   if (!collectionName) return false;
   return COLLECTION_REDACTED_FIELDS.get(collectionName)?.has(key) ?? false;
 }
+
+// ── Write-sentinel sanitisation ─────────────────────────────────────────────
+
+/**
+ * The `_methodName` of a Firestore `FieldValue` sentinel, or null.
+ *
+ * Detection is by `_methodName` rather than `instanceof FieldValue` on purpose:
+ * this module also runs in unit tests that mock `firebase/firestore` wholesale,
+ * where the class does not exist, and a sentinel is recognisable by its shape.
+ * The real SDK's own sentinels carry exactly this property (see
+ * `AccountingService`, which relies on the same fact).
+ */
+function fieldValueMethod(value: object): string | null {
+  const method = (value as { _methodName?: unknown })._methodName;
+  return typeof method === 'string' ? method : null;
+}
+
+interface SanitizedValue {
+  /** false only for `deleteField`: the key must be omitted entirely. */
+  keep: boolean;
+  value: unknown;
+}
+
+/**
+ * Audit metadata must be plain data.
+ *
+ * `details.before` / `details.after` snapshot write payloads, and a payload may
+ * carry a Firestore `FieldValue` sentinel -- the common case is a form clearing
+ * an optional field, which sends `deleteField()`. `transaction.set()` and
+ * `addDoc()` REJECT `deleteField()` (and the increment/array sentinels)
+ * without `{ merge: true }`, so a single cleared optional field aborted the
+ * whole business transaction with
+ * "deleteField() cannot be used with set() unless you pass {merge:true}"
+ * -- the audit write, not the business write, was the failure.
+ *
+ * A sentinel is not a value: `deleteField` is represented by the key's
+ * ABSENCE (which is what the document looks like afterwards), and the other
+ * operations are named explicitly. `serverTimestamp` stays as-is because it is
+ * legal in `set()` and carries its real meaning.
+ */
+export function sanitizeAuditMetadata<T>(metadata: T): T {
+  const result = sanitizeValue(metadata);
+  return (result.keep ? result.value : null) as T;
+}
+
+function sanitizeValue(value: unknown): SanitizedValue {
+  if (value === null || value === undefined) return { keep: true, value };
+  if (Array.isArray(value)) {
+    // A sentinel inside an array cannot delete a key; it is replaced so the
+    // array stays writable and the position is not silently lost.
+    return {
+      keep: true,
+      value: value.map((entry) => {
+        const result = sanitizeValue(entry);
+        return result.keep ? result.value : null;
+      }),
+    };
+  }
+  if (typeof value !== 'object') return { keep: true, value };
+  if (value instanceof Date) return { keep: true, value };
+
+  const method = fieldValueMethod(value);
+  if (method) {
+    if (method === 'serverTimestamp') return { keep: true, value };
+    if (method === 'deleteField') return { keep: false, value: undefined };
+    return { keep: true, value: `[${method}]` };
+  }
+
+  // Timestamps, document references and other opaque values pass through.
+  if (!isPlainObject(value)) return { keep: true, value };
+
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const result = sanitizeValue(entry);
+    if (result.keep) out[key] = result.value;
+  }
+  return { keep: true, value: out };
+}

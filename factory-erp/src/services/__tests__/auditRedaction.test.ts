@@ -4,6 +4,7 @@ import {
   isRedactedAuditField,
   redactAuditMetadata,
   redactAuditValue,
+  sanitizeAuditMetadata,
 } from '../auditRedaction';
 
 describe('audit metadata redaction', () => {
@@ -110,5 +111,66 @@ describe('audit metadata redaction', () => {
     expect(isRedactedAuditField('mobile', 'users')).toBe(true);
     expect(isRedactedAuditField('email', 'suppliers')).toBe(false);
     expect(isRedactedAuditField('password')).toBe(true);
+  });
+});
+
+describe('audit metadata write-sentinel sanitisation', () => {
+  const deleteField = () => ({ _methodName: 'deleteField' });
+  const serverTimestamp = () => ({ _methodName: 'serverTimestamp' });
+  const increment = () => ({ _methodName: 'increment', _operand: 5 });
+
+  it('drops a deleteField key instead of writing the sentinel', () => {
+    const sanitized = sanitizeAuditMetadata({
+      before: { baseUnit: 'kg', name: 'x' },
+      after: { baseUnit: deleteField(), name: 'y' },
+    }) as { before: Record<string, unknown>; after: Record<string, unknown> };
+
+    expect('baseUnit' in sanitized.after).toBe(false);
+    expect(sanitized.after.name).toBe('y');
+    // The before snapshot is untouched, so the deletion still reads as a diff.
+    expect(sanitized.before.baseUnit).toBe('kg');
+  });
+
+  it('keeps serverTimestamp and names the other field operations', () => {
+    const at = serverTimestamp();
+    const sanitized = sanitizeAuditMetadata({
+      at,
+      qty: increment(),
+      tags: { _methodName: 'arrayUnion' },
+      removed: { _methodName: 'arrayRemove' },
+    }) as Record<string, unknown>;
+
+    expect(sanitized.at).toBe(at);
+    expect(sanitized.qty).toBe('[increment]');
+    expect(sanitized.tags).toBe('[arrayUnion]');
+    expect(sanitized.removed).toBe('[arrayRemove]');
+  });
+
+  it('recurses into objects and keeps array positions', () => {
+    const sanitized = sanitizeAuditMetadata({
+      nested: { keep: 1, drop: deleteField() },
+      lines: [{ unit: deleteField(), qty: 2 }, deleteField()],
+    }) as { nested: Record<string, unknown>; lines: unknown[] };
+
+    expect(sanitized.nested).toEqual({ keep: 1 });
+    // Inside an array a sentinel cannot delete a key; the slot becomes null.
+    expect(sanitized.lines).toEqual([{ qty: 2 }, null]);
+  });
+
+  it('passes plain data, dates and opaque values through untouched', () => {
+    const ts = { seconds: 1, nanoseconds: 2, toDate: () => new Date(0) };
+    const date = new Date('2026-01-01T00:00:00.000Z');
+    const input = { text: 'a', n: 2, flag: true, nil: null, date, ts, nested: { deep: [1, 2] } };
+    expect(sanitizeAuditMetadata(input)).toEqual(input);
+  });
+
+  it('does not mutate the input payload', () => {
+    const after = { baseUnit: deleteField(), name: 'y' };
+    sanitizeAuditMetadata({ after });
+    expect('baseUnit' in after).toBe(true);
+  });
+
+  it('returns null when the whole payload is a deleteField', () => {
+    expect(sanitizeAuditMetadata(deleteField())).toBeNull();
   });
 });

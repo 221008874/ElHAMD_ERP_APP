@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
 import { registerNumber } from '../../../lib/formNumber';
-import { fmtDateShort } from '../../../lib/arLocale';
+import { fmtDateShort, fmtNum } from '../../../lib/arLocale';
 import { productionOrderFormSchema, type ProductionOrderFormData } from '../../../schemas/productionOrderSchema';
 import { useUserList } from '../../../hooks/useUsers';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
@@ -17,7 +17,8 @@ import { inventoryService } from '../../../services/InventoryService';
 import { useRoutingsByProduct, useOpenLots } from '../hooks/useProduction';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
-import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
+import { useDefaultWarehouseId, useProductionCostTolerancePct } from '../../../hooks/useGeneralSettings';
+import { reconcileMaterialCosts } from '../../../lib/productionCostReconciliation';
 import type { Bom, BomItem } from '../../../types/firebase/boms';
 import type { Product } from '../../../types/firebase/products';
 
@@ -253,6 +254,24 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
 
   const selectedBom = boms.find((b) => b.id === watchedBomId) ?? null;
   const previewQty = Number(watchedQuantity) > 0 ? Number(watchedQuantity) : 0;
+  /*
+    Reconcile the two material-cost sources this order will carry: the routing
+    standard (snapshotted as `expectedMaterialCost`) and the BOM theoretical
+    cost (frozen into `bomSnapshot`). Both are kept; a gap beyond the
+    configured tolerance only warns.
+  */
+  const costTolerancePct = useProductionCostTolerancePct();
+  const materialReconciliation = useMemo(
+    () =>
+      selectedBom
+        ? reconcileMaterialCosts(
+            activeRouting?.standardMaterialCostPerUnit,
+            selectedBom.totalCost,
+            costTolerancePct,
+          )
+        : null,
+    [selectedBom, activeRouting, costTolerancePct],
+  );
   // The BOM's activation scope is a plant/warehouse (`plantId`), and the order
   // draws from and receives into ONE warehouse. When both are set and differ,
   // the order is running against stock outside the scope the formula was
@@ -507,6 +526,20 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
               </span>
             </div>
           </div>
+        )}
+
+        {materialReconciliation?.exceedsTolerance && (
+          <p
+            role="note"
+            className="mt-gutter-md rounded-warm border border-light-warning/40 bg-light-warning-container px-gutter-md py-gutter-sm font-warm-body text-warm-body-sm text-light-on-warning-container dark:border-dark-warning/40 dark:bg-dark-warning-container dark:text-dark-on-warning-container"
+          >
+            تنبيه: تكلفة المواد القياسية في المسار (
+            <bdi dir="ltr">{fmtCurrency(materialReconciliation.routingStandardPerUnit)}</bdi> للوحدة) تختلف عن تكلفة
+            قائمة المواد (<bdi dir="ltr">{fmtCurrency(materialReconciliation.bomTheoreticalPerUnit)}</bdi> للوحدة) بنسبة{' '}
+            <bdi dir="ltr">{fmtNum(materialReconciliation.differencePct, { maximumFractionDigits: 1 })}%</bdi> — تتجاوز
+            السماحية المسموحة (<bdi dir="ltr">{fmtNum(costTolerancePct, { maximumFractionDigits: 1 })}%</bdi>).
+            راجع أي القيمتين صحيحة قبل الحفظ؛ الحفظ غير ممنوع.
+          </p>
         )}
 
         {/* تلميح المسار */}

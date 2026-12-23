@@ -16,6 +16,7 @@ import { warehouseOption } from '../../../lib/selectLabels';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { TextField } from '../../../components/forms';
+import { OverproductionOverride, exceedsPlannedQuantity } from '../components/OverproductionOverride';
 import { toUserMessage } from '../../../lib/errorMessages';
 import { cn } from '../../../lib/utils';
 import { useProductionCostTolerancePct } from '../../../hooks/useGeneralSettings';
@@ -244,6 +245,8 @@ export default function ProductionOrderDetailPage() {
   // inventory:write too; completion needs accounting write+post).
   const canRunInventoryStep = canWrite && hasPermission('inventory:write');
   const canCompleteOrder = canRunInventoryStep && hasPermission('accounting:write') && hasPermission('accounting:post');
+  // Hook must run on every render, before any early return below.
+  const costTolerancePct = useProductionCostTolerancePct();
   const { data: order, isLoading: orderLoading, error: orderError, refetch: refetchOrder } = useProductionOrderById(id ?? null);
   const { data: stages, isLoading: stagesLoading, error: stagesError, refetch: refetchStages } = useStagesByOrder(id ?? null);
   const { data: productsData } = useProductList({ pageSize: 500 });
@@ -268,6 +271,8 @@ export default function ProductionOrderDetailPage() {
   const [completeScrapReason, setCompleteScrapReason] = useState('');
   const [completeRework, setCompleteRework] = useState('');
   const [completeReworkNotes, setCompleteReworkNotes] = useState('');
+  const [completeOverride, setCompleteOverride] = useState(false);
+  const [completeOverrideReason, setCompleteOverrideReason] = useState('');
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [shortCloseOpen, setShortCloseOpen] = useState(false);
@@ -386,6 +391,15 @@ export default function ProductionOrderDetailPage() {
   const remaining = Math.max(0, order.quantity - order.producedQuantity);
   const progressPct = order.quantity > 0 ? Math.min(100, Math.round((order.producedQuantity / order.quantity) * 100)) : null;
 
+  // Combined output limit (good + scrap) and its authorized override. Mirrors
+  // the service guard so the dialog never offers a confirm it would refuse.
+  const completeAccounted = (order.producedQuantity ?? 0) + (order.scrappedQuantity ?? 0);
+  const completeEntering = completeQty + (Number(completeScrap) || 0);
+  const completeExceedsPlan = exceedsPlannedQuantity(completeAccounted, order.quantity, completeEntering);
+  const completeOverrideReady =
+    !completeExceedsPlan
+    || (canApprove && completeOverride && completeOverrideReason.trim().length > 0);
+
   /*
     Both material-cost sources are kept, never merged:
     - the routing standard was snapshotted as `expectedMaterialCost` (total);
@@ -393,7 +407,6 @@ export default function ProductionOrderDetailPage() {
     They are compared per unit against the configured tolerance and only
     WARNED about - the order stays valid and the variance keeps its own plan.
   */
-  const costTolerancePct = useProductionCostTolerancePct();
   const materialReconciliation = reconcileMaterialCosts(
     order.expectedMaterialCost != null && order.quantity > 0
       ? order.expectedMaterialCost / order.quantity
@@ -450,6 +463,16 @@ export default function ProductionOrderDetailPage() {
       toast({ type: 'error', title: 'خطأ', description: 'كميات الهالك وإعادة التشغيل لا يمكن أن تكون سالبة.' });
       return;
     }
+    if (completeExceedsPlan && !completeOverrideReady) {
+      toast({
+        type: 'error',
+        title: 'خطأ',
+        description: canApprove
+          ? 'الإنتاج السليم + الهالك يتجاوز المتبقي من الأمر — فعّل التجاوز واكتب سببه.'
+          : 'الإنتاج السليم + الهالك يتجاوز المتبقي من الأمر — التجاوز يتطلب صلاحية اعتماد الإنتاج.',
+      });
+      return;
+    }
     try {
       await completeMutation.mutateAsync({
         id: order.id,
@@ -459,6 +482,7 @@ export default function ProductionOrderDetailPage() {
         scrapReason: scrapQuantity > 0 ? completeScrapReason : undefined,
         reworkQuantity: reworkQuantity > 0 ? reworkQuantity : undefined,
         reworkNotes: reworkQuantity > 0 ? completeReworkNotes : undefined,
+        overproductionReason: completeExceedsPlan && completeOverride ? completeOverrideReason.trim() : undefined,
         userId: user.id,
         userEmail: user.email,
       });
@@ -469,6 +493,8 @@ export default function ProductionOrderDetailPage() {
       setCompleteScrapReason('');
       setCompleteRework('');
       setCompleteReworkNotes('');
+      setCompleteOverride(false);
+      setCompleteOverrideReason('');
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إكمال أمر الإنتاج.' }) });
     }
@@ -554,7 +580,7 @@ export default function ProductionOrderDetailPage() {
           {(order.status === 'processing' || order.status === 'partially_completed') && canCompleteOrder && (
             <button
               type="button"
-              onClick={() => { setCompleteOpen(true); setCompleteQty(remaining); setCompleteWarehouse(''); setCompleteScrap(''); setCompleteScrapReason(''); setCompleteRework(''); setCompleteReworkNotes(''); }}
+              onClick={() => { setCompleteOpen(true); setCompleteQty(remaining); setCompleteWarehouse(''); setCompleteScrap(''); setCompleteScrapReason(''); setCompleteRework(''); setCompleteReworkNotes(''); setCompleteOverride(false); setCompleteOverrideReason(''); }}
               className={actionSecondary}
             >
               إكمال
@@ -1104,7 +1130,7 @@ export default function ProductionOrderDetailPage() {
         description={`إكمال الأمر ${order.orderNumber} — المنتج ${productName}؟`}
         onConfirm={handleComplete}
         isLoading={completeMutation.isPending}
-        confirmDisabled={((!(completeQty > 0) && !(Number(completeScrap) > 0)) || !completeWarehouse)}
+        confirmDisabled={((!(completeQty > 0) && !(Number(completeScrap) > 0)) || !completeWarehouse || !completeOverrideReady)}
       >
         <div className="mb-4 space-y-3">
           <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
@@ -1159,6 +1185,16 @@ export default function ProductionOrderDetailPage() {
               onChange={(e) => setCompleteScrapReason(e.target.value)}
             />
           )}
+          <OverproductionOverride
+            accounted={completeAccounted}
+            planned={order.quantity}
+            entering={completeEntering}
+            canOverride={canApprove}
+            enabled={completeOverride}
+            onEnabledChange={setCompleteOverride}
+            reason={completeOverrideReason}
+            onReasonChange={setCompleteOverrideReason}
+          />
           <TextField
             label="كمية إعادة التشغيل (اختياري)"
             type="number"

@@ -248,7 +248,7 @@ describe('production scrap + partial completion', () => {
     expect(fgQty()).toBe(8);
     await expect(
       service.completeProduction('order-1', 3, 'wh-1', { scrapQuantity: 1, scrapReason: 'x' }),
-    ).rejects.toThrow(/Over-production/);
+    ).rejects.toThrow(/Quantity limit exceeded/);
   });
 
   it('requires a scrap reason and rejects over-production and double completion', async () => {
@@ -278,7 +278,7 @@ describe('production scrap + partial completion', () => {
     // could never be unwound.
     await expect(
       service.completeProduction('order-1', 1, 'wh-1', { scrapQuantity: 10000, scrapReason: 'typo' }),
-    ).rejects.toThrow(/Scrap \(10000\) exceeds/);
+    ).rejects.toThrow(/Quantity limit exceeded/);
 
     expect(rmQty()).toBe(100);
     expect(fgQty()).toBe(0);
@@ -294,7 +294,7 @@ describe('production scrap + partial completion', () => {
     await service.completeProduction('order-1', 6, 'wh-1', { scrapQuantity: 1, scrapReason: 'seam split' });
     await expect(
       service.completeProduction('order-1', 1, 'wh-1', { scrapQuantity: 4, scrapReason: 'again' }),
-    ).rejects.toThrow(/Scrap \(4\) exceeds/);
+    ).rejects.toThrow(/Quantity limit exceeded/);
 
     // The refused attempt left the order exactly where the accepted one left it.
     const order = await service.productionOrders.getById('order-1');
@@ -310,6 +310,56 @@ describe('production scrap + partial completion', () => {
     expect(final!.status).toBe('partially_completed');
     expect(final!.producedQuantity).toBe(9);
     expect(final!.scrappedQuantity).toBe(1);
+  });
+
+  it('exceeding the plan needs an authorized, reasoned override (decision C)', async () => {
+    // 10 ordered. 8 good + 3 scrap = 11 accounted > 10 -> refused by default.
+    await expect(
+      service.completeProduction('order-1', 8, 'wh-1', { scrapQuantity: 3, scrapReason: 'cracked' }),
+    ).rejects.toThrow(/Quantity limit exceeded/);
+    expect(rmQty()).toBe(100);
+    expect(fgQty()).toBe(0);
+
+    // With a reason (and the mocked production:approve) it proceeds.
+    await service.completeProduction('order-1', 8, 'wh-1', {
+      scrapQuantity: 3,
+      scrapReason: 'cracked',
+      overproductionOverride: { reason: 'الدفعة الفعلية أكبر من المخطط' },
+    });
+    const order = await service.productionOrders.getById('order-1');
+    expect(order!.producedQuantity).toBe(8);
+    expect(order!.scrappedQuantity).toBe(3);
+    expect(rmQty()).toBe(78); // (8 + 3) × 2
+
+    // The reason is recorded in the completion's audit entry.
+    const audits = Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {}) as Record<string, unknown>[];
+    expect(audits.some((a) => JSON.stringify(a).includes('الدفعة الفعلية أكبر من المخطط'))).toBe(true);
+  });
+
+  it('an override without a reason is refused', async () => {
+    await expect(
+      service.completeProduction('order-1', 8, 'wh-1', {
+        scrapQuantity: 3,
+        scrapReason: 'cracked',
+        overproductionOverride: { reason: '   ' },
+      }),
+    ).rejects.toThrow(/reason is required/);
+    expect(rmQty()).toBe(100);
+  });
+
+  it('an override by a user without production:approve is refused', async () => {
+    const { AuthorizationService } = await import('../AuthorizationService');
+    vi.mocked(AuthorizationService.requirePermission).mockRejectedValueOnce(
+      new Error('Missing required permission: production:approve'),
+    );
+    await expect(
+      service.completeProduction('order-1', 8, 'wh-1', {
+        scrapQuantity: 3,
+        scrapReason: 'cracked',
+        overproductionOverride: { reason: 'محاولة بدون صلاحية' },
+      }),
+    ).rejects.toThrow(/production:approve/);
+    expect(rmQty()).toBe(100);
   });
 
   it('short-closes the order AND its open stages in the same commit', async () => {

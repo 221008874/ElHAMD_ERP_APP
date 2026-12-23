@@ -1,12 +1,12 @@
 import { z } from 'zod';
 
 const addressSchema = z.object({
-  line1: z.string().min(1, 'العنوان مطلوب'),
+  line1: z.string().trim().min(1, 'العنوان مطلوب'),
   line2: z.string().optional(),
-  city: z.string().min(1, 'المدينة مطلوبة'),
+  city: z.string().trim().min(1, 'المدينة مطلوبة'),
   state: z.string().optional(),
   postalCode: z.string().optional(),
-  country: z.string().min(1, 'الدولة مطلوبة'),
+  country: z.string().trim().min(1, 'الدولة مطلوبة'),
 });
 
 const paymentTermsSchema = z.object({
@@ -16,11 +16,11 @@ const paymentTermsSchema = z.object({
 });
 
 export const supplierFormSchema = z.object({
-  code: z.string().min(1, 'الكود مطلوب'),
-  name: z.string().min(1, 'الاسم مطلوب'),
-  contactPerson: z.string().min(1, 'جهة الاتصال مطلوبة'),
+  code: z.string().trim().min(1, 'الكود مطلوب'),
+  name: z.string().trim().min(1, 'الاسم مطلوب'),
+  contactPerson: z.string().trim().min(1, 'جهة الاتصال مطلوبة'),
   email: z.string().email('بريد إلكتروني غير صالح').optional().or(z.literal('')),
-  phone: z.string().min(1, 'الهاتف مطلوب'),
+  phone: z.string().trim().min(1, 'الهاتف مطلوب'),
   address: addressSchema,
   taxId: z.string().optional(),
   paymentTerms: paymentTermsSchema.optional(),

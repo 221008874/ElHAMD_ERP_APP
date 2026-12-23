@@ -160,6 +160,10 @@ describe('ProductionOrdersPage partially_completed reachability', () => {
     fireEvent.change(within(complete).getByLabelText('كمية إعادة التشغيل (اختياري)'), { target: { value: '1' } });
     fireEvent.change(within(complete).getByLabelText('ملاحظات إعادة التشغيل'), { target: { value: 'إعادة صب' } });
     fireEvent.change(within(complete).getByRole('combobox', { name: 'مستودع استلام المنتجات النهائية' }), { target: { value: 'wh1' } });
+    // 4 good + 2 scrap exceeds the 4 remaining, so decision C requires an
+    // authorized override with a reason before the completion can be confirmed.
+    fireEvent.click(within(complete).getByRole('checkbox', { name: /تجاوز الحد المسموح/ }));
+    fireEvent.change(within(complete).getByLabelText('سبب التجاوز (مطلوب)'), { target: { value: 'دفعة أكبر من المخطط' } });
 
     await confirmIn(complete);
 
@@ -172,8 +176,34 @@ describe('ProductionOrdersPage partially_completed reachability', () => {
       scrapReason: 'تشقق',
       reworkQuantity: 1,
       reworkNotes: 'إعادة صب',
+      overproductionReason: 'دفعة أكبر من المخطط',
     }));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('an over-plan completion stays blocked until the override is enabled with a reason', () => {
+    render(
+      <MemoryRouter initialEntries={['/production/orders']}>
+        <ProductionOrdersPage />
+      </MemoryRouter>,
+    );
+
+    openRowAction('PO-000002', 'إكمال');
+    const complete = dialogTitled('إكمال الإنتاج');
+    const confirm = within(complete).getByRole('button', { name: 'تأكيد' });
+    fireEvent.change(within(complete).getByRole('combobox', { name: 'مستودع استلام المنتجات النهائية' }), { target: { value: 'wh1' } });
+    fireEvent.change(within(complete).getByLabelText('الكمية الهالكة (اختياري)'), { target: { value: '2' } });
+    fireEvent.change(within(complete).getByLabelText('سبب الهالك (مطلوب عند تسجيل الهالك)'), { target: { value: 'تشقق' } });
+
+    // 4 good + 2 scrap > 4 remaining
+    expect(confirm).toBeDisabled();
+
+    fireEvent.click(within(complete).getByRole('checkbox', { name: /تجاوز الحد المسموح/ }));
+    // Enabled but no reason yet: still blocked.
+    expect(confirm).toBeDisabled();
+
+    fireEvent.change(within(complete).getByLabelText('سبب التجاوز (مطلوب)'), { target: { value: 'دفعة أكبر' } });
+    expect(confirm).toBeEnabled();
   });
 
   test('omits scrap/rework when the optional fields stay empty', async () => {
