@@ -276,8 +276,10 @@ describe('MrpService warehouse scope', () => {
     const planned = storedDocs(COLLECTIONS.MRP_PLANNED_ORDERS);
     expect(planned).toHaveLength(1);
     const po = planned[0] as Record<string, unknown>;
-    // Suggested qty = ceil(17 * 1.1) = 19.
-    expect(po.quantity).toBe(19);
+    // Lot-for-lot by default (APICS): the planned receipt is exactly the net
+    // requirement. The old `ceil(17 × 1.1)` buffer was a hidden safety stock;
+    // safety stock is now explicit (the item's minimumStockLevel).
+    expect(po.quantity).toBe(17);
     expect(po.warehouseId).toBe('wh-2');
     expect(po.warehouseName).toBe('مستودع ٢');
   });
@@ -324,8 +326,8 @@ describe('MrpService warehouse scope', () => {
 
     const planned = storedDocs(COLLECTIONS.MRP_PLANNED_ORDERS);
     const po = planned[0] as Record<string, unknown>;
-    // Suggested qty = ceil(7 * 1.1) = 8.
-    expect(po.quantity).toBe(8);
+    // Lot-for-lot by default: the planned receipt is exactly the net (7).
+    expect(po.quantity).toBe(7);
     expect(po).not.toHaveProperty('warehouseId');
     expect(po).not.toHaveProperty('warehouseName');
   });

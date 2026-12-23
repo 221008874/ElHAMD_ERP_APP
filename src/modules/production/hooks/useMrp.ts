@@ -3,6 +3,7 @@ import { mrpService, type MrpRunOptions } from '../../../services/MrpService';
 import { productionService } from '../../../services/ProductionService';
 import { inventoryService } from '../../../services/InventoryService';
 import { procurementService } from '../../../services/ProcurementService';
+import { useAuthStore } from '../../../stores/authStore';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { toUserMessage } from '../../../lib/errorMessages';
 
@@ -63,8 +64,15 @@ export function usePendingPlannedOrders() {
 
 export function useRunMrp() {
   const queryClient = useQueryClient();
+  const hasPermission = useAuthStore((state) => state.hasPermission);
   return useMutation({
-    mutationFn: (opts?: MrpRunOptions) => mrpService.runMrp(productionService, inventoryService, opts ?? {}),
+    mutationFn: (opts?: MrpRunOptions) => mrpService.runMrp(productionService, inventoryService, {
+      ...opts,
+      // Open purchase orders are scheduled receipts. Reading them needs
+      // procurement:read, so a planner without it still gets a run (just
+      // without PO receipts) instead of a permission failure.
+      ...(hasPermission('procurement:read') ? { purchaseOrders: procurementService } : {}),
+    }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['mrp'] });
       queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
