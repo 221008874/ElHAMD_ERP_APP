@@ -42,6 +42,26 @@ export function useExpiryAlertDays(): number {
 }
 
 /**
+ * Relative tolerance (%) used to decide whether a routing's standard material
+ * cost and a BOM's theoretical cost disagree enough to warn. Used when
+ * `settings/general.productionCostTolerancePct` is missing or invalid.
+ */
+export const DEFAULT_PRODUCTION_COST_TOLERANCE_PCT = 10;
+
+/**
+ * Configured tolerance (%) between the routing standard material cost and the
+ * BOM theoretical cost (General Settings → سماحية فرق تكلفة المواد).
+ * Falls back to {@link DEFAULT_PRODUCTION_COST_TOLERANCE_PCT}.
+ */
+export function useProductionCostTolerancePct(): number {
+  const { data } = useGeneralSettingsQuery();
+  const value = data?.productionCostTolerancePct;
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? value
+    : DEFAULT_PRODUCTION_COST_TOLERANCE_PCT;
+}
+
+/**
  * The stored general-settings document (company name/tax/contact/address),
  * or `null` when it has never been saved. Used by document headers so the
  * company identity configured in Settings appears on printed output.

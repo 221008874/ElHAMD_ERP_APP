@@ -70,6 +70,13 @@ export class SettingsService extends BaseService<GeneralSettings> {
       && (!Number.isInteger(data.expiryAlertDays) || data.expiryAlertDays < 0 || data.expiryAlertDays > 365)) {
       problems.push('أيام التنبيه على انتهاء الصلاحية يجب أن تكون 0-365');
     }
+    if (data.productionCostTolerancePct !== undefined
+      && (typeof data.productionCostTolerancePct !== 'number'
+        || !Number.isFinite(data.productionCostTolerancePct)
+        || data.productionCostTolerancePct < 0
+        || data.productionCostTolerancePct > 100)) {
+      problems.push('سماحية فرق تكلفة الإنتاج يجب أن تكون نسبة 0-100');
+    }
     for (const [key, label] of [['A', 'الفئة A'], ['B', 'الفئة B'], ['C', 'الفئة C']] as const) {
       const days = data.cycleCountDays?.[key];
       if (days !== undefined && (!Number.isInteger(days) || days < 1 || days > 3650)) {

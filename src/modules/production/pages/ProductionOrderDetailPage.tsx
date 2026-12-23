@@ -18,6 +18,8 @@ import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { TextField } from '../../../components/forms';
 import { toUserMessage } from '../../../lib/errorMessages';
 import { cn } from '../../../lib/utils';
+import { useProductionCostTolerancePct } from '../../../hooks/useGeneralSettings';
+import { reconcileMaterialCosts } from '../../../lib/productionCostReconciliation';
 
 /* ── Warm control classes (mirrors the other redesigned screens) ─────────── */
 const cardShell =
@@ -384,6 +386,22 @@ export default function ProductionOrderDetailPage() {
   const remaining = Math.max(0, order.quantity - order.producedQuantity);
   const progressPct = order.quantity > 0 ? Math.min(100, Math.round((order.producedQuantity / order.quantity) * 100)) : null;
 
+  /*
+    Both material-cost sources are kept, never merged:
+    - the routing standard was snapshotted as `expectedMaterialCost` (total);
+    - the BOM theoretical cost is the frozen `bomSnapshot.totalCost` (per unit).
+    They are compared per unit against the configured tolerance and only
+    WARNED about - the order stays valid and the variance keeps its own plan.
+  */
+  const costTolerancePct = useProductionCostTolerancePct();
+  const materialReconciliation = reconcileMaterialCosts(
+    order.expectedMaterialCost != null && order.quantity > 0
+      ? order.expectedMaterialCost / order.quantity
+      : null,
+    order.bomSnapshot?.totalCost,
+    costTolerancePct,
+  );
+
   const expectedUnitCost =
     order.expectedProductionCost != null && order.quantity > 0 ? order.expectedProductionCost / order.quantity : null;
   const actualUnitCost =
@@ -676,6 +694,30 @@ export default function ProductionOrderDetailPage() {
           </InfoItem>
         </dl>
       </section>
+
+      {/*
+        Both material-cost sources are preserved (routing standard → the
+        variance plan, BOM → what completion consumes). This only WARNS when
+        they disagree beyond the configured tolerance; it never blocks.
+      */}
+      {materialReconciliation?.exceedsTolerance && (
+        <section
+          role="alert"
+          aria-label="تنبيه تعارض تكلفة المواد"
+          className="rounded-warm-md border border-light-warning/40 bg-light-warning-container p-gutter-md font-warm-body text-warm-body-sm text-light-on-warning-container dark:border-dark-warning/40 dark:bg-dark-warning-container dark:text-dark-on-warning-container"
+        >
+          <p className="font-warm-label text-warm-label-md">
+            تنبيه: تكلفة المواد القياسية في المسار لا تطابق تكلفة قائمة المواد
+          </p>
+          <p className="mt-1 leading-snug">
+            المسار: <bdi dir="ltr">{fmt(materialReconciliation.routingStandardPerUnit)}</bdi> للوحدة · قائمة المواد:{' '}
+            <bdi dir="ltr">{fmt(materialReconciliation.bomTheoreticalPerUnit)}</bdi> للوحدة · الفرق{' '}
+            <bdi dir="ltr">{fmt(materialReconciliation.differencePct)}%</bdi> (السماحية{' '}
+            <bdi dir="ltr">{fmt(costTolerancePct)}%</bdi>). لا يمنع هذا التنبيه التنفيذ، لكن تقرير الانحراف سيبدو
+            كخسارة إنتاج حقيقية إن كانت إحدى التكلفتين قديمة.
+          </p>
+        </section>
+      )}
 
       {/* Cost analysis + expected costs + variance panel */}
       {hasCosts ? (
