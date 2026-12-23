@@ -79,6 +79,47 @@ describe('Toast accessibility', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
+  test('hovering a toast pauses auto-dismiss, leaving resumes it', () => {
+    vi.useFakeTimers();
+    renderWithProvider();
+    fireEvent.click(screen.getByRole('button', { name: 'إظهار تنبيه' }));
+    const toast = screen.getByRole('status');
+
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    fireEvent.mouseEnter(toast);
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByRole('status')).toBeInTheDocument();
+
+    fireEvent.mouseLeave(toast);
+    act(() => {
+      vi.advanceTimersByTime(4400);
+    });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  test('focusing the dismiss button pauses auto-dismiss too', () => {
+    vi.useFakeTimers();
+    renderWithProvider();
+    fireEvent.click(screen.getByRole('button', { name: 'إظهار تنبيه' }));
+    const dismiss = screen.getByRole('button', { name: 'إغلاق التنبيه' });
+
+    fireEvent.focus(dismiss);
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByRole('status')).toBeInTheDocument();
+
+    fireEvent.blur(dismiss);
+    act(() => {
+      vi.advanceTimersByTime(4400);
+    });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   test('surfaces an error raised from outside the component tree', async () => {
     renderWithProvider();
 

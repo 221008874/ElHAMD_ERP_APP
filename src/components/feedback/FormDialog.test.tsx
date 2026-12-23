@@ -180,3 +180,77 @@ describe('FormDialog viewport containment', () => {
     expect(dialog.querySelectorAll('form')).toHaveLength(1);
   });
 });
+
+/**
+ * Closing a half-filled dialog with Escape, the X or the backdrop used to
+ * discard the work silently. The guard turns that into an explicit choice,
+ * while a programmatic close (after save) and the Cancel button stay direct.
+ */
+describe('FormDialog unsaved-changes guard', () => {
+  function typeIntoField() {
+    fireEvent.input(screen.getByLabelText('اسم المنتج'), { target: { value: 'مسمار' } });
+  }
+
+  test('Escape after an edit asks before discarding', () => {
+    const onOpenChange = vi.fn();
+    renderOpen(onOpenChange);
+    typeIntoField();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('alertdialog', { name: 'تغييرات غير محفوظة' })).toBeInTheDocument();
+  });
+
+  test('the backdrop and the X button are guarded too', () => {
+    const onOpenChange = vi.fn();
+    renderOpen(onOpenChange);
+    typeIntoField();
+
+    fireEvent.click(screen.getByRole('button', { name: 'إغلاق' }));
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('dialog').previousElementSibling as Element);
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  test('confirming the discard closes the dialog', () => {
+    const onOpenChange = vi.fn();
+    renderOpen(onOpenChange);
+    typeIntoField();
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'تجاهل والإغلاق' }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  test('continuing to edit dismisses the prompt and keeps the dialog', () => {
+    const onOpenChange = vi.fn();
+    renderOpen(onOpenChange);
+    typeIntoField();
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'متابعة التحرير' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  test('a second Escape dismisses the prompt instead of closing', () => {
+    const onOpenChange = vi.fn();
+    renderOpen(onOpenChange);
+    typeIntoField();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  test('a clean dialog closes on Escape with no prompt', () => {
+    const onOpenChange = vi.fn();
+    renderOpen(onOpenChange);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+});

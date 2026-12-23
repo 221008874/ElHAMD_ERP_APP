@@ -1,8 +1,8 @@
 import { flexRender, type Table as TanStackTable } from '@tanstack/react-table';
+import { useEffect, useState, type DOMAttributes, type ReactNode } from 'react';
 import { cn } from '../../lib/utils';
 import { TableSkeleton } from '../feedback/Skeleton';
 import { EmptyState } from '../feedback/EmptyState';
-import { useEffect, useState, type DOMAttributes } from 'react';
 import { toUserMessage } from '../../lib/errorMessages';
 
 /**
@@ -50,6 +50,12 @@ interface DataTableProps<TData> {
   isLoading?: boolean;
   error?: Error | null;
   emptyMessage?: string;
+  /**
+   * Optional call-to-action rendered in the empty state (usually the page's
+   * create button). An empty table is the moment the user most needs the one
+   * action that fills it, and it used to be the one place it was absent.
+   */
+  emptyAction?: ReactNode;
   onRefresh?: () => void;
   ariaLabel?: string;
   // Column resizing (optional)
@@ -62,6 +68,7 @@ export function DataTable<TData>({
   isLoading,
   error,
   emptyMessage = 'لا توجد سجلات',
+  emptyAction,
   onRefresh,
   ariaLabel = 'جدول البيانات',
   enableColumnResizing = false,
@@ -188,6 +195,7 @@ export function DataTable<TData>({
             </svg>
           }
           title={emptyMessage}
+          action={emptyAction}
         />
       </div>
     );

@@ -66,6 +66,15 @@ export function isTopModal(id: ModalId | null): boolean {
   return stack[stack.length - 1] === id;
 }
 
+/**
+ * True while ANY dialog is open. Used by global affordances that must stay out
+ * of a modal's way: the route-focus manager (a dialog owns focus) and the `?`
+ * shortcut (it belongs to the page, not to the dialog on top of it).
+ */
+export function hasOpenModal(): boolean {
+  return stack.length > 0;
+}
+
 /** Test seam. */
 export function __resetModalStack(): void {
   stack.length = 0;
