@@ -21,7 +21,7 @@ import { z } from 'zod';
 import { parseCsv, toTable } from '../lib/csv';
 import { nextCode } from '../lib/codeGenerator';
 import { COLLECTIONS } from '../constants/collections';
-import { productFormSchema } from '../schemas/productSchema';
+import { productImportSchema } from '../schemas/productSchema';
 import { customerFormSchema } from '../schemas/customerSchema';
 import { supplierFormSchema } from '../schemas/supplierSchema';
 import { warehouseFormSchema } from '../schemas/warehouseSchema';
@@ -114,7 +114,7 @@ const TARGETS: Record<ImportTargetId, ImportTarget> = {
     // Excel without it. Imported rows stay UNCLASSIFIED -- selectable
     // everywhere -- and are classified on the products screen, rather than
     // being guessed from the row's other columns.
-    schema: productFormSchema.partial({ itemType: true }),
+    schema: productImportSchema,
     columns: [
       { header: 'code', label: 'الكود', example: 'PRD-100', omitFromTemplate: true, note: 'يُنشأ تلقائيًا' },
       { header: 'name', label: 'الاسم', required: true, example: 'صامولة ستانلس 12 مم' },

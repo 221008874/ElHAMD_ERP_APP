@@ -390,6 +390,70 @@ describe('TransactionContext', () => {
     });
   });
 
+  // ── write-sentinel sanitisation ────────────────────────────────────────────
+  // A form clearing an optional field sends `deleteField()` in the update
+  // payload, and BaseService snapshots that payload into `details.after`.
+  // `transaction.set()` rejects `deleteField()` without `{merge:true}`, so the
+  // AUDIT write -- not the business write -- aborted the whole transaction:
+  // "deleteField() cannot be used with set() unless you pass {merge:true}".
+  describe('audit metadata write sentinels', () => {
+    const deleteField = () => ({ _methodName: 'deleteField' });
+
+    function readDetails(): Record<string, unknown> {
+      const entries = Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {});
+      expect(entries.length).toBe(1);
+      return entries[0].details as Record<string, unknown>;
+    }
+
+    it('drops a deleteField key from the audit option payload', async () => {
+      await runBusinessTransaction({
+        operation: async () => true,
+        audit: {
+          action: 'update',
+          resource: 'products',
+          resourceId: 'p-1',
+          metadata: { before: { baseUnit: 'kg' }, after: { baseUnit: deleteField(), name: 'Widget' } },
+        },
+      });
+
+      const details = readDetails() as { before: Record<string, unknown>; after: Record<string, unknown> };
+      expect('baseUnit' in details.after).toBe(false);
+      expect(details.after.name).toBe('Widget');
+      // The before side keeps the old value, so the deletion still reads as a diff.
+      expect(details.before.baseUnit).toBe('kg');
+    });
+
+    it('drops it on the ctx.addAuditEntry flush path too', async () => {
+      await runBusinessTransaction({
+        operation: async (ctx) => {
+          ctx.addAuditEntry('PRODUCT_UPDATED', 'products', 'p-2', { after: { baseUnit: deleteField() } });
+          return true;
+        },
+      });
+
+      const details = readDetails() as { after: Record<string, unknown> };
+      expect('baseUnit' in details.after).toBe(false);
+    });
+
+    it('drops it in runBusinessBatch as well', async () => {
+      await runBusinessBatch({
+        operation: async (ctx) => {
+          ctx.set(ctx.docRef('products', 'p-3'), { name: 'Widget' });
+          return true;
+        },
+        audit: {
+          action: 'update',
+          resource: 'products',
+          resourceId: 'p-3',
+          metadata: { after: { baseUnit: deleteField() } },
+        },
+      });
+
+      const details = readDetails() as { after: Record<string, unknown> };
+      expect('baseUnit' in details.after).toBe(false);
+    });
+  });
+
   it('aborts atomically (no writes, no audit) when the operation throws', async () => {
     await expect(
       runBusinessTransaction({

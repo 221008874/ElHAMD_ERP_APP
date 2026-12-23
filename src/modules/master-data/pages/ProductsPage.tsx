@@ -749,73 +749,82 @@ export default function ProductsPage() {
       {/* Search toolbar */}
       <section
         aria-label="أدوات البحث"
-        className="flex flex-wrap items-center justify-between gap-gutter-md rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container-low"
+        className="rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container-low"
       >
-        <div className="flex flex-wrap items-center gap-gutter-sm">
-          <div className="flex flex-col gap-1">
-            <label htmlFor="products-search-field" className="sr-only">حقل البحث</label>
-            <select
-              id="products-search-field"
+        {/*
+          One baseline for every control: each field carries its own label, and
+          the row aligns on `items-end` so the refresh button lines up with the
+          inputs instead of floating mid-height. The old row mixed a labelled
+          select with an unlabelled one (its label sat over the neighbour) and a
+          bare search box, which is what made the arrangement read as broken.
+        */}
+        <div className="flex flex-col gap-gutter-md lg:flex-row lg:items-end lg:justify-between">
+          <div className="flex min-w-0 flex-1 flex-wrap items-end gap-gutter-sm">
+            <div className="min-w-[220px] flex-1">
+              <label htmlFor="products-search" className="mb-1 block text-sm font-medium leading-snug">
+                بحث
+              </label>
+              <div className="relative">
+                <SearchIcon className="pointer-events-none absolute start-gutter-md top-1/2 h-[20px] w-[20px] -translate-y-1/2 text-light-on-surface-variant dark:text-dark-on-surface-variant" />
+                <input
+                  id="products-search"
+                  type="search"
+                  value={search}
+                  onChange={(e) => handleSearch(e.target.value)}
+                  placeholder={searchField === 'code' ? 'بحث بكود المنتج...' : 'بحث باسم المنتج...'}
+                  aria-label={searchField === 'code' ? 'بحث بكود المنتج' : 'بحث باسم المنتج'}
+                  className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface pe-10 ps-10 font-warm-body text-warm-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus:border-dark-primary dark:focus-visible:ring-dark-primary [&::-webkit-search-cancel-button]:appearance-none"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => handleSearch('')}
+                    aria-label="مسح البحث"
+                    className="absolute end-gutter-xs top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-warm text-light-on-surface-variant hover:bg-light-surface-container dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container"
+                  >
+                    <CloseIcon className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+            <SelectField
+              label="البحث بـ"
+              options={[
+                { value: 'name', label: 'بالاسم' },
+                { value: 'code', label: 'بالكود' },
+              ]}
               value={searchField}
               onChange={(e) => {
                 setSearchField(e.target.value as 'name' | 'code');
                 setPage(0);
                 setPageCursors({});
               }}
-              className="min-h-[44px] rounded-warm border border-light-outline-variant bg-light-surface px-3 font-warm-body text-warm-body-md text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface dark:text-dark-on-surface dark:focus:border-dark-primary dark:focus-visible:ring-dark-primary"
-            >
-              <option value="name">بالاسم</option>
-              <option value="code">بالكود</option>
-            </select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor="products-type-filter" className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              نوع الصنف
-            </label>
-            <select
-              id="products-type-filter"
+              triggerClassName="min-h-[44px]"
+              className="w-full sm:w-[150px]"
+            />
+            <SelectField
+              label="نوع الصنف"
+              options={[
+                { value: 'all', label: 'كل الأنواع' },
+                ...PRODUCT_ITEM_TYPES.map((type) => ({ value: type, label: PRODUCT_ITEM_TYPE_LABELS[type] })),
+                { value: 'unclassified', label: 'غير مصنّف' },
+              ]}
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value as typeof typeFilter)}
-              className="min-h-[44px] rounded-warm border border-light-outline-variant bg-light-surface px-3 font-warm-body text-warm-body-md text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface dark:text-dark-on-surface dark:focus:border-dark-primary dark:focus-visible:ring-dark-primary"
-            >
-              <option value="all">كل الأنواع</option>
-              {PRODUCT_ITEM_TYPES.map((type) => (
-                <option key={type} value={type}>{PRODUCT_ITEM_TYPE_LABELS[type]}</option>
-              ))}
-              <option value="unclassified">غير مصنّف</option>
-            </select>
-          </div>
-          <div className="relative min-w-[240px] flex-1">
-            <SearchIcon className="pointer-events-none absolute start-gutter-md top-1/2 h-[20px] w-[20px] -translate-y-1/2 text-light-on-surface-variant dark:text-dark-on-surface-variant" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => handleSearch(e.target.value)}
-              placeholder={searchField === 'code' ? 'بحث بكود المنتج...' : 'بحث باسم المنتج...'}
-              aria-label={searchField === 'code' ? 'بحث بكود المنتج' : 'بحث باسم المنتج'}
-              className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface pe-gutter-md ps-10 font-warm-body text-warm-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus:border-dark-primary dark:focus-visible:ring-dark-primary [&::-webkit-search-cancel-button]:appearance-none"
+              triggerClassName="min-h-[44px]"
+              className="w-full sm:w-[190px]"
             />
-            {search && (
-              <button
-                type="button"
-                onClick={() => handleSearch('')}
-                aria-label="مسح البحث"
-                className="absolute end-gutter-xs top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-warm text-light-on-surface-variant hover:bg-light-surface-container dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container"
-              >
-                <CloseIcon className="h-3.5 w-3.5" />
-              </button>
-            )}
           </div>
+          <button
+            type="button"
+            onClick={() => { void refetch(); }}
+            aria-label="تحديث القائمة"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-gutter-xs whitespace-nowrap rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md font-warm-label text-warm-label-sm text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface dark:hover:bg-dark-surface-container dark:focus-visible:ring-dark-primary lg:w-auto"
+          >
+            <RefreshIcon className={cn('h-4 w-4', isLoading && 'animate-spin')} />
+            <span>تحديث</span>
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => { void refetch(); }}
-          aria-label="تحديث القائمة"
-          className="inline-flex min-h-[44px] items-center justify-center gap-gutter-xs whitespace-nowrap rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md font-warm-label text-warm-label-sm text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface dark:hover:bg-dark-surface-container dark:focus-visible:ring-dark-primary"
-        >
-          <RefreshIcon className={cn('h-4 w-4', isLoading && 'animate-spin')} />
-          <span>تحديث</span>
-        </button>
       </section>
 
       {/* Page-scoped filter notice: the type equality cannot run server-side
@@ -1077,18 +1086,35 @@ export default function ProductsPage() {
           )}
           <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <SelectField label="الوحدة" options={unitOptions} placeholder="اختر الوحدة..." error={form.formState.errors.unit?.message} {...form.register('unit')} />
-            <TextField label="الباركود" error={form.formState.errors.barcode?.message} {...form.register('barcode')} />
+            <SelectField label="الوحدة" options={unitOptions} placeholder="اختر الوحدة..." hint="وحدة التعامل الافتراضية للصنف." error={form.formState.errors.unit?.message} {...form.register('unit')} />
+            <TextField label="الباركود" hint="يُستخدم في البحث والاستلام بالمسح الضوئي." error={form.formState.errors.barcode?.message} {...form.register('barcode')} />
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <TextField label="سعر الوحدة" type="number" min={0} step="any" error={form.formState.errors.unitPrice?.message} {...form.register('unitPrice', registerNumber)} />
-            <TextField label="تكلفة الوحدة" type="number" min={0} step="any" error={form.formState.errors.costPrice?.message} {...form.register('costPrice', registerNumber)} />
+            <TextField
+              label="سعر الوحدة"
+              type="number"
+              min={0}
+              step="any"
+              hint="سعر البيع الافتراضي — يُقترح في عروض الأسعار والفواتير."
+              error={form.formState.errors.unitPrice?.message}
+              {...form.register('unitPrice', registerNumber)}
+            />
+            <TextField
+              label="تكلفة الوحدة"
+              type="number"
+              min={0}
+              step="any"
+              hint="التكلفة المخزنية — تُستخدم في تقييم تسويات الجرد وأوامر الإنتاج."
+              error={form.formState.errors.costPrice?.message}
+              {...form.register('costPrice', registerNumber)}
+            />
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <SelectField
               label="الوحدة الأساسية للمخزون"
               options={[{ value: '', label: 'نفس الوحدة' }, ...unitOptions]}
               placeholder="اختر الوحدة الأساسية..."
+              hint="الوحدة التي يُحتفظ بها المخزون فعلياً. اتركها «نفس الوحدة» إن لم تختلف."
               error={form.formState.errors.baseUnit?.message}
               {...form.register('baseUnit')}
             />

@@ -478,7 +478,7 @@ const selectId = id ?? `select-${autoId}`;
           <div
             ref={panelRef}
             style={panelStyle}
-            className="z-[60] flex flex-col overflow-hidden rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest font-warm-body text-light-on-surface shadow-lg dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface"
+            className="z-[60] flex flex-col overflow-hidden rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest font-warm-body text-light-on-surface shadow-lg outline-none dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface"
           >
             <div className="border-b border-light-outline-variant bg-light-surface-container-low p-2 dark:border-dark-outline-variant dark:bg-dark-surface-container-high" onClick={(e) => e.stopPropagation()}>
               <span id={searchLabelId} className="sr-only">بحث</span>

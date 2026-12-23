@@ -249,6 +249,8 @@ export function useCompleteProduction() {
       scrapReason?: string;
       reworkQuantity?: number;
       reworkNotes?: string;
+      /** Reason for exceeding the order quantity (requires production:approve). */
+      overproductionReason?: string;
     }) => productionService.completeProduction(
       input.id,
       input.producedQuantity,
@@ -258,6 +260,9 @@ export function useCompleteProduction() {
         scrapReason: input.scrapReason,
         reworkQuantity: input.reworkQuantity,
         reworkNotes: input.reworkNotes,
+        overproductionOverride: input.overproductionReason
+          ? { reason: input.overproductionReason }
+          : undefined,
       },
     ),
     onSuccess: () => {

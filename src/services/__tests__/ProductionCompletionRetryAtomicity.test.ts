@@ -542,10 +542,10 @@ describe('A2 — stale costing on transaction retry', () => {
     expect(journalEntries()).toHaveLength(0);
   });
 
-  it('still blocks over-production before any transaction work', async () => {
+  it('still blocks an over-plan completion before any transaction work', async () => {
     seedOrder({ quantity: 5 });
     await expect(service.completeProduction('order-1', 10, 'wh-1'))
-      .rejects.toThrow(/Over-production blocked/);
+      .rejects.toThrow(/Quantity limit exceeded/);
     expect(mockStore.txnAttempts).toBe(0);
   });
 });

@@ -866,7 +866,18 @@ async completeProduction(
     id: string,
     producedQuantity: number,
     warehouseId: string,
-    opts: { scrapQuantity?: number; scrapReason?: string; reworkQuantity?: number; reworkNotes?: string } = {},
+    opts: {
+      scrapQuantity?: number;
+      scrapReason?: string;
+      reworkQuantity?: number;
+      reworkNotes?: string;
+      /**
+       * Explicit, reasoned permission to let good output + scrap exceed the
+       * order quantity. Requires `production:approve`; the reason is audited.
+       * Never set this automatically from a typed quantity.
+       */
+      overproductionOverride?: { reason: string };
+    } = {},
   ): Promise<void> {
     await AuthorizationService.requireAllPermissions([
       Permissions.PRODUCTION_WRITE,
@@ -896,34 +907,41 @@ async completeProduction(
       throw new Error('Record good output or scrap: produced quantity and scrap quantity cannot both be zero');
     }
     const priorProduced = order.producedQuantity ?? 0;
-    if (priorProduced + producedQuantity - order.quantity > 1e-9) {
-      throw new Error(
-        `Over-production blocked: order ${order.orderNumber} calls for ${order.quantity}, already produced ${priorProduced}, incoming ${producedQuantity}`,
-      );
-    }
-    // Scrap is bounded by the SAME quantity budget as good output. It is not a
-    // free-floating note: `consumeBasis = produced + scrap` below multiplies
-    // every BOM line, so the scrap figure is the multiplier on real stock
-    // consumption, on the F1 material issue, and (through `totalProductionCost`)
-    // on the finished-goods receipt. One mistyped digit would drain the
-    // warehouse and capitalise phantom value into finished goods — and because
-    // both `shortClose` and `cancel` refuse an order that has consumed anything,
-    // the misstatement could never be unwound.
-    //
-    // The budget is measured against what EARLIER completions accounted for
-    // (good AND scrap). The good quantity of THIS call is deliberately NOT
-    // subtracted: a batch legitimately accounts for more than its nominal unit
-    // count (a 10 kg batch yielding 8 kg good + 3 kg scrap consumes 11 kg), so
-    // `produced + scrap` may exceed the order quantity while each figure on its
-    // own stays inside its own guard. The bound here only stops scrap from
-    // running away beyond the entire order.
     const priorScrapped = order.scrappedQuantity ?? 0;
     const unaccounted = order.quantity - priorProduced - priorScrapped;
-    if (scrapQty > unaccounted + 1e-9) {
-      throw new Error(
-        `Scrap (${scrapQty}) exceeds what is left to account for on order ${order.orderNumber}: ${order.quantity} ordered, ${priorProduced} already produced, ${priorScrapped} already scrapped — ${Math.max(0, unaccounted)} remaining.`,
-      );
+    const combinedThisCall = producedQuantity + scrapQty;
+
+    /*
+      Good output + scrap is bounded by the order quantity (decision C).
+ 
+      Scrap consumes materials exactly like good output (`consumeBasis =
+      produced + scrap` below), so bounding only the good quantity let one
+      completion account for more units than the order ever planned, with the
+      excess recorded nowhere. That is why scrap had its own budget check.
+ 
+      A batch can legitimately account for more than its nominal unit count
+      (a 10 kg batch yielding 8 kg good + 3 kg scrap consumes 11 kg), so the
+      limit is not absolute: it can be overridden by an authorized user
+      (`production:approve`) with a non-empty reason, which is written to the
+      audit entry of this completion. Without both, the completion is refused.
+    */
+    const overrideReason = opts.overproductionOverride?.reason?.trim();
+    const exceedsPlan = combinedThisCall > unaccounted + 1e-9;
+    if (exceedsPlan) {
+      if (!opts.overproductionOverride) {
+        throw new Error(
+          `Quantity limit exceeded on order ${order.orderNumber}: good output ${producedQuantity} + scrap ${scrapQty} = ${combinedThisCall}, but only ${Math.max(0, unaccounted)} of ${order.quantity} remains (already produced ${priorProduced}, already scrapped ${priorScrapped}). An authorized user can override with a reason.`,
+        );
+      }
+      if (!overrideReason) {
+        throw new Error('A reason is required to override the order quantity limit');
+      }
+      // Resolved OUTSIDE the transaction: this reads the user/role documents.
+      await AuthorizationService.requirePermission(Permissions.PRODUCTION_APPROVE);
     }
+    // The in-transaction re-check may only let the write through when the
+    // override was requested AND authorized against the pre-transaction state.
+    const overrideAuthorized = exceedsPlan && !!overrideReason;
 
     // G09: resolve the BOM ONCE and use the same basis for both the quantities
     // consumed here and the cost booked by `MaterialCostingService` below.
@@ -1291,21 +1309,18 @@ async completeProduction(
           throw new Error('Production order was short-closed and cannot be completed');
         }
         const freshProduced = orderData.producedQuantity ?? 0;
-        const newProducedTotal = freshProduced + producedQuantity;
-        if (newProducedTotal - (orderData.quantity ?? 0) > 1e-9) {
-          throw new Error(
-            `Over-production blocked: order calls for ${orderData.quantity}, already produced ${freshProduced}, incoming ${producedQuantity}`,
-          );
-        }
-        // The scrap bound re-checked against the FRESH in-transaction quantities.
-        // The check above the transaction is a fail-fast convenience; only this
-        // one holds under concurrency, because a concurrent completion that
-        // consumed part of the budget lands between the two reads.
         const freshScrapped = orderData.scrappedQuantity ?? 0;
+        const newProducedTotal = freshProduced + producedQuantity;
+        // The combined bound re-checked against the FRESH in-transaction
+        // quantities. The check above the transaction is a fail-fast
+        // convenience; only this one holds under concurrency, because a
+        // concurrent completion that consumed part of the budget lands between
+        // the two reads. The override only passes here when it was requested
+        // and authorized against the pre-transaction state.
         const freshUnaccounted = (orderData.quantity ?? 0) - freshProduced - freshScrapped;
-        if (scrapQty > freshUnaccounted + 1e-9) {
+        if (producedQuantity + scrapQty > freshUnaccounted + 1e-9 && !overrideAuthorized) {
           throw new Error(
-            `Scrap (${scrapQty}) exceeds what is left to account for on this order: ${orderData.quantity} ordered, ${freshProduced} already produced, ${freshScrapped} already scrapped — ${Math.max(0, freshUnaccounted)} remaining.`,
+            `Quantity limit exceeded on this order: good output ${producedQuantity} + scrap ${scrapQty} exceed what is left (${Math.max(0, freshUnaccounted)} of ${orderData.quantity}, already produced ${freshProduced}, already scrapped ${freshScrapped}). Re-run with an authorized override and a reason.`,
           );
         }
         const isFinal = newProducedTotal - (orderData.quantity ?? 0) >= -1e-9;
@@ -1853,6 +1868,16 @@ async completeProduction(
           reworkQuantity: reworkQty,
           warehouseId,
           bomId: order.bomId,
+          ...(overrideAuthorized
+            ? {
+                overproductionOverride: {
+                  reason: overrideReason,
+                  orderQuantity: order.quantity,
+                  remainingBefore: Math.max(0, unaccounted),
+                  combinedQuantity: combinedThisCall,
+                },
+              }
+            : {}),
           materialConsumed: consumptionItems.map((ci) => ({
             productId: ci.item.productId,
             productName: ci.item.productName,

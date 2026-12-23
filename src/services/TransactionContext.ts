@@ -12,7 +12,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { AuthorizationService } from './AuthorizationService';
-import { redactAuditMetadata } from './auditRedaction';
+import { redactAuditMetadata, sanitizeAuditMetadata } from './auditRedaction';
 import { COLLECTIONS } from '../constants/collections';
 import { AccountingPostingError, AuthorizationError, TransactionError } from '../types/errors';
 
@@ -164,7 +164,7 @@ class TransactionalContextImpl implements TransactionContext {
         resourceId: entry.resourceId,
         userId: this.userId,
         userEmail: this.userEmail,
-        details: redactAuditMetadata(entry.metadata, entry.resource),
+        details: sanitizeAuditMetadata(redactAuditMetadata(entry.metadata, entry.resource)),
         timestamp: serverTimestamp(),
       });
     }
@@ -223,7 +223,7 @@ class BatchContextImpl implements BatchContext {
         resourceId: entry.resourceId,
         userId: entry.userId ?? this.userId,
         userEmail: entry.userEmail ?? this.userEmail,
-        details: redactAuditMetadata(entry.metadata, entry.resource),
+        details: sanitizeAuditMetadata(redactAuditMetadata(entry.metadata, entry.resource)),
         timestamp: serverTimestamp(),
       });
     }
@@ -352,7 +352,7 @@ export async function runBusinessTransaction<T>(
           resourceId: entry.resourceId,
           userId: entry.userId ?? userId,
           userEmail: entry.userEmail ?? userEmail,
-          details: redactAuditMetadata(entry.metadata, entry.resource),
+          details: sanitizeAuditMetadata(redactAuditMetadata(entry.metadata, entry.resource)),
           timestamp: serverTimestamp(),
         });
       }
@@ -421,7 +421,7 @@ export async function runBusinessBatch<T>(
         resourceId: entry.resourceId,
         userId,
         userEmail,
-        details: redactAuditMetadata(entry.metadata, entry.resource),
+        details: sanitizeAuditMetadata(redactAuditMetadata(entry.metadata, entry.resource)),
         timestamp: serverTimestamp(),
       });
     }

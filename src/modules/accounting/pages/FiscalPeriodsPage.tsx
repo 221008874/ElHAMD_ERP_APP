@@ -1,6 +1,8 @@
 import { useState, useCallback, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { fiscalPeriodFormSchema, type FiscalPeriodFormData } from '../schemas/fiscalPeriodSchema';
 import { useAuthStore } from '../../../stores/authStore';
 import { useFiscalPeriods, useCreateFiscalPeriod, useCloseFiscalPeriod, useLockFiscalPeriod } from '../hooks/useFiscalPeriods';
 import { useAccountingSettings, usePostingAccounts } from '../hooks/useAccounts';
@@ -209,13 +211,10 @@ export default function FiscalPeriodsPage() {
   // Form for creating new period. Date inputs carry yyyy-mm-dd STRINGS —
   // `FiscalPeriodCreate` needs real Dates, so handleCreateSubmit converts at
   // the boundary (a string passed through would crash the service with
-  // "getTime is not a function").
-  const form = useForm<{
-    name: string;
-    startDate: string;
-    endDate: string;
-    granularity: 'monthly' | 'quarterly' | 'yearly';
-  }>({
+  // "getTime is not a function"). The schema owns the field messages and the
+  // end-after-start rule, so they render next to the offending input.
+  const form = useForm<FiscalPeriodFormData>({
+    resolver: zodResolver(fiscalPeriodFormSchema),
     defaultValues: {
       name: '',
       ...(() => {
@@ -226,20 +225,11 @@ export default function FiscalPeriodsPage() {
     },
   });
 
-  const handleCreateSubmit = async (formData: {
-    name: string;
-    startDate: string;
-    endDate: string;
-    granularity: 'monthly' | 'quarterly' | 'yearly';
-  }) => {
+  const handleCreateSubmit = async (formData: FiscalPeriodFormData) => {
     const startDate = parseInputDate(formData.startDate);
     const endDate = parseInputDate(formData.endDate);
     if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
       toast({ type: 'error', title: 'خطأ', description: 'يرجى إدخال تاريخي بداية ونهاية صحيحين.' });
-      return;
-    }
-    if (endDate.getTime() < startDate.getTime()) {
-      toast({ type: 'error', title: 'خطأ', description: 'تاريخ النهاية يجب أن يكون بعد تاريخ البداية' });
       return;
     }
     try {
@@ -556,7 +546,7 @@ export default function FiscalPeriodsPage() {
             <TextField
               label="اسم الفترة"
               error={form.formState.errors.name?.message}
-              {...form.register('name', { required: 'اسم الفترة مطلوب' })}
+              {...form.register('name')}
               placeholder="مثال: يناير 2026"
             />
             <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
@@ -564,13 +554,13 @@ export default function FiscalPeriodsPage() {
                 label="تاريخ البداية"
                 type="date"
                 error={form.formState.errors.startDate?.message}
-                {...form.register('startDate', { required: 'تاريخ البداية مطلوب' })}
+                {...form.register('startDate')}
               />
               <TextField
                 label="تاريخ النهاية"
                 type="date"
                 error={form.formState.errors.endDate?.message}
-                {...form.register('endDate', { required: 'تاريخ النهاية مطلوب' })}
+                {...form.register('endDate')}
               />
             </div>
             <SelectField

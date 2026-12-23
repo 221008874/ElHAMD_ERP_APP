@@ -20,6 +20,7 @@ import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { ProductionOrderForm } from '../components/ProductionOrderForm';
+import { OverproductionOverride, exceedsPlannedQuantity } from '../components/OverproductionOverride';
 import { TextField } from '../../../components/forms';
 import { useReactTable, getCoreRowModel, getSortedRowModel, createColumnHelper, flexRender, type SortingState } from '@tanstack/react-table';
 import type { ProductionOrder } from '../../../types/firebase/production_orders';
@@ -192,6 +193,11 @@ const toolbarControl =
 
 const rowActionBase =
   'inline-flex min-h-[44px] items-center justify-center gap-1 whitespace-nowrap rounded-warm px-2.5 font-warm-label text-warm-label-sm transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary';
+// Icon-only row actions keep the 44px touch target but drop the word: five
+// labelled buttons per row made the pinned actions column the widest column in
+// the table. The label survives as `aria-label` + `title`, so it is still
+// announced and hoverable.
+const rowActionIcon = 'min-w-[44px] px-0';
 const rowActionPrimary =
   'bg-light-primary text-light-on-primary hover:bg-light-primary-container dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container';
 const rowActionOutline =
@@ -244,6 +250,8 @@ export default function ProductionOrdersPage() {
   const [completeScrapReason, setCompleteScrapReason] = useState<string>('');
   const [completeRework, setCompleteRework] = useState<string>('');
   const [completeReworkNotes, setCompleteReworkNotes] = useState<string>('');
+  const [completeOverride, setCompleteOverride] = useState(false);
+  const [completeOverrideReason, setCompleteOverrideReason] = useState('');
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState<string>('');
   const [shortCloseId, setShortCloseId] = useState<string | null>(null);
@@ -286,6 +294,8 @@ export default function ProductionOrdersPage() {
     setCompleteScrapReason('');
     setCompleteRework('');
     setCompleteReworkNotes('');
+    setCompleteOverride(false);
+    setCompleteOverrideReason('');
   };
 
   const openComplete = (order: ProductionOrder) => {
@@ -300,6 +310,8 @@ export default function ProductionOrdersPage() {
     setCompleteScrapReason('');
     setCompleteRework('');
     setCompleteReworkNotes('');
+    setCompleteOverride(false);
+    setCompleteOverrideReason('');
   };
 
   const handleSearch = (value: string) => {
@@ -418,6 +430,16 @@ export default function ProductionOrdersPage() {
       toast({ type: 'error', title: 'خطأ', description: 'كميات الهالك وإعادة التشغيل لا يمكن أن تكون سالبة.' });
       return;
     }
+    if (completeExceedsPlan && !completeOverrideReady) {
+      toast({
+        type: 'error',
+        title: 'خطأ',
+        description: canApprove
+          ? 'الإنتاج السليم + الهالك يتجاوز المتبقي من الأمر — فعّل التجاوز واكتب سببه.'
+          : 'الإنتاج السليم + الهالك يتجاوز المتبقي من الأمر — التجاوز يتطلب صلاحية اعتماد الإنتاج.',
+      });
+      return;
+    }
     try {
       await completeMutation.mutateAsync({
         id: completeId,
@@ -427,6 +449,7 @@ export default function ProductionOrdersPage() {
         scrapReason: scrapQuantity > 0 ? completeScrapReason : undefined,
         reworkQuantity: reworkQuantity > 0 ? reworkQuantity : undefined,
         reworkNotes: reworkQuantity > 0 ? completeReworkNotes : undefined,
+        overproductionReason: completeExceedsPlan && completeOverride ? completeOverrideReason.trim() : undefined,
         userId: user.id,
         userEmail: user.email,
       });
@@ -476,6 +499,18 @@ export default function ProductionOrdersPage() {
   const approveOrder = approveId ? orders.find((o) => o.id === approveId) ?? null : null;
   const startOrder = startId ? orders.find((o) => o.id === startId) ?? null : null;
   const completeOrder = completeId ? orders.find((o) => o.id === completeId) ?? null : null;
+  // Combined output limit (good + scrap) and its authorized override. The
+  // service enforces the same rule; this keeps the dialog from offering a
+  // confirm the service will refuse.
+  const completeAccounted =
+    (completeOrder?.producedQuantity ?? 0) + (completeOrder?.scrappedQuantity ?? 0);
+  const completeEntering = completeQty + (Number(completeScrap) || 0);
+  const completeExceedsPlan = completeOrder
+    ? exceedsPlannedQuantity(completeAccounted, completeOrder.quantity, completeEntering)
+    : false;
+  const completeOverrideReady =
+    !completeExceedsPlan
+    || (canApprove && completeOverride && completeOverrideReason.trim().length > 0);
   const cancelOrder = cancelId ? orders.find((o) => o.id === cancelId) ?? null : null;
   const shortCloseOrder = shortCloseId ? orders.find((o) => o.id === shortCloseId) ?? null : null;
   const qtyWithUnit = (qty: number, productId: string) => {
@@ -513,35 +548,79 @@ export default function ProductionOrdersPage() {
     columnHelper.accessor('orderNumber', {
       header: 'رقم الأمر',
       enableSorting: true,
-      cell: (info) => (
-        <span className="font-warm-mono text-warm-mono-md font-semibold text-light-primary dark:text-dark-primary">
-          <bdi dir="ltr">{info.getValue()}</bdi>
-        </span>
-      ),
+      cell: (info) => {
+        const created = arDate(info.row.original.createdAt, '');
+        return (
+          <div className="min-w-0">
+            <span className="font-warm-mono text-warm-mono-md font-semibold text-light-primary dark:text-dark-primary">
+              <bdi dir="ltr">{info.getValue()}</bdi>
+            </span>
+            {created && (
+              <div className="mt-0.5 hidden truncate font-warm-mono text-warm-body-sm text-light-on-surface-variant sm:block dark:text-dark-on-surface-variant">
+                <bdi dir="ltr">{created}</bdi>
+              </div>
+            )}
+          </div>
+        );
+      },
+      meta: { className: 'whitespace-nowrap' },
     }),
+    // The product cell carries its BOM identity as a second line. BOM was its
+    // own column, but the name column is the one that must never be squeezed
+    // (the table is wider than the viewport, and a wrappable cell absorbs ALL
+    // of that overflow), so the BOM rides along here and the table loses a
+    // whole column.
     columnHelper.accessor('productId', {
       header: 'المنتج',
       cell: (info) => {
         const pid = info.getValue();
         const name = productNameById.get(pid);
-        return name
-          ? <span title={pid} className="font-warm-label text-warm-label-md text-light-on-surface dark:text-dark-on-surface">{name}</span>
-          : <span title={pid} className="text-light-on-surface-variant dark:text-dark-on-surface-variant">غير معروف</span>;
+        const bom = bomById.get(info.row.original.bomId);
+        return (
+          <div className="min-w-[160px] max-w-[220px] sm:min-w-[240px] sm:max-w-[320px]">
+            {name ? (
+              <span title={pid} className="line-clamp-2 font-warm-label text-warm-label-md text-light-on-surface dark:text-dark-on-surface">{name}</span>
+            ) : (
+              <span title={pid} className="text-light-on-surface-variant dark:text-dark-on-surface-variant">غير معروف</span>
+            )}
+            {bom && (
+              <span className="mt-1 hidden max-w-[240px] items-center gap-1.5 md:flex" title={`${bom.name} (إصدار ${bom.version})`}>
+                <span className="truncate font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{bom.name}</span>
+                <span dir="ltr" className="shrink-0 rounded bg-light-surface-container-high px-1.5 py-0.5 font-warm-mono text-[10px] leading-4 text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant">v{bom.version}</span>
+              </span>
+            )}
+          </div>
+        );
       },
     }),
-    // E2: a 20-column table with nothing hidden — at 390px the identity and the
-    // actions were the only legible cells and the rest squeezed. Secondary
-    // columns now drop out on a `sm` / `md` / `lg` / `xl` ladder; the order
-    // number, product, status and the (pinned) actions always stay.
+    // Secondary columns drop out on a `sm` / `md` / `lg` / `xl` ladder; the
+    // order number, product, status and the (pinned) actions always stay.
+    // Related fields share a cell (BOM with the product, cost centre with the
+    // routing, assignee with the warehouse, scrap with the produced quantity),
+    // which keeps the table readable without hiding anything on desktop.
     columnHelper.accessor('quantity', {
       header: 'الكمية المخططة',
       cell: (info) => qtyWithUnit(info.getValue(), info.row.original.productId),
-      meta: { className: 'hidden sm:table-cell text-end font-warm-mono text-warm-mono-sm tabular-nums' },
+      meta: { className: 'hidden sm:table-cell whitespace-nowrap tabular-nums' },
     }),
     columnHelper.accessor('producedQuantity', {
       header: 'الكمية المنتجة',
-      cell: (info) => qtyWithUnit(info.getValue(), info.row.original.productId),
-      meta: { className: 'hidden md:table-cell text-end font-warm-mono text-warm-mono-sm tabular-nums' },
+      cell: (info) => {
+        const row = info.row.original;
+        return (
+          <div>
+            {qtyWithUnit(info.getValue(), row.productId)}
+            {/* Scrap was a mostly-empty 20th column; it is a footnote to the
+                produced quantity, so it stays attached to it. */}
+            {(row.scrappedQuantity ?? 0) > 0 && (
+              <div className="mt-0.5 font-warm-body text-warm-body-sm text-light-error dark:text-dark-error">
+                هالك: <bdi dir="ltr">{fmtNum(row.scrappedQuantity)}</bdi>
+              </div>
+            )}
+          </div>
+        );
+      },
+      meta: { className: 'hidden md:table-cell whitespace-nowrap tabular-nums' },
     }),
     columnHelper.display({
       id: 'remaining',
@@ -550,7 +629,7 @@ export default function ProductionOrdersPage() {
         const row = info.row.original;
         return qtyWithUnit(Math.max(0, row.quantity - row.producedQuantity), row.productId);
       },
-      meta: { className: 'hidden md:table-cell text-end font-warm-mono text-warm-mono-sm tabular-nums' },
+      meta: { className: 'hidden md:table-cell whitespace-nowrap tabular-nums' },
     }),
     columnHelper.display({
       id: 'progress',
@@ -561,16 +640,16 @@ export default function ProductionOrdersPage() {
         const pct = progressPct(row);
         return (
           <div className="flex items-center gap-2">
+            <span className="w-9 shrink-0 font-warm-mono text-warm-mono-sm tabular-nums" dir="ltr">{pct}%</span>
             <div
               aria-hidden="true"
-              className="h-2 w-20 overflow-hidden rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high"
+              className="h-1.5 w-16 overflow-hidden rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high"
             >
               <div
                 className="h-full rounded-full bg-light-primary dark:bg-dark-primary"
                 style={{ width: `${pct}%` }}
               />
             </div>
-            <span className="font-warm-mono text-warm-mono-sm tabular-nums" dir="ltr">{pct}%</span>
           </div>
         );
       },
@@ -609,7 +688,7 @@ export default function ProductionOrdersPage() {
           ? <bdi dir="ltr" className="font-warm-mono text-warm-mono-sm tabular-nums">{fmtCurrency(val)}</bdi>
           : <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">-</span>;
       },
-      meta: { className: 'hidden lg:table-cell text-end whitespace-nowrap' },
+      meta: { className: 'hidden lg:table-cell whitespace-nowrap tabular-nums' },
     }),
     columnHelper.accessor('productionVariance', {
       header: 'الانحراف',
@@ -634,93 +713,86 @@ export default function ProductionOrdersPage() {
           </bdi>
         );
       },
-      meta: { className: 'hidden xl:table-cell text-end whitespace-nowrap' },
-    }),
-    columnHelper.accessor('bomId', {
-      header: 'قائمة المواد',
-      cell: (info) => {
-        const b = bomById.get(info.getValue());
-        return b
-          ? (
-            <span className="block max-w-[180px] truncate font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={`${b.name} (إصدار ${b.version})`}>
-              {b.name} (إصدار {b.version})
-            </span>
-          )
-          : <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant" title={info.getValue()}>—</span>;
-      },
-      meta: { className: 'hidden xl:table-cell' },
+      meta: { className: 'hidden xl:table-cell whitespace-nowrap tabular-nums' },
     }),
     columnHelper.display({
       id: 'routing',
       header: 'المسار',
       cell: (info) => {
         const row = info.row.original;
-        if (!row.routingId) return <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>;
-        const name = routingNameById.get(row.routingId);
-        return name
-          ? <span className="block max-w-[160px] truncate font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={name}>{name}</span>
-          : <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant" title={row.routingId}>—</span>;
+        const name = row.routingId ? routingNameById.get(row.routingId) : undefined;
+        const costCenter = row.costCenterId ? costCenterNameById.get(row.costCenterId) : undefined;
+        return (
+          <div className="max-w-[170px]">
+            {name
+              ? <span className="block truncate font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={name}>{name}</span>
+              : <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant" title={row.routingId}>—</span>}
+            {costCenter && (
+              <div className="truncate font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={costCenter}>{costCenter}</div>
+            )}
+          </div>
+        );
       },
       meta: { className: 'hidden xl:table-cell' },
-    }),
-    columnHelper.accessor('costCenterId', {
-      header: 'مركز التكلفة',
-      cell: (info) => {
-        const id = info.getValue();
-        if (!id) return <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>;
-        return <span className="block max-w-[160px] truncate font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={id}>{costCenterNameById.get(id) ?? '—'}</span>;
-      },
-      meta: { className: 'hidden lg:table-cell' },
     }),
     columnHelper.accessor('warehouseId', {
       header: 'المستودع',
       cell: (info) => {
         const id = info.getValue();
-        if (!id) return <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>;
-        return <span className="block max-w-[160px] truncate font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={id}>{warehouseNameById.get(id) ?? '—'}</span>;
+        const row = info.row.original;
+        const warehouse = id ? warehouseNameById.get(id) : undefined;
+        // Legacy rows stored the display name in `assignedTo` itself; new rows
+        // store the id plus `assignedToName`.
+        const assigned = row.assignedToName ?? row.assignedTo;
+        return (
+          <div className="max-w-[170px]">
+            {warehouse
+              ? <span className="block truncate font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={id}>{warehouse}</span>
+              : <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>}
+            {assigned && (
+              <div className="truncate font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={assigned}>{assigned}</div>
+            )}
+          </div>
+        );
       },
       meta: { className: 'hidden lg:table-cell' },
     }),
-    columnHelper.accessor('assignedTo', {
-      header: 'المسؤول',
-      cell: (info) => {
-        // Legacy rows stored the display name in `assignedTo` itself; new rows
-        // store the id plus `assignedToName`.
-        const v = info.row.original.assignedToName ?? info.getValue();
-        return v
-          ? <span className="block max-w-[160px] truncate font-warm-body text-warm-body-sm" title={v}>{v}</span>
-          : <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>;
-      },
-      meta: { className: 'hidden xl:table-cell' },
-    }),
+    // Start and end were two columns that read `—` for most rows. One
+    // "dates" column shows the window as a range; a missing side stays an
+    // explicit dash so a half-filled order is still readable.
     columnHelper.display({
-      id: 'scrapped',
-      header: 'الهالك',
-      cell: (info) => (
-        <bdi dir="ltr" className="font-warm-mono text-warm-mono-sm tabular-nums">
-          {fmtNum(info.row.original.scrappedQuantity ?? 0)}
-        </bdi>
-      ),
-      meta: { className: 'hidden xl:table-cell text-end whitespace-nowrap' },
-    }),
-    columnHelper.accessor('startDate', {
-      header: 'تاريخ البدء',
-      cell: (info) => <bdi dir="ltr" className="font-warm-mono text-warm-mono-sm">{dateStr(info.getValue())}</bdi>,
+      id: 'dates',
+      header: 'التواريخ',
+      cell: (info) => {
+        const row = info.row.original;
+        if (!row.startDate && !row.endDate) {
+          return <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>;
+        }
+        return (
+          <span className="inline-flex items-center gap-1 whitespace-nowrap font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <bdi dir="ltr">{dateStr(row.startDate)}</bdi>
+            {/* `←` is bidi-neutral and points the wrong way in RTL; a mirrored
+                chevron is unambiguous in both directions. */}
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="inline-block shrink-0 rtl:scale-x-[-1]"
+            >
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+            <bdi dir="ltr">{dateStr(row.endDate)}</bdi>
+          </span>
+        );
+      },
       meta: { className: 'hidden sm:table-cell whitespace-nowrap' },
-    }),
-    columnHelper.accessor('endDate', {
-      header: 'تاريخ الانتهاء',
-      cell: (info) => <bdi dir="ltr" className="font-warm-mono text-warm-mono-sm">{dateStr(info.getValue())}</bdi>,
-      meta: { className: 'hidden md:table-cell whitespace-nowrap' },
-    }),
-    columnHelper.accessor('createdAt', {
-      header: 'أنشئ في',
-      cell: (info) => (
-        // C15: this was the module's only locale-less `toLocaleDateString()`;
-        // `arDate` pins 'ar-EG' and never throws.
-        <bdi dir="ltr" className="font-warm-mono text-warm-mono-sm">{arDate(info.getValue(), '')}</bdi>
-      ),
-      meta: { className: 'hidden xl:table-cell whitespace-nowrap' },
     }),
     columnHelper.display({
       id: 'actions',
@@ -748,35 +820,31 @@ export default function ProductionOrdersPage() {
                 type="button"
                 onClick={(e) => { e.stopPropagation(); if (row.createdBy !== user?.id) setApproveId(row.id); }}
                 disabled={row.createdBy === user?.id}
-                title={row.createdBy === user?.id ? 'لا يمكنك اعتماد أمر أنشأته بنفسك — يلزم معتمد آخر' : undefined}
-                className={cn(rowActionBase, rowActionPrimary, row.createdBy === user?.id && 'cursor-not-allowed opacity-50')}
+                aria-label="موافقة"
+                title={row.createdBy === user?.id ? 'لا يمكنك اعتماد أمر أنشأته بنفسك — يلزم معتمد آخر' : 'موافقة'}
+                className={cn(rowActionBase, rowActionIcon, rowActionPrimary, row.createdBy === user?.id && 'cursor-not-allowed opacity-50')}
               >
                 <CheckIcon className="h-4 w-4" />
-                موافقة
               </button>
             )}
             {row.status === 'approved' && canRunInventoryStep && (
-              <button type="button" onClick={(e) => { e.stopPropagation(); setStartId(row.id); }} className={cn(rowActionBase, rowActionPrimary)}>
+              <button type="button" aria-label="بدء" title="بدء" onClick={(e) => { e.stopPropagation(); setStartId(row.id); }} className={cn(rowActionBase, rowActionIcon, rowActionPrimary)}>
                 <PlayIcon className="h-4 w-4" />
-                بدء
               </button>
             )}
             {(row.status === 'processing' || row.status === 'partially_completed') && canCompleteOrder && (
-              <button type="button" onClick={(e) => { e.stopPropagation(); openComplete(row); }} className={cn(rowActionBase, rowActionPrimary)}>
+              <button type="button" aria-label="إكمال" title="إكمال" onClick={(e) => { e.stopPropagation(); openComplete(row); }} className={cn(rowActionBase, rowActionIcon, rowActionPrimary)}>
                 <PackageCheckIcon className="h-4 w-4" />
-                إكمال
               </button>
             )}
             {(row.status === 'processing' || row.status === 'partially_completed') && canRunInventoryStep && (
-              <button type="button" onClick={(e) => { e.stopPropagation(); setShortCloseId(row.id); setShortCloseReason(''); }} className={cn(rowActionBase, rowActionWarning)}>
+              <button type="button" aria-label="إغلاق مبكر" title="إغلاق مبكر" onClick={(e) => { e.stopPropagation(); setShortCloseId(row.id); setShortCloseReason(''); }} className={cn(rowActionBase, rowActionIcon, rowActionWarning)}>
                 <ScissorsIcon className="h-4 w-4" />
-                إغلاق مبكر
               </button>
             )}
             {(row.status === 'pending' || row.status === 'approved' || row.status === 'processing' || row.status === 'partially_completed') && canRunInventoryStep && (
-              <button type="button" onClick={(e) => { e.stopPropagation(); setCancelId(row.id); setCancelReason(''); }} className={cn(rowActionBase, rowActionDanger)}>
+              <button type="button" aria-label="إلغاء" title="إلغاء" onClick={(e) => { e.stopPropagation(); setCancelId(row.id); setCancelReason(''); }} className={cn(rowActionBase, rowActionIcon, rowActionDanger)}>
                 <BanIcon className="h-4 w-4" />
-                إلغاء
               </button>
             )}
           </div>
@@ -945,7 +1013,7 @@ export default function ProductionOrdersPage() {
       ) : (
         <section className="overflow-hidden rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1720px] border-collapse text-start" aria-label="جدول أوامر الإنتاج">
+            <table className="w-full min-w-[640px] border-collapse text-start" aria-label="جدول أوامر الإنتاج">
               <caption className="sr-only">جدول أوامر الإنتاج</caption>
               <thead className="border-b border-light-outline-variant bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container">
                 {table.getHeaderGroups().map((headerGroup) => (
@@ -967,7 +1035,7 @@ export default function ProductionOrdersPage() {
                           scope="col"
                           aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : canSort ? 'none' : undefined}
                           className={cn(
-                            'whitespace-nowrap px-gutter-md py-gutter-md text-start align-middle font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant',
+                            'whitespace-nowrap px-gutter-md py-gutter-sm align-middle font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant',
                             metaClass,
                             sticky &&
                               'sticky end-0 z-20 border-s border-light-outline-variant bg-light-surface-container text-start dark:border-dark-outline-variant dark:bg-dark-surface-container',
@@ -992,7 +1060,7 @@ export default function ProductionOrdersPage() {
                 {table.getRowModel().rows.map((row) => (
                   <tr
                     key={row.id}
-                    className="group bg-light-surface-container-lowest align-top transition-colors hover:bg-light-surface-container-low dark:bg-dark-surface-container-lowest dark:hover:bg-dark-surface-container"
+                    className="group bg-light-surface-container-lowest transition-colors hover:bg-light-surface-container-low dark:bg-dark-surface-container-lowest dark:hover:bg-dark-surface-container"
                   >
                     {row.getVisibleCells().map((cell) => {
                       const metaClass = (cell.column.columnDef.meta as Record<string, unknown> | undefined)?.className as string | undefined;
@@ -1001,7 +1069,7 @@ export default function ProductionOrdersPage() {
                         <td
                           key={cell.id}
                           className={cn(
-                            'px-gutter-md py-gutter-md align-top',
+                            'px-gutter-md py-gutter-sm align-middle',
                             metaClass,
                             sticky &&
                               'sticky end-0 z-10 border-s border-light-outline-variant bg-light-surface-container-lowest group-hover:bg-light-surface-container-low dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:group-hover:bg-dark-surface-container',
@@ -1143,7 +1211,7 @@ export default function ProductionOrdersPage() {
         description={completeOrder ? `إكمال الأمر ${completeOrder.orderNumber} — المنتج ${productNameById.get(completeOrder.productId) ?? 'غير معروف'}؟` : 'أدخل الكمية الفعلية المنتجة واختر المستودع لاستلام المنتجات النهائية.'}
         onConfirm={handleComplete}
         isLoading={completeMutation.isPending}
-        confirmDisabled={((!(completeQty > 0) && !(Number(completeScrap) > 0)) || !completeWarehouse)}
+        confirmDisabled={((!(completeQty > 0) && !(Number(completeScrap) > 0)) || !completeWarehouse || !completeOverrideReady)}
       >
         <div className="mb-4 space-y-3 font-warm-body">
           {completeOrder && (
@@ -1238,6 +1306,19 @@ export default function ProductionOrdersPage() {
               value={completeScrapReason}
               onChange={(e) => setCompleteScrapReason(e.target.value)}
               className={dialogField}
+            />
+          )}
+          {completeOrder && (
+            <OverproductionOverride
+              accounted={completeAccounted}
+              planned={completeOrder.quantity}
+              entering={completeEntering}
+              canOverride={canApprove}
+              enabled={completeOverride}
+              onEnabledChange={setCompleteOverride}
+              reason={completeOverrideReason}
+              onReasonChange={setCompleteOverrideReason}
+              fieldClassName={dialogField}
             />
           )}
           <TextField
