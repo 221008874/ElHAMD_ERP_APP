@@ -301,6 +301,7 @@ describe('api/_lib/notifications capability check', () => {
     expect(grantsFanoutCapability(['accounting:post'])).toBe(true);
     expect(grantsFanoutCapability(['inventory:transfer'])).toBe(true);
     expect(grantsFanoutCapability(['users:delete'])).toBe(true);
+    expect(grantsFanoutCapability(['hr:write'])).toBe(true);
   });
 
   it('refuses a plain write permission that is not a broadcast capability', () => {

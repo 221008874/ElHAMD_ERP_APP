@@ -10,6 +10,7 @@ import {
   ATTENDANCE_STATUSES,
   attendanceDocId,
   dateKey,
+  isWorkingDay,
   type AttendanceDayResult,
   type AttendanceEntryInput,
   type AttendanceStatus,
@@ -24,6 +25,15 @@ import {
  * atomic, and the caller is told how many chunks the day needed.
  */
 const CHUNK_SIZE = 20;
+
+/**
+ * How far back the pending-day scan looks: one payroll month.
+ *
+ * The scan is one existence probe per WORKING day (at most one document read
+ * each), so a 31-day window costs at most ~23 reads and can never grow with
+ * headcount. A month matches the period payroll consumes attendance for.
+ */
+export const PENDING_ATTENDANCE_LOOKBACK_DAYS = 31;
 
 function assertValidStatus(status: unknown): asserts status is AttendanceStatus {
   if (!ATTENDANCE_STATUSES.includes(status as AttendanceStatus)) {
@@ -42,6 +52,11 @@ function assertValidHours(value: unknown, label: string): void {
 function startOfToday(): Date {
   const now = new Date();
   return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+/** Calendar-day arithmetic on LOCAL midnights (new Date(y, m, d + n)). */
+function addDays(date: Date, days: number): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 }
 
 export class AttendanceService extends BaseEntityService<EmployeeAttendance> {
@@ -69,6 +84,57 @@ export class AttendanceService extends BaseEntityService<EmployeeAttendance> {
     return this.query({
       constraints: [where('date', '>=', start), where('date', '<=', end)],
     });
+  }
+
+  /**
+   * Whether ANY attendance was ever filed for a day.
+   *
+   * One bounded existence probe (`limit(1)`), not a day read: the caller only
+   * needs "saved or not", and a day sheet at a 150-person factory would
+   * otherwise be 150 documents per checked day.
+   */
+  async hasRecordsForDate(date: Date): Promise<boolean> {
+    const rows = await this.query({
+      constraints: [where('date', '==', dateKey(date))],
+      limitCount: 1,
+    });
+    return rows.length > 0;
+  }
+
+  /**
+   * Working days in the lookback window with NO attendance at all, oldest
+   * first, as `YYYY-MM-DD` keys.
+   *
+   * A day is "pending" when nothing was saved for it. It deliberately does not
+   * count TODAY: today is still savable and is reported separately by the
+   * page's warning. Friday/Saturday are skipped because the factory week is
+   * Sunday–Thursday (`isWorkingDay`).
+   *
+   * Partially-saved days are treated as saved: detecting a half-filled day
+   * would require reading every employee's record for it. Opening the day
+   * sheet still shows every employee (defaulting to حاضر) so the user can
+   * verify and re-save it.
+   */
+  async listPendingWorkingDays(options: { from?: Date; to?: Date } = {}): Promise<string[]> {
+    const yesterday = addDays(startOfToday(), -1);
+    const requestedEnd = options.to
+      ? new Date(options.to.getFullYear(), options.to.getMonth(), options.to.getDate())
+      : yesterday;
+    // Pending means "a day that already passed": never today or the future.
+    const end = requestedEnd.getTime() < yesterday.getTime() ? requestedEnd : yesterday;
+    const start = options.from
+      ? new Date(options.from.getFullYear(), options.from.getMonth(), options.from.getDate())
+      : addDays(end, -(PENDING_ATTENDANCE_LOOKBACK_DAYS - 1));
+    if (end.getTime() < start.getTime()) return [];
+
+    const candidates: Date[] = [];
+    for (let cursor = start; cursor.getTime() <= end.getTime(); cursor = addDays(cursor, 1)) {
+      if (isWorkingDay(cursor)) candidates.push(cursor);
+    }
+
+    // Existence probes run in parallel; each resolves to at most one document.
+    const saved = await Promise.all(candidates.map((date) => this.hasRecordsForDate(date)));
+    return candidates.filter((_, index) => !saved[index]).map(dateKey);
   }
 
   /** Absent / present counts for a period — the shape payroll will consume. */

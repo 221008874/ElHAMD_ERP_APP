@@ -23,7 +23,7 @@ export type { Location, LocationCreate, LocationUpdate } from './locations';
 export type { Employee, EmployeeCreate, EmployeeUpdate, EmployeeStatus, EmployeeSalary, EmploymentType } from './employees';
 export { isEmployeePayrollEligible, monthlyGross } from './employees';
 export type { EmployeeAttendance, AttendanceStatus, AttendanceEntryInput, AttendanceDayResult } from './attendance';
-export { ATTENDANCE_STATUSES, isPaidDay, attendanceDocId, dateKey, dateFromKey } from './attendance';
+export { ATTENDANCE_STATUSES, isPaidDay, attendanceDocId, dateKey, dateFromKey, isWorkingDay } from './attendance';
 export type { PayrollRun, PayrollRunStatus, PayrollPaymentMethod, PayrollTotals, Payslip, PayslipInput } from './payroll_runs';
 export { computePayslip, sumPayslips, assertPayslipsFit, round2, payrollPeriodKey, payrollPeriodBounds, workingDaysInPeriod } from './payroll_runs';
 export type { StockLevel, StockLevelUpdate } from './stock_levels';
