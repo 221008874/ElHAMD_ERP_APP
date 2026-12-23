@@ -25,6 +25,7 @@ import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
+import { BulkImportLink } from '../components/BulkImportLink';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
@@ -728,6 +729,7 @@ export default function ProductsPage() {
             {/* Two entry points, one per material-flow side: the form opens
                 with the type already chosen, so raw materials and finished
                 products are added from their own place. */}
+            <BulkImportLink targetId="products" />
             <button
               type="button"
               onClick={() => { openCreate('raw_material'); handleFormOpenChange(true); }}

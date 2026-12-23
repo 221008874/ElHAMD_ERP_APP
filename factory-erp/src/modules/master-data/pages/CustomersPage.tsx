@@ -24,6 +24,7 @@ import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
+import { BulkImportLink } from '../components/BulkImportLink';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
@@ -528,13 +529,16 @@ export default function CustomersPage() {
           </p>
         </div>
         {canWrite && (
-          <button
-            type="button"
-            onClick={() => { openCreate(); handleFormOpenChange(true); }}
-            className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary"
-          >
-            <span>إضافة عميل</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-gutter-sm">
+            <BulkImportLink targetId="customers" />
+            <button
+              type="button"
+              onClick={() => { openCreate(); handleFormOpenChange(true); }}
+              className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary"
+            >
+              <span>إضافة عميل</span>
+            </button>
+          </div>
         )}
       </header>
 

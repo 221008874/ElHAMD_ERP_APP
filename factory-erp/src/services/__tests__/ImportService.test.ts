@@ -27,7 +27,7 @@ vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 const { productsService } = await import('../ProductsService');
 const { categoriesService } = await import('../CategoriesService');
 const {
-  parseNumberCell, importTargets, buildImportTemplate, previewImport, runImport,
+  parseNumberCell, itemTypeCell, importTargets, buildImportTemplate, previewImport, runImport,
 } = await import('../ImportService');
 
 const ACTOR = { userId: 'u1', userEmail: 'u@example.com' };
@@ -69,17 +69,39 @@ describe('importTargets / buildImportTemplate', () => {
     expect(example!.split(',')).toHaveLength(5);
   });
 
-  it('leaves the generated code and barcode columns out of the products template', () => {
+  it('leaves only the generated code out of the products template', () => {
     const [header] = buildImportTemplate('products').replace(/^\uFEFF/, '').trim().split('\n');
     const columns = header!.split(',');
 
     expect(columns).not.toContain('code');
-    expect(columns).not.toContain('barcode');
-    expect(columns).toEqual(['name', 'category', 'unit', 'unitPrice', 'costPrice', 'description']);
+    expect(columns).toEqual([
+      'name', 'category', 'unit', 'unitPrice', 'costPrice', 'itemType', 'barcode', 'description',
+    ]);
+  });
+});
+
+describe('itemTypeCell', () => {
+  it('accepts the Arabic label or the stored value', () => {
+    expect(itemTypeCell('مادة خام')).toBe('raw_material');
+    expect(itemTypeCell('نصف مصنّع')).toBe('semi_finished');
+    expect(itemTypeCell('منتج نهائي')).toBe('finished_product');
+    expect(itemTypeCell('semi_finished')).toBe('semi_finished');
+  });
+
+  it('passes an unknown value through so the schema reports it', () => {
+    expect(itemTypeCell('sick')).toBe('sick');
   });
 });
 
 describe('previewImport', () => {
+  it('classifies a row from an Arabic item type label', async () => {
+    const preview = await previewImport(
+      'products',
+      'name,category,unit,unitPrice,costPrice,itemType\nصامولة,المواد الخام,قطعة,1,1,مادة خام',
+    );
+    expect(preview.rows[0]!.data).toMatchObject({ itemType: 'raw_material' });
+  });
+
   it('marks a row valid and resolves the category name to its id', async () => {
     const preview = await previewImport('products', productCsv(['PRD-200,صامولة,المواد الخام,قطعة,12.5,9']));
 
