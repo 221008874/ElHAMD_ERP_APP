@@ -65,6 +65,7 @@ const STORED_PRODUCT = {
   unit: 'pcs',
   unitPrice: 137.5,
   costPrice: 61.25,
+  itemType: 'raw_material' as const,
   isActive: true,
   description: 'Stainless, 60mm',
   barcode: '6281000000017',

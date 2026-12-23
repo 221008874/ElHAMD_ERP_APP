@@ -34,7 +34,9 @@ describe('migrated selectors: AccountingSettingsPage (18 default accounts)', () 
 
   test('options keep the account id as value with human name primary', () => {
     expect(accountOptions[0]).toMatchObject({ value: 'acc-cash', label: 'النقدية', code: '1110' });
-    expect(accountOptions[0]!.secondary).toContain('asset');
+    // Never the stored enum in an Arabic UI.
+    expect(accountOptions[0]!.secondary).toContain('الأصول');
+    expect(accountOptions[0]!.secondary).not.toContain('asset');
   });
 
   test('collapsed selection shows name + code, never a bare id', () => {

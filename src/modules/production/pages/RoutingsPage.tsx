@@ -18,6 +18,7 @@ import { fmtCurrency as fmtCurrencyAr, fmtTimestamp } from '../../../lib/arLocal
 import { toUserMessage } from '../../../lib/errorMessages';
 import { cn } from '../../../lib/utils';
 import type { ProductionRouting, ProductionRoutingListParams, RoutingStep } from '../../../types/firebase';
+import { filterProductsForUse } from '../../../types/firebase/products';
 
 const statusOptions = [
   { value: '', label: 'جميع الحالات' },
@@ -164,7 +165,8 @@ export default function RoutingsPage() {
     }
   }, [activateMutation, toast]);
 
-  const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => productOption(p)), [productsData]);
+  // A routing belongs to something the plant MAKES.
+  const productOptions = useMemo(() => filterProductsForUse(productsData?.data ?? [], 'producible').map((p) => productOption(p)), [productsData]);
 
   const workCenterOptions = useMemo(() => (workCentersData ?? []).map((wc) => workCenterOption(wc)), [workCentersData]);
 

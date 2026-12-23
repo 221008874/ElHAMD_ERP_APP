@@ -25,6 +25,7 @@ import { useQuery } from '@tanstack/react-query';
 import { invoiceService } from '../../../services/InvoiceService';
 import type { SupplierInvoice } from '../../../types/firebase/supplier_invoices';
 import type { GoodsReceipt } from '../../../types/firebase/goods_receipts';
+import { filterProductsForUse } from '../../../types/firebase/products';
 import type { LineItem } from '../../../types/firebase/common';
 import type { GoodsReceiptFormData } from '../../../schemas/goodsReceiptSchema';
 import { purchaseOrderOption, warehouseOption, productOption, supplierOption } from '../../../lib/selectLabels';
@@ -477,7 +478,8 @@ export default function GoodsReceiptsPage() {
 
   const warehouseOptions = (warehousesData?.data ?? []).map((w) => warehouseOption({ id: w.id, code: w.code, name: w.name, city: w.address?.city }));
 
-  const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
+  // Goods receipts receive MATERIALS against a purchase order.
+  const productOptions = filterProductsForUse(productsData?.data ?? [], 'purchasable').map((p) => productOption(p));
 
   const poNumberMap = useMemo(() => {
     const m = new Map<string, string>();

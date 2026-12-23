@@ -7,6 +7,12 @@ export interface Toast {
   description?: string;
   duration?: number;
   /**
+   * Optional "next step" (the page that unblocks the refused action), rendered
+   * as a link under the message. See `src/lib/errorAction.ts` for how it is
+   * resolved when a caller does not pass one explicitly.
+   */
+  action?: import('../../../types/errors').ErrorAction;
+  /**
    * How many times this identical toast has been raised while it is still on
    * screen. `1` means "not repeated".
    *

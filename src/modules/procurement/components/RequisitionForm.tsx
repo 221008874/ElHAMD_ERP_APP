@@ -144,29 +144,36 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
             + إضافة عنصر
           </button>
         </div>
-        {/* `grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_80px_80px_100px_100px_auto]`.
-            The bare six-track template was 468px of non-negotiable width inside
-            a `max-w-2xl` FormDialog whose body is only ~240px at a 320px
-            viewport — the `1fr` product column collapsed to 0 and the quantity /
-            unit-price / total fields were clipped and unreachable. The original
-            one-line-per-item layout is preserved from `lg` up.
-
-            This comment must stay OUTSIDE the arrow function's parenthesised
-            return: a JSX comment inside those parens is a second expression,
-            which is a hard syntax error. */}
+        {/*
+          The row is sized by the DIALOG, not the viewport. The old
+          `lg:grid-cols-[1fr_80px_80px_100px_100px_auto]` template demanded
+          468px of fixed tracks inside a `max-w-2xl` dialog, collapsing the
+          product column. Full-width product + a 2-up numeric grid is legible at
+          every width; the remove action lives in the card header.
+        */}
         {fields.map((field, index) => (
-          <div key={field.id} className="grid grid-cols-1 items-end gap-2 rounded-warm border p-3 sm:grid-cols-2 lg:grid-cols-[1fr_80px_80px_100px_100px_auto]">
-            <div>
-              <SelectField
-                label="المنتج"
-                options={productSelectOptions}
-                placeholder="اختر..."
-                error={errors.items?.[index]?.productId?.message}
-                value={items?.[index]?.productId ?? ''}
-                onChange={(e) => handleProductSelect(index, e.target.value)}
-              />
+          <div key={field.id} className="flex flex-col gap-2 rounded-warm border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-warm-label text-warm-label-md text-light-on-surface dark:text-dark-on-surface">
+                بند {index + 1}
+              </span>
+              <button
+                type="button"
+                onClick={() => remove(index)}
+                className="inline-flex min-h-[44px] items-center rounded-warm px-2 text-sm font-medium text-light-error transition-colors hover:bg-light-error-container/40 dark:text-dark-error dark:hover:bg-dark-error-container/40"
+              >
+                إزالة
+              </button>
             </div>
-            <div>
+            <SelectField
+              label="المنتج"
+              options={productSelectOptions}
+              placeholder="اختر..."
+              error={errors.items?.[index]?.productId?.message}
+              value={items?.[index]?.productId ?? ''}
+              onChange={(e) => handleProductSelect(index, e.target.value)}
+            />
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <TextField
                 label="الكمية"
                 type="number"
@@ -177,16 +184,12 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
                 })}
                 error={errors.items?.[index]?.quantity?.message}
               />
-            </div>
-            <div>
               <SelectField
                 label="الوحدة"
                 options={unitOptions}
                 {...register(`items.${index}.unit`)}
                 error={errors.items?.[index]?.unit?.message}
               />
-            </div>
-            <div>
               <TextField
                 label="سعر الوحدة"
                 type="number"
@@ -213,8 +216,6 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
                   return 'المنتج بلا سعر مسجل — أدخل سعر الشراء يدويًا';
                 })()}
               />
-            </div>
-            <div>
               <TextField
                 label="الإجمالي"
                 type="number"
@@ -224,13 +225,6 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
                 readOnly
               />
             </div>
-            <button
-              type="button"
-              onClick={() => remove(index)}
-              className="mb-1 text-sm text-red-500 hover:underline"
-            >
-              إزالة
-            </button>
           </div>
         ))}
         {unpricedLines.length > 0 && (

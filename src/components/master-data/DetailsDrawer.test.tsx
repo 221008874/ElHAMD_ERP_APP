@@ -101,6 +101,42 @@ describe('DetailsDrawer long title', () => {
  * and BOTH layers closed at once, discarding the drawer along with the
  * in-progress confirmation.
  */
+describe('DetailsDrawer information architecture', () => {
+  test('groups consecutive fields under one section heading', () => {
+    render(
+      <DetailsDrawer
+        open
+        onOpenChange={vi.fn()}
+        title="تفاصيل"
+        fields={[
+          { section: 'الفاتورة', label: 'الرقم', value: 'INV-1' },
+          { section: 'الفاتورة', label: 'المورد', value: 'مورد' },
+          { section: 'المبالغ', label: 'الإجمالي', value: '100' },
+        ]}
+      />,
+    );
+    // One heading per GROUP, not per field.
+    expect(screen.getAllByRole('heading', { name: 'الفاتورة' })).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'المبالغ' })).toBeInTheDocument();
+  });
+
+  test('a wide field stacks while a scalar keeps the label/value pair', () => {
+    render(
+      <DetailsDrawer
+        open
+        onOpenChange={vi.fn()}
+        title="تفاصيل"
+        fields={[
+          { label: 'قصير', value: 'x' },
+          { label: 'طويل', value: 'y', wide: true },
+        ]}
+      />,
+    );
+    expect(screen.getByText('قصير').parentElement!.className).toContain('sm:grid-cols-');
+    expect(screen.getByText('طويل').parentElement!.className).not.toContain('sm:grid-cols-');
+  });
+});
+
 describe('DetailsDrawer participates in the modal stack', () => {
   function StackedHarness() {
     const [drawerOpen, setDrawerOpen] = useState(true);

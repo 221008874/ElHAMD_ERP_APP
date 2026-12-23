@@ -1,7 +1,14 @@
 import { toUserMessage } from './errorMessages';
+import { actionForMessage } from './errorAction';
+import type { ErrorAction } from '../types/errors';
 export interface SurfaceErrorDetail {
   title: string;
   description?: string;
+  /**
+   * Optional "next step": the page that unblocks the refused action. When
+   * omitted, it is resolved from the description (see `errorAction.ts`).
+   */
+  action?: ErrorAction;
   /**
    * Severity of the notification. Defaults to `'error'`.
    *
@@ -52,10 +59,12 @@ function dispatch(detail: SurfaceErrorDetail): void {
   const description = detail.description
     ? toUserMessage(detail.description, { context: 'surfaceError' })
     : undefined;
+  // Resolved from the RAW description (English), before it is localised.
+  const action = detail.action ?? actionForMessage(detail.description) ?? undefined;
 
   window.dispatchEvent(
     new CustomEvent<SurfaceErrorDetail>(SURFACE_ERROR_EVENT, {
-      detail: { ...detail, description },
+      detail: { ...detail, ...(description ? { description } : {}), ...(action ? { action } : {}) },
     }),
   );
 }

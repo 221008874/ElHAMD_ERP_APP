@@ -14,6 +14,7 @@ import { arDate, fmtNum } from '../../../lib/arLocale';
 import { useAuthStore } from '../../../stores/authStore';
 import { useBaseCurrency } from '../../../hooks/useBaseCurrency';
 import { toUserMessage } from '../../../lib/errorMessages';
+import { filterProductsForUse } from '../../../types/firebase/products';
 
 const CARD = 'rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-low';
 const PRIMARY_BTN = 'inline-flex min-h-[44px] items-center justify-center gap-gutter-xs rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-md text-light-on-primary transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:cursor-not-allowed disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary';
@@ -46,7 +47,8 @@ export default function PriceListsPage() {
     { value: '*', label: 'سعر افتراضي — كل العملاء' },
     ...((customers ?? []).map((c) => customerOption({ id: c.id, code: c.code, name: c.name }))),
   ], [customers]);
-  const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => productOption(p)), [productsData]);
+  // A price list prices what is SOLD.
+  const productOptions = useMemo(() => filterProductsForUse(productsData?.data ?? [], 'sellable').map((p) => productOption(p)), [productsData]);
   const nameOf = useMemo(() => {
     const cm = new Map((customers ?? []).map((c) => [c.id, c] as const));
     const pm = new Map((productsData?.data ?? []).map((p) => [p.id, p] as const));

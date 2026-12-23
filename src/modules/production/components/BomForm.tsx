@@ -26,13 +26,18 @@ interface BomFormProps {
   onSave: (data: BomFormData) => void;
   isLoading?: boolean;
   productOptions: SelectOption[];
+  /**
+   * Options for COMPONENT lines (raw materials + sub-assemblies). Defaults to
+   * `productOptions` so an unclassified deployment behaves as before.
+   */
+  componentOptions?: SelectOption[];
   products: Product[];
   warehouseOptions?: SelectOption[];
   /** Active BOM version per parent productId (display-only duplicate warning). */
   activeBomVersionByProduct?: Map<string, string>;
 }
 
-export function BomForm({ defaultValues, onSave, isLoading, productOptions, products, warehouseOptions = [], activeBomVersionByProduct }: BomFormProps) {
+export function BomForm({ defaultValues, onSave, isLoading, productOptions, componentOptions, products, warehouseOptions = [], activeBomVersionByProduct }: BomFormProps) {
   const { register, handleSubmit, control, watch, setValue, reset, formState: { errors } } = useForm<BomFormData>({
     resolver: zodResolver(bomFormSchema),
     defaultValues: {
@@ -96,6 +101,13 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
   const productSelectOptions = useMemo(
     () => mergedProducts.reduce<SelectOption[]>((acc, p) => ensureOption(acc, productOption(p)), productOptions),
     [mergedProducts, productOptions],
+  );
+  // Component lines draw from the CONSUMABLE side (raw materials + sub-assemblies).
+  // The merged rows are re-added so an already-selected component outside the
+  // filtered list still renders its label instead of a bare id.
+  const componentSelectOptions = useMemo(
+    () => mergedProducts.reduce<SelectOption[]>((acc, p) => ensureOption(acc, productOption(p)), componentOptions ?? productOptions),
+    [mergedProducts, componentOptions, productOptions],
   );
   const removeLabel =
     removeIndex != null
@@ -404,7 +416,14 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
 
       <div className="flex flex-col gap-gutter-sm">
         <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
-          <label className="font-warm-headline text-warm-title-sm text-light-on-surface dark:text-dark-on-surface">عناصر القائمة</label>
+          <div className="min-w-0">
+            <h3 className="font-warm-headline text-warm-title-sm text-light-on-surface dark:text-dark-on-surface">
+              عناصر القائمة ({fields.length})
+            </h3>
+            <p className="mt-0.5 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              الكميات لكل <strong>وحدة واحدة</strong> من المنتج النهائي: لكل بند منتج وكمية ووحدة وتكلفة. أمر الإنتاج يضرب هذه الوصفة في الكمية المطلوبة. البنود المكررة لنفس المنتج تُجمع عند الحفظ.
+            </p>
+          </div>
           <button
             type="button"
             onClick={handleAddItem}
@@ -417,46 +436,54 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
           const hint = unitHints[index];
           return (
           <div key={field.id} className="flex flex-col gap-gutter-sm rounded-warm-md border border-light-outline-variant bg-light-surface-container-low p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container">
-          {/*
-            Responsive grid, matching `PurchaseOrderForm:312` /
-            `GoodsReceiptForm:302` / `RequisitionForm`.
+            {/*
+              The layout is driven by the DIALOG's width, never the viewport's.
 
-            This row used to be `flex items-end` with FIXED widths (`w-20`,
-            `w-24`, `w-28`, `w-20`) and no wrap. In an RTL dialog that row
-            overflows its container rather than reflowing, and the overflow
-            pushed the trailing `إزالة` button — the last flex child, so it
-            renders at the row's far left — down onto a second visual line
-            where it read as a stray `إلغاء` action sitting under the scrap-%
-            field. `items-end` + `mb-1` compounded it by baseline-aligning that
-            button with the inputs.
-
-            A grid gives the row real cells: single column on a phone, two on a
-            tablet, the full one-line form from `lg` up, and the remove button
-            a cell of its own instead of whatever space is left over.
-          */}
-          <div className="grid grid-cols-1 items-end gap-gutter-sm sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_100px_150px_150px_110px_auto]">
-            <div className="min-w-0">
-              <SelectField
-                label="منتج البند"
-                options={productSelectOptions}
-                placeholder="اختر المنتج"
-                error={errors.items?.[index]?.productId?.message}
-                value={items?.[index]?.productId ?? ''}
-                onChange={(e) => handleProductSelect(index, e.target.value)}
-                triggerClassName={warmTrigger}
-              />
+              This row used to switch to six columns at `lg` -- a VIEWPORT
+              breakpoint -- while the dialog is only `max-w-2xl`. At a desktop
+              viewport the six tracks (100 + 150 + 150 + 110 + gaps + the remove
+              button) filled the entire content box, leaving the product select
+              about 14px wide: its label stacked one letter per line and the row
+              grew to the height in the bug report. A full-width product row plus
+              a 2-up grid for the numbers is legible at every width the dialog
+              can have, and the remove action sits in the card header where it
+              cannot be mistaken for a dialog-level cancel.
+            */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-warm-label text-warm-label-lg text-light-on-surface dark:text-dark-on-surface">
+                بند {index + 1}
+              </span>
+              {fields.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => handleRemoveItem(index)}
+                  aria-label={`إزالة بند ${items?.[index]?.productName || items?.[index]?.productCode || index + 1}`}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-warm px-2 font-warm-label text-warm-label-sm text-light-error transition-colors hover:bg-light-error-container/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error dark:text-dark-error dark:hover:bg-dark-error-container/40 dark:focus-visible:ring-dark-error"
+                >
+                  إزالة
+                </button>
+              )}
             </div>
-            <div className="min-w-0">
+
+            <SelectField
+              label="منتج البند"
+              options={componentSelectOptions}
+              placeholder="اختر المنتج"
+              error={errors.items?.[index]?.productId?.message}
+              value={items?.[index]?.productId ?? ''}
+              onChange={(e) => handleProductSelect(index, e.target.value)}
+              triggerClassName={warmTrigger}
+            />
+
+            <div className="grid grid-cols-1 gap-gutter-sm sm:grid-cols-2">
               <TextField
-                label="الكمية"
+                label="الكمية لكل وحدة"
                 type="number"
                 step="any"
                 {...register(`items.${index}.quantity`, registerNumber)}
                 error={errors.items?.[index]?.quantity?.message}
                 className={warmField}
               />
-            </div>
-            <div className="min-w-0">
               <SelectField
                 label="وحدة الاستهلاك للقطعة"
                 options={lineUnitOptions}
@@ -464,8 +491,6 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
                 error={errors.items?.[index]?.unit?.message}
                 triggerClassName={warmTrigger}
               />
-            </div>
-            <div className="min-w-0">
               <TextField
                 label="تكلفة الوحدة"
                 type="number"
@@ -476,8 +501,6 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
                 hint={costSourceLabel(index)}
                 className={warmField}
               />
-            </div>
-            <div className="min-w-0">
               <TextField
                 label="نسبة الهدر %"
                 type="number"
@@ -486,22 +509,6 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
                 className={warmField}
               />
             </div>
-            {/* Its own grid cell, and never a bare flex child competing for
-                leftover width. The label makes the destructive intent explicit
-                so this can never again be misread as a dialog-level cancel. */}
-            <div className="flex items-end">
-              {fields.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => handleRemoveItem(index)}
-                  aria-label={`إزالة بند ${items?.[index]?.productName || items?.[index]?.productCode || index + 1}`}
-                  className="mb-1 inline-flex min-h-[44px] items-center justify-center rounded-warm px-2 font-warm-label text-warm-label-sm text-light-error transition-colors hover:bg-light-error-container/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error dark:text-dark-error dark:hover:bg-dark-error-container/40 dark:focus-visible:ring-dark-error"
-                >
-                  إزالة
-                </button>
-              )}
-            </div>
-          </div>
           {hint && (
             <p role="note" className="pe-1 font-warm-body text-warm-body-sm text-light-warning dark:text-dark-warning">{hint}</p>
           )}
@@ -518,7 +525,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
           );
         })}
         <div className="flex flex-wrap items-center justify-between gap-gutter-sm rounded-warm-md border border-light-outline-variant bg-light-surface-container px-gutter-md py-gutter-sm font-warm-label text-warm-label-lg dark:border-dark-outline-variant dark:bg-dark-surface-container">
-          <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">إجمالي القائمة (يشمل نسبة الهدر)</span>
+          <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">إجمالي القائمة لكل وحدة (يشمل نسبة الهدر)</span>
           <bdi dir="ltr" className="font-warm-mono text-warm-mono-md font-semibold tabular-nums text-light-on-surface dark:text-dark-on-surface">{fmtCurrency(bomTotal)}</bdi>
         </div>
         <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">تحقق من توافر مخزون المكونات قبل الحفظ — لا يفحص النموذج الأرصدة تلقائيًا.</p>

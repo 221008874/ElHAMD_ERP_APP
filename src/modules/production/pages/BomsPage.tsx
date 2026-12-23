@@ -14,6 +14,7 @@ import { BomRevisionsDialog } from '../components/BomRevisionsDialog';
 import { BomCostSheetDialog } from '../components/BomCostSheetDialog';
 import { useReactTable, getCoreRowModel, getSortedRowModel, createColumnHelper, flexRender, type SortingState } from '@tanstack/react-table';
 import type { Bom } from '../../../types/firebase/boms';
+import { filterProductsForUse } from '../../../types/firebase/products';
 import type { BomFormData } from '../../../schemas/bomSchema';
 import { productOption, warehouseOption } from '../../../lib/selectLabels';
 import { arDate, fmtNum, fmtTimestamp } from '../../../lib/arLocale';
@@ -151,7 +152,10 @@ export default function BomsPage() {
   const { data: productsData } = useProductList({ pageSize: 200 });
   const { data: activeBomsData } = useActiveBoms();
 
-  const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
+  // The BOM's own product is something the plant MAKES.
+  const productOptions = filterProductsForUse(productsData?.data ?? [], 'producible').map((p) => productOption(p));
+  // Component lines are what gets CONSUMED: raw materials and sub-assemblies.
+  const componentOptions = filterProductsForUse(productsData?.data ?? [], 'consumable').map((p) => productOption(p));
   const productNameById = new Map((productsData?.data ?? []).map((p) => [p.id, p.name] as const));
   const productCodeById = new Map((productsData?.data ?? []).map((p) => [p.id, p.code] as const));
   const { warehousesMap } = useReferenceData();
@@ -364,7 +368,7 @@ export default function BomsPage() {
       <dd className={dialogDd}>
         <bdi dir="ltr">{fmtNum(bom.items.length)}</bdi>
       </dd>
-      <dt className={dialogDt}>التكلفة</dt>
+      <dt className={dialogDt}>تكلفة الوحدة</dt>
       <dd className={dialogDd}>
         <bdi dir="ltr">{fmtCurrency(bom.totalCost)}</bdi>
       </dd>
@@ -469,7 +473,11 @@ export default function BomsPage() {
       meta: { className: 'whitespace-nowrap' },
     }),
     columnHelper.accessor('totalCost', {
-      header: 'التكلفة الإجمالية',
+      // Per ONE unit of the parent product: `BomItem.quantity` is a recipe
+      // quantity for one finished unit and every consumer (order consumption,
+      // MRP, costing) multiplies it by the produced quantity. Calling this
+      // "الإجمالية" read as the cost of a whole batch.
+      header: 'تكلفة الوحدة',
       cell: (info) => (
         <bdi dir="ltr" className="font-warm-mono text-warm-mono-md font-semibold tabular-nums">
           {fmtCurrency(info.getValue())}
@@ -836,6 +844,7 @@ export default function BomsPage() {
           isLoading={isMutationLoading}
           defaultValues={editingBom ? bomToFormDefaults(editingBom) : undefined}
           productOptions={productOptions}
+          componentOptions={componentOptions}
           products={productsData?.data ?? []}
           warehouseOptions={warehouseOptions}
           activeBomVersionByProduct={activeBomVersionByProduct}

@@ -20,6 +20,7 @@
 // locale to ar-EG; this file previously used `toLocaleString('en-US')`, so an
 // option's `secondary` line rendered Latin digits inside an Arabic label.
 import { fmtNum as arNum } from './arLocale';
+import { accountTypeLabel } from './accountTypeLabels';
 
 export interface SelectOption {
   value: string;
@@ -169,7 +170,10 @@ export function costCenterOption(c: { id: string; code: string; name: string; de
 }
 
 export function accountOption(a: { id: string; code: string; name: string; accountType?: string }): SelectOption {
-  return opt(a.id, a.name, a.accountType ?? '', a.code, [a.name, a.code, a.accountType ?? '']);
+  // The secondary line is read by the user, so it is the Arabic name of the
+  // type, never the stored enum (`asset`). The raw value stays searchable.
+  const type = accountTypeLabel(a.accountType);
+  return opt(a.id, a.name, type, a.code, [a.name, a.code, a.accountType ?? '', type]);
 }
 
 // ── Documents (number-led: the number IS the business title) ────────────────

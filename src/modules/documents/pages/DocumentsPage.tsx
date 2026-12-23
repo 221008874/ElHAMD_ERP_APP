@@ -580,7 +580,7 @@ export default function DocumentsPage() {
             aria-label="بحث في المستندات"
             value={search}
             onChange={(e) => handleSearch(e.target.value)}
-            placeholder="ابحث باسم الملف، المرجع، أو الوحدة..."
+            placeholder="ابحث باسم الملف..."
             className={cn(warmFieldClass, 'ps-10 pe-3 [&::-webkit-search-cancel-button]:appearance-none')}
           />
         </div>

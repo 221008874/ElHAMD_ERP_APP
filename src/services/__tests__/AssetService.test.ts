@@ -361,6 +361,34 @@ describe('AssetService', () => {
     });
   });
 
+  describe('listAssets', () => {
+    it('filters by status', async () => {
+      seedAsset('a-1', { status: 'active' });
+      seedAsset('a-2', { status: 'maintenance' });
+
+      const active = await service.listAssets({ status: 'active' });
+      expect(active).toHaveLength(1);
+      expect(active[0]!.id).toBe('a-1');
+    });
+
+    it('honours the search term across tag, name, location and model', async () => {
+      seedAsset('a-1', { assetTag: 'AST-001', name: 'CNC Machine', location: 'Hall A' });
+      seedAsset('a-2', { assetTag: 'AST-002', name: 'Lathe', location: 'Hall B', model: 'L-200' });
+      seedAsset('a-3', { assetTag: 'AST-003', name: 'Compressor', location: 'Utility' });
+
+      expect((await service.listAssets({ search: 'lathe' })).map((a) => a.id)).toEqual(['a-2']);
+      expect((await service.listAssets({ search: 'AST-003' })).map((a) => a.id)).toEqual(['a-3']);
+      expect((await service.listAssets({ search: 'Hall A' })).map((a) => a.id)).toEqual(['a-1']);
+      expect((await service.listAssets({ search: 'l-200' })).map((a) => a.id)).toEqual(['a-2']);
+    });
+
+    it('returns every row for a blank search', async () => {
+      seedAsset('a-1');
+      seedAsset('a-2');
+      expect(await service.listAssets({ search: '   ' })).toHaveLength(2);
+    });
+  });
+
   describe('listSpareParts', () => {
     it('should filter by lowStock flag', async () => {
       seedSparePart('sp-1', { stockQuantity: 3, minimumStock: 10 });
@@ -378,6 +406,17 @@ describe('AssetService', () => {
       const linked = await service.listSpareParts({ linkedToAsset: 'asset-1' });
       expect(linked).toHaveLength(1);
       expect(linked[0].id).toBe('sp-1');
+    });
+
+    it('honours the search term across code, name, category and location', async () => {
+      seedSparePart('sp-1', { code: 'SP-001', name: 'Bearing', category: 'mechanical' });
+      seedSparePart('sp-2', { code: 'SP-002', name: 'Seal', category: 'hydraulic', storageLocation: 'B-12' });
+
+      expect((await service.listSpareParts({ search: 'bearing' })).map((p) => p.id)).toEqual(['sp-1']);
+      expect((await service.listSpareParts({ search: 'hydraulic' })).map((p) => p.id)).toEqual(['sp-2']);
+      expect((await service.listSpareParts({ search: 'b-12' })).map((p) => p.id)).toEqual(['sp-2']);
+      // An unmatched term yields nothing rather than the unfiltered page.
+      expect(await service.listSpareParts({ search: 'no-such-part' })).toHaveLength(0);
     });
   });
 

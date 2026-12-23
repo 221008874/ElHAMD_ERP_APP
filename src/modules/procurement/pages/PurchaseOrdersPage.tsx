@@ -19,6 +19,7 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, flexRender, type SortingState } from '@tanstack/react-table';
 import type { PurchaseOrder } from '../../../types/firebase/purchase_orders';
+import { filterProductsForUse } from '../../../types/firebase/products';
 import { getPurchaseOrderWarehouseNames } from '../../../types/firebase/purchase_orders';
 import type { GoodsReceipt } from '../../../types/firebase/goods_receipts';
 import type { PurchaseOrderFormData } from '../../../schemas/purchaseOrderSchema';
@@ -232,7 +233,8 @@ export default function PurchaseOrdersPage() {
 
   const supplierOptions = (suppliersData?.data ?? []).map((s) => supplierOption(s));
 
-  const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
+  // Purchase order lines buy MATERIALS, not finished goods.
+  const productOptions = filterProductsForUse(productsData?.data ?? [], 'purchasable').map((p) => productOption(p));
 
   // DISPLAY ONLY: active-warehouse options for the optional PO receiving-warehouse field.
   const warehouseOptions = useMemo(

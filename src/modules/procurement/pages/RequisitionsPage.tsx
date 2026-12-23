@@ -22,6 +22,7 @@ import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import type { PurchaseRequisition } from '../../../types/firebase/purchase_requisitions';
+import { filterProductsForUse } from '../../../types/firebase/products';
 import type { RequisitionFormData } from '../../../schemas/requisitionSchema';
 import { productOption, supplierOption } from '../../../lib/selectLabels';
 import { SelectField } from '../../../components/forms/SelectField';
@@ -314,7 +315,8 @@ export default function RequisitionsPage() {
 
   const isMutationLoading = createMutation.isPending || submitMutation.isPending || approveMutation.isPending || rejectMutation.isPending || cancelMutation.isPending || createPOMutation.isPending;
 
-  const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
+  // Purchase requisitions request MATERIALS, not finished goods.
+  const productOptions = filterProductsForUse(productsData?.data ?? [], 'purchasable').map((p) => productOption(p));
 
   // Secondary columns are removed below `lg` (the className lands on both the
   // `th` and the `td`); رقم الطلب (identity), الحالة (status) and إجراءات

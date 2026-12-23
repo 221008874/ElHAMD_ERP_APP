@@ -42,21 +42,9 @@ export const accountFormSchema = z.object({
 
 export type AccountFormData = z.infer<typeof accountFormSchema>;
 
-export const accountTypeOptions: Array<{ value: AccountFormData['accountType']; label: string }> = [
-  { value: 'asset', label: 'الأصول' },
-  { value: 'liability', label: 'الخصوم' },
-  { value: 'equity', label: 'حقوق الملكية' },
-  { value: 'revenue', label: 'الإيرادات' },
-  { value: 'expense', label: 'المصروفات' },
-];
-
-export const accountTypeLabels: Record<AccountFormData['accountType'], string> = {
-  asset: 'الأصول',
-  liability: 'الخصوم',
-  equity: 'حقوق الملكية',
-  revenue: 'الإيرادات',
-  expense: 'المصروفات',
-};
+// The vocabulary lives in `lib/accountTypeLabels` (shared with the select
+// builders); re-exported here so every existing import keeps working.
+export { accountTypeLabels, accountTypeOptions } from '../../../lib/accountTypeLabels';
 
 /**
  * PHASE 4: the reporting classifications the form can set, drawn from the same

@@ -23,6 +23,7 @@ import { ProductionOrderForm } from '../components/ProductionOrderForm';
 import { TextField } from '../../../components/forms';
 import { useReactTable, getCoreRowModel, getSortedRowModel, createColumnHelper, flexRender, type SortingState } from '@tanstack/react-table';
 import type { ProductionOrder } from '../../../types/firebase/production_orders';
+import { filterProductsForUse } from '../../../types/firebase/products';
 import type { ProductionOrderFormData } from '../../../schemas/productionOrderSchema';
 import { toUserMessage } from '../../../lib/errorMessages';
 import { cn } from '../../../lib/utils';
@@ -264,7 +265,8 @@ export default function ProductionOrdersPage() {
   const routingNameById = new Map((routingsData?.data ?? []).map((r) => [r.id, r.name] as const));
   const costCenterNameById = new Map((costCentersData?.data ?? []).map((c) => [c.id, c.name] as const));
   const warehouseNameById = new Map((warehousesData?.data ?? []).map((w) => [w.id, w.name] as const));
-  const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
+  // Only what a production order can MAKE: raw materials are consumed, not produced.
+  const productOptions = filterProductsForUse(productsData?.data ?? [], 'producible').map((p) => productOption(p));
 
   const bomOptions = (activeBoms ?? []).map((b) => bomOption({ id: b.id, name: b.name, version: b.version }, productNameById.get(b.productId)));
 
@@ -1165,9 +1167,13 @@ export default function ProductionOrdersPage() {
             type="number"
             step="any"
             min={0}
-            // The service caps this at the order quantity; stating the cap here
-            // turns a rejection after the fact into an obvious input limit.
-            max={completeOrder ? completeOrder.quantity : undefined}
+            // The service caps CUMULATIVE output at the order quantity, so the
+            // limit on THIS completion is what is still unproduced. Stating the
+            // full order quantity let a partially completed order offer a max
+            // the service then rejected.
+            max={completeOrder
+              ? Math.max(0, completeOrder.quantity - (completeOrder.producedQuantity ?? 0))
+              : undefined}
             value={completeQty}
             onChange={(e) => setCompleteQty(Number(e.target.value))}
             className={dialogField}

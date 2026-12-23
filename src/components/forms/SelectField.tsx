@@ -61,6 +61,12 @@ interface SelectFieldProps extends Omit<React.SelectHTMLAttributes<HTMLSelectEle
    * really do mean the button.
    */
   triggerClassName?: string;
+  /**
+   * Helper text under the control. Mirrors the `TextField` prop of the same
+   * name so a form can explain a picker the same way it explains an input;
+   * hidden while `error` is shown, because the error replaces it.
+   */
+  hint?: string;
 }
 
 function toSyntheticEvent(name: string | undefined, value: string) {
@@ -111,6 +117,7 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
       loadError,
       emptyMessage,
       triggerClassName,
+      hint,
       ...rest
     },
     ref,
@@ -258,23 +265,22 @@ const selectId = id ?? `select-${autoId}`;
       const spaceBelow = window.innerHeight - r.bottom;
       const flip = spaceBelow < 260 && r.top > spaceBelow;
       const maxHeight = Math.max(160, Math.min(320, flip ? r.top - 16 : spaceBelow - 16));
-      // Horizontal clamp into [EDGE, innerWidth - width - EDGE]. `r.left` was
-      // used raw, so a trigger near an inline edge (a filter picker in a
-      // right-to-left toolbar is at the LEFT edge; a full-width one in a
-      // 272px content column is close to BOTH) produced a panel that ran off
-      // the screen. `Math.max(EDGE, …)` then `Math.min(…, …)` keeps the clamp
-      // valid even on a viewport narrower than the panel.
       const EDGE = 8;
-      const left = Math.max(
-        EDGE,
-        Math.min(r.left, window.innerWidth - r.width - EDGE),
-      );
+      // Never narrower than a readable option row: a 256px trigger used to
+      // force long account names to truncate after ~20 characters. The panel
+      // may be wider than its trigger, but never wider than the viewport.
+      const width = Math.min(Math.max(r.width, 320), window.innerWidth - EDGE * 2);
+      // Grow toward the trigger's inline end: align right edges in RTL and
+      // left edges in LTR, then clamp into the viewport.
+      const rtl = window.getComputedStyle(trigger).direction === 'rtl';
+      const preferredLeft = rtl ? r.right - width : r.left;
+      const left = Math.max(EDGE, Math.min(preferredLeft, window.innerWidth - width - EDGE));
       setPanelStyle({
         position: 'fixed',
         top: flip ? undefined : r.bottom + 4,
         bottom: flip ? window.innerHeight - r.top + 4 : undefined,
         left,
-        width: r.width,
+        width,
         maxHeight,
       });
     }, []);
@@ -566,19 +572,50 @@ const selectId = id ?? `select-${autoId}`;
                       isActive && 'bg-light-surface-container dark:bg-dark-surface-container-high',
                     )}
                   >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className={cn('min-w-0 flex-1 truncate font-medium', o.value === '' && 'font-normal text-light-on-surface-variant dark:text-dark-on-surface-variant')}>
+                    <span className="flex min-w-0 items-start gap-2">
+                      {/* Two lines instead of one: the old `truncate` cut a
+                          long Arabic account/product name after ~20 chars and
+                          the rest was unrecoverable on touch. The title keeps
+                          the full text on hover, and the clamp still bounds
+                          the row height. */}
+                      <span
+                        className={cn('min-w-0 flex-1 line-clamp-2 font-medium leading-snug', o.value === '' && 'font-normal text-light-on-surface-variant dark:text-dark-on-surface-variant')}
+                        title={o.label}
+                      >
                         <BidiText text={o.label} />
                       </span>
+                      {/*
+                        The code badge NEVER gets to crowd out the name. It used
+                        to be `shrink-0` with no width bound, so a long code
+                        (e.g. a warehouse code that embeds the warehouse name)
+                        consumed the whole row and the human-readable label was
+                        clamped to `FIX4 ...` while the identifier stayed fully
+                        visible. The label is the primary meaning; the code is
+                        audit context. `max-w-[40%]` guarantees the label keeps
+                        at least 60% of the row, and `truncate` + `title` keeps
+                        a long code recoverable on hover instead of pushing the
+                        name out. `min-w-0` is required for truncation inside a
+                        flex item.
+                      */}
                       {o.code && (
-                        <span className="shrink-0 font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><BidiText text={o.code} /></span>
+                        <span
+                          className="min-w-0 max-w-[40%] shrink truncate text-end font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                          title={o.code}
+                        >
+                          <BidiText text={o.code} />
+                        </span>
                       )}
                       {isSelected && (
                         <span aria-hidden="true" className="shrink-0 text-light-primary dark:text-dark-primary">✓</span>
                       )}
                     </span>
                     {o.secondary && (
-                      <span className="truncate font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><BidiText text={o.secondary} /></span>
+                      <span
+                        className="truncate font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                        title={o.secondary}
+                      >
+                        <BidiText text={o.secondary} />
+                      </span>
                     )}
                   </li>
                 );
@@ -612,6 +649,9 @@ const selectId = id ?? `select-${autoId}`;
 
         {error && (
           <p role="alert" className="font-warm-body text-warm-body-sm text-light-error dark:text-dark-error">{error}</p>
+        )}
+        {hint && !error && (
+          <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{hint}</p>
         )}
       </div>
     );

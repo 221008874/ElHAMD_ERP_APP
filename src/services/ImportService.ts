@@ -109,7 +109,12 @@ const TARGETS: Record<ImportTargetId, ImportTarget> = {
     label: 'المنتجات',
     collection: COLLECTIONS.PRODUCTS,
     service: productsService as unknown as ImportableService,
-    schema: productFormSchema,
+    // The form requires an item type (it is what isolates materials from
+    // finished products in the pickers), but a bulk import file is authored in
+    // Excel without it. Imported rows stay UNCLASSIFIED -- selectable
+    // everywhere -- and are classified on the products screen, rather than
+    // being guessed from the row's other columns.
+    schema: productFormSchema.partial({ itemType: true }),
     columns: [
       { header: 'code', label: 'الكود', example: 'PRD-100', omitFromTemplate: true, note: 'يُنشأ تلقائيًا' },
       { header: 'name', label: 'الاسم', required: true, example: 'صامولة ستانلس 12 مم' },

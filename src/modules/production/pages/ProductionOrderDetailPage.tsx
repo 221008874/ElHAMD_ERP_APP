@@ -1084,9 +1084,9 @@ export default function ProductionOrderDetailPage() {
             type="number"
             step="any"
             min={0}
-            // Same bounds as the list page: the service caps production at the
-            // order quantity, so the input states the limit up front.
-            max={order.quantity}
+            // The service caps CUMULATIVE output at the order quantity, so the
+            // limit on THIS completion is what is still unproduced.
+            max={Math.max(0, order.quantity - (order.producedQuantity ?? 0))}
             value={completeQty}
             onChange={(e) => setCompleteQty(Number(e.target.value))}
           />
