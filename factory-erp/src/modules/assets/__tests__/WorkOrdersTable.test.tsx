@@ -219,6 +219,9 @@ describe('WorkOrdersPage completion dialog state', () => {
     openCompleteDialog();
     fireEvent.change(screen.getByLabelText('ملاحظات الإكمال'), { target: { value: 'تمت' } });
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'إغلاق' }));
+    // The shared FormDialog refuses to discard edits silently: the X asks
+    // first, and only the explicit discard closes the dialog.
+    fireEvent.click(screen.getByRole('button', { name: 'تجاهل والإغلاق' }));
 
     await waitFor(() => expect(screen.queryByLabelText('ملاحظات الإكمال')).not.toBeInTheDocument());
 

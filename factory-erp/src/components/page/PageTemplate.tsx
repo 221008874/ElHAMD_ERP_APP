@@ -153,6 +153,20 @@ export function PageTemplate<TData>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [createRequested, canCreate]);
 
+  // One create button shared by the page header and the empty state: the same
+  // action with the same label, so the two can never drift apart.
+  const createButton = canCreate ? (
+    /* `whitespace-nowrap`: `createLabel` is caller-supplied Arabic
+       ("إنشاء أمر شراء"), and `PageHeader`'s action row cannot wrap, so
+       a long label used to break mid-word INSIDE the button. */
+    <button
+      onClick={() => { onCreateOpen?.(); handleCreateOpenChange(true); }}
+      className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm bg-light-primary dark:bg-dark-primary px-4 text-label-lg text-light-on-primary dark:text-dark-on-primary transition-colors hover:bg-light-primary-container dark:hover:bg-dark-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {createLabel}
+    </button>
+  ) : null;
+
   return (
     <EntityPageLayout
       title={title}
@@ -160,17 +174,7 @@ export function PageTemplate<TData>({
       actions={
         <>
           {actions}
-          {canCreate && (
-            /* `whitespace-nowrap`: `createLabel` is caller-supplied Arabic
-               ("إنشاء أمر شراء"), and `PageHeader`'s action row cannot wrap, so
-               a long label used to break mid-word INSIDE the button. */
-            <button
-              onClick={() => { onCreateOpen?.(); handleCreateOpenChange(true); }}
-              className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm bg-light-primary dark:bg-dark-primary px-4 text-label-lg text-light-on-primary dark:text-dark-on-primary transition-colors hover:bg-light-primary-container dark:hover:bg-dark-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {createLabel}
-            </button>
-          )}
+          {createButton}
         </>
       }
     >
@@ -231,6 +235,7 @@ export function PageTemplate<TData>({
                 error={error instanceof Error ? error : null}
                 onRefresh={onRefresh}
                 emptyMessage={emptyMessage}
+                emptyAction={createButton}
                 enableColumnResizing={enableColumnResizing}
               />
             </div>
@@ -242,6 +247,7 @@ export function PageTemplate<TData>({
             error={error instanceof Error ? error : null}
             onRefresh={onRefresh}
             emptyMessage={emptyMessage}
+            emptyAction={createButton}
             enableColumnResizing={enableColumnResizing}
           />
         )}

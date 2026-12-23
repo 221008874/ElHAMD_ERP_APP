@@ -47,6 +47,12 @@ function ToastItem({
   onExiting: (id: string) => void;
 }) {
   const [removing, setRemoving] = useState(false);
+  // A toast is a timed message, and WCAG 2.2.1 requires timed content to be
+  // pausable: hovering it (to finish reading a long Arabic error) or focusing
+  // its close button must not let it disappear under the user's eyes. The full
+  // duration restarts on leave rather than resuming a remainder, which is
+  // simple and always errs on the side of showing it longer.
+  const [paused, setPaused] = useState(false);
 
   const beginExit = useCallback(() => {
     setRemoving(true);
@@ -57,12 +63,13 @@ function ToastItem({
   }, [onDismiss, onExiting, t.id]);
 
   useEffect(() => {
+    if (paused) return;
     const timer = setTimeout(beginExit, t.duration ?? 4000);
     return () => clearTimeout(timer);
     // `count` is in the deps so a REPEAT extends the life of the toast rather
     // than letting the original deadline dismiss it out from under the user
     // while fresh identical failures are still arriving.
-  }, [t.id, t.duration, t.count, beginExit]);
+  }, [t.id, t.duration, t.count, beginExit, paused]);
 
   const bgMap: Record<string, string> = {
     success: 'bg-emerald-50 border-emerald-200 dark:bg-emerald-950 dark:border-emerald-800',
@@ -106,6 +113,10 @@ function ToastItem({
       // severity and the pairing is the point.
       role={t.type === 'error' ? 'alert' : 'status'}
       aria-live={t.type === 'error' ? 'assertive' : 'polite'}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
       // `rtl:translate-x-[-1rem]` on exit: the toast container is anchored to
       // `end-4`, which is the LEFT in this RTL app, so sliding toward the
       // positive X moved the toast AWAY from its anchor and across the screen

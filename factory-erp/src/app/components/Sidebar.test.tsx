@@ -1,6 +1,6 @@
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { axe, toHaveNoViolations } from 'jest-axe';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { describe, test, beforeEach, afterEach, vi } from 'vitest';
 import '@testing-library/jest-dom';
@@ -162,5 +162,58 @@ describe('Sidebar brand tile (D14)', () => {
     const name = screen.getByText('نظام الحمد');
     expect((name.getAttribute('class') ?? '').split(/\s+/)).toContain('truncate');
     expect(name).toHaveAttribute('title', 'ELHAMD ERP');
+  });
+});
+
+describe('Sidebar navigation filter', () => {
+  test('filters to matching pages and auto-expands their section', () => {
+    renderSidebar();
+    const filter = screen.getByRole('searchbox', { name: 'تصفية القائمة' });
+    // Typed without the hamza: Arabic-aware matching folds أ -> ا and ة -> ه.
+    fireEvent.change(filter, { target: { value: 'ارصده' } });
+    // "الأرصدة" is a child of المخزون; it is revealed without expanding.
+    expect(screen.getByRole('link', { name: 'الأرصدة' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'المنتجات' })).not.toBeInTheDocument();
+  });
+
+  test('shows an explicit empty message when nothing matches', () => {
+    renderSidebar();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'تصفية القائمة' }), {
+      target: { value: 'zzz لا يوجد' },
+    });
+    expect(screen.getByText('لا توجد نتائج مطابقة.')).toBeInTheDocument();
+  });
+
+  test('clearing the filter restores the full tree', () => {
+    renderSidebar();
+    const filter = screen.getByRole('searchbox', { name: 'تصفية القائمة' });
+    fireEvent.change(filter, { target: { value: 'الأرصدة' } });
+    expect(screen.queryByRole('link', { name: 'المنتجات' })).not.toBeInTheDocument();
+    fireEvent.change(filter, { target: { value: '' } });
+    expect(screen.getByRole('link', { name: 'المنتجات' })).toBeInTheDocument();
+  });
+});
+
+function NavProbe() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate('/inventory/stock-levels')}>انتقل</button>;
+}
+
+describe('Sidebar active section', () => {
+  test('navigating to a page expands its collapsed section', () => {
+    render(
+      <MemoryRouter initialEntries={['/dashboard']}>
+        <Sidebar />
+        <NavProbe />
+      </MemoryRouter>,
+    );
+    const toggle = screen.getByRole('button', { name: /المخزون/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('link', { name: 'الأرصدة' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'انتقل' }));
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('link', { name: 'الأرصدة' })).toBeInTheDocument();
   });
 });

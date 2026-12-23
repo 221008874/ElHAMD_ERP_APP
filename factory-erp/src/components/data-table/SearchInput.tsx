@@ -74,6 +74,18 @@ export function SearchInput({
         type="search"
         value={displayValue}
         onChange={(e) => handleChange(e.target.value)}
+        onKeyDown={(e) => {
+          // Enter means "search now": without this the typed query either
+          // waited out the debounce or submitted the surrounding form and was
+          // discarded.
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          if (timeoutRef.current) {
+            clearTimeout(timeoutRef.current);
+            timeoutRef.current = null;
+          }
+          onChange(displayValue);
+        }}
         placeholder={placeholder}
         aria-label={placeholder}
         // `[&::-webkit-search-cancel-button]:appearance-none`: `type="search"`
