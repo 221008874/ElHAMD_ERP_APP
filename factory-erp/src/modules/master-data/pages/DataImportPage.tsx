@@ -42,6 +42,7 @@ export default function DataImportPage() {
   });
   const [csvText, setCsvText] = useState('');
   const [fileName, setFileName] = useState('');
+  const [errorReason, setErrorReason] = useState<string | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
   const [busy, setBusy] = useState<'preview' | 'import' | null>(null);
@@ -66,13 +67,23 @@ export default function DataImportPage() {
     const file = event.target.files?.[0];
     if (!file) return;
     setFileName(file.name);
+    setErrorReason(null);
     try {
       const isExcel = /\.(xlsx|xlsm)$/i.test(file.name);
+      const isCsv = /\.csv$/i.test(file.name) || file.type.includes('csv') || file.type.startsWith('text/');
+      if (!isExcel && !isCsv) {
+        throw new Error(`صيغة الملف غير مدعومة: "${file.name}". المسموح: xlsx أو csv.`);
+      }
       setCsvText(isExcel ? await readImportWorkbook(await file.arrayBuffer()) : await file.text());
       reset();
     } catch (err) {
       setCsvText('');
       reset();
+      setErrorReason(
+        toUserMessage(err, {
+          fallback: 'تعذّرت قراءة الملف. تأكد أنه ملف Excel أو CSV سليم وأن الورقة الأولى تحتوي على صف عناوين ثم بيانات.',
+        }),
+      );
       toast({ title: 'تعذّرت قراءة الملف', description: toUserMessage(err), type: 'error' });
     }
   };
@@ -94,11 +105,22 @@ export default function DataImportPage() {
   const doPreview = async () => {
     setBusy('preview');
     setOutcome(null);
+    setErrorReason(null);
     try {
       setPreview(await previewImport(targetId, csvText));
     } catch (err) {
       toast({ title: 'تعذّرت قراءة الملف', description: toUserMessage(err), type: 'error' });
       setPreview(null);
+      // A parser error is English and carries "(line N)": keep the line number
+      // in the localized reason so the operator knows where to look.
+      const line = /\(line (\d+)\)/.exec(err instanceof Error ? err.message : '')?.[1];
+      setErrorReason(
+        toUserMessage(err, {
+          fallback: line
+            ? `تعذّرت قراءة الملف كجدول عند السطر ${line}. تحقق من الأعمدة والفواصل في ذلك الصف.`
+            : 'تعذّرت قراءة الملف كجدول. تأكد من وجود صف عناوين وعدم تكرار اسم عمود.',
+        }),
+      );
     } finally {
       setBusy(null);
     }
@@ -107,6 +129,7 @@ export default function DataImportPage() {
   const doImport = async () => {
     if (!user) return;
     setBusy('import');
+    setErrorReason(null);
     setProgress({ done: 0, total: preview?.validCount ?? 0 });
     try {
       const result = await runImport(
@@ -129,12 +152,30 @@ export default function DataImportPage() {
       });
     } catch (err) {
       toast({ title: 'تعذّر الاستيراد', description: toUserMessage(err), type: 'error' });
+      setErrorReason(
+        toUserMessage(err, { fallback: 'تعذّر تنفيذ الاستيراد. تحقق من الصلاحيات والاتصال ثم أعد المحاولة.' }),
+      );
     } finally {
       setBusy(null);
     }
   };
 
   const rowsToShow = (preview?.rows ?? []).slice(0, 50);
+  /**
+   * Why rows will be refused, grouped. The per-row table already carries the
+   * message, but it is capped at 50 rows and does not say which reason is the
+   * common one; this is the summary the operator acts on.
+   */
+  const rejectionReasons = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of preview?.rows ?? []) {
+      if (row.status === 'valid') continue;
+      const reason = `${row.status === 'duplicate' ? 'مكرر' : 'خطأ'}: ${row.message ?? 'سبب غير معروف'}`;
+      counts.set(reason, (counts.get(reason) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [preview]);
+  const refusedCount = (preview?.errorCount ?? 0) + (preview?.duplicateCount ?? 0);
 
   return (
     <div className="stitch-warm flex flex-col gap-gutter-lg bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
@@ -168,7 +209,7 @@ export default function DataImportPage() {
         <SelectField
           label="نوع البيانات"
           value={targetId}
-          onChange={(e) => { setTargetId(e.target.value as ImportTargetId); setCsvText(''); setFileName(''); reset(); }}
+          onChange={(e) => { setTargetId(e.target.value as ImportTargetId); setCsvText(''); setFileName(''); setErrorReason(null); reset(); }}
           options={targets.map((t) => ({ value: t.id, label: t.label }))}
         />
 
@@ -191,12 +232,30 @@ export default function DataImportPage() {
           )}
         </div>
 
+        {/* Persistent refusal reason: a toast disappears, but the operator has
+            to be able to read WHY the file was refused while fixing it. */}
+        {errorReason && (
+          <div
+            role="alert"
+            className="flex items-start gap-gutter-sm rounded-warm-md border border-light-error/40 bg-light-error-container/40 p-gutter-md font-warm-body text-warm-body-sm text-light-on-error-container dark:border-dark-error/40 dark:bg-dark-error-container/40 dark:text-dark-on-error-container md:col-span-2"
+          >
+            <XCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="font-warm-label text-warm-label-lg">لم يُقبل الملف أو المحتوى</p>
+              <p className="mt-1">{errorReason}</p>
+              <p className="mt-1 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                صحّح السبب ثم أعد رفع الملف أو الصق المحتوى من جديد.
+              </p>
+            </div>
+          </div>
+        )}
+
         <div className="md:col-span-2">
           <label htmlFor="import-paste" className="font-warm-label text-warm-label-lg">أو الصق محتوى CSV</label>
           <textarea
             id="import-paste"
             value={csvText}
-            onChange={(e) => { setCsvText(e.target.value); reset(); }}
+            onChange={(e) => { setCsvText(e.target.value); setErrorReason(null); reset(); }}
             rows={6}
             dir="ltr"
             className="mt-2 w-full rounded-warm border border-light-outline-variant bg-light-surface-container-lowest p-3 font-warm-mono text-warm-mono-sm text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:focus-visible:ring-dark-primary"
@@ -260,17 +319,55 @@ export default function DataImportPage() {
             <span className="rounded-warm bg-light-error-container px-3 py-1 font-warm-label text-warm-label-sm text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container">
               مرفوض: {preview.errorCount}
             </span>
-            {preview.missingColumns.length > 0 && (
-              <span className="font-warm-body text-warm-body-sm text-light-error dark:text-dark-error">
-                أعمدة مطلوبة ناقصة: {preview.missingColumns.join('، ')}
-              </span>
-            )}
             {preview.unknownColumns.length > 0 && (
               <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 أعمدة غير معروفة (سيتم تجاهلها): {preview.unknownColumns.join('، ')}
               </span>
             )}
           </div>
+
+          {/* A file that is missing required columns is refused as a whole:
+              say so, instead of leaving only a red zero-row table. */}
+          {preview.missingColumns.length > 0 && (
+            <div
+              role="alert"
+              className="flex items-start gap-gutter-sm rounded-warm-md border border-light-error/40 bg-light-error-container/40 p-gutter-md font-warm-body text-warm-body-sm text-light-on-error-container dark:border-dark-error/40 dark:bg-dark-error-container/40 dark:text-dark-on-error-container"
+            >
+              <XCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="font-warm-label text-warm-label-lg">لم يُقرأ أي صف: أعمدة مطلوبة ناقصة</p>
+                <p className="mt-1">
+                  الأعمدة الناقصة: <bdi dir="ltr" className="font-warm-mono">{preview.missingColumns.join(', ')}</bdi>
+                  {' '}— أضفها إلى الملف بنفس أسماء العناوين ثم أعد المحاولة.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Per-row refusals grouped by reason: the table below is capped at 50
+              rows and the operator needs to know WHICH reason dominates. */}
+          {refusedCount > 0 && (
+            <div
+              role="alert"
+              className="flex items-start gap-gutter-sm rounded-warm-md border border-light-warning/40 bg-light-warning-container/50 p-gutter-md font-warm-body text-warm-body-sm text-light-on-warning-container dark:border-dark-warning/40 dark:bg-dark-warning-container/50 dark:text-dark-on-warning-container"
+            >
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="font-warm-label text-warm-label-lg">صفوف لن تُستورد ({refusedCount})</p>
+                <ul className="mt-1 list-disc space-y-0.5 ps-5">
+                  {rejectionReasons.map(([reason, count]) => (
+                    <li key={reason}>
+                      {reason}{' '}
+                      <span className="whitespace-nowrap font-warm-mono text-warm-mono-sm">— {count} صف</span>
+                    </li>
+                  ))}
+                </ul>
+                {preview.validCount === 0 && (
+                  <p className="mt-1 font-warm-label">لا يوجد صف قابل للاستيراد — صحّح الأسباب ثم أعد رفع الملف.</p>
+                )}
+              </div>
+            </div>
+          )}
 
           {preview.rows.length > 0 && (
             <div className="overflow-x-auto rounded-warm-lg border border-light-outline-variant dark:border-dark-outline-variant">
@@ -321,7 +418,9 @@ export default function DataImportPage() {
           {outcome.failed.length > 0 && (
             <ul className="mt-2 list-disc space-y-1 ps-5 text-light-error dark:text-dark-error">
               {outcome.failed.map((f) => (
-                <li key={f.line}>السطر {f.line}: {toUserMessage(f.message)}</li>
+                <li key={f.line}>
+                  السطر {f.line}: {toUserMessage(f.message, { fallback: 'تعذّر إنشاء السجل لهذا الصف.' })}
+                </li>
               ))}
             </ul>
           )}
