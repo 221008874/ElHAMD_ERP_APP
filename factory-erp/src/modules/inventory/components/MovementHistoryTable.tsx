@@ -39,7 +39,10 @@ function movementReferenceTo(referenceType: string, referenceId: string): string
 
 export function MovementHistoryTable({ movements, isLoading }: MovementHistoryTableProps) {
   const { productsMap, warehousesMap } = useReferenceData();
-  const { data: userList } = useUserList({ pageSize: 500 });
+  // Display-only creator resolution: a deactivated employee still performed
+  // historical movements, so the active-only default would degrade their name
+  // to a raw id/email in the history. Soft-deleted accounts stay excluded.
+  const { data: userList } = useUserList({ pageSize: 500, includeInactive: true });
 
   // Display-only creator resolution (mirrors StockTransfersPage: id, then email, else raw).
   const userById = useMemo(

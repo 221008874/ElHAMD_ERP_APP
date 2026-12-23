@@ -8,6 +8,7 @@ import type { Product } from '../types/firebase/products';
 import { BaseService } from './BaseService';
 import { ProductionService } from './ProductionService';
 import { OPEN_PO_STATUSES, OPEN_SALES_ORDER_STATUSES } from './openOrderStatuses';
+import { assertUomCoherent } from './uomValidation';
 import type { StockLevel } from '../types/firebase/stock_levels';
 import type { Bom } from '../types/firebase/boms';
 import type { SerialNumber } from '../types/firebase/serial_numbers';
@@ -42,6 +43,7 @@ export class ProductsService extends CodedMasterDataService<Product> {
     ctx: TransactionContext,
   ): Promise<void> {
     await requireActiveReference(ctx, COLLECTIONS.CATEGORIES, data.categoryId, 'Category');
+    assertUomCoherent(data);
   }
 
   protected override async validateUpdateData(
@@ -51,6 +53,22 @@ export class ProductsService extends CodedMasterDataService<Product> {
     _incoming: Record<string, unknown>,
     ctx: TransactionContext,
   ): Promise<void> {
+    await requireActiveReference(ctx, COLLECTIONS.CATEGORIES, after.categoryId, 'Category');
+    assertUomCoherent(after);
+  }
+
+  /**
+   * Reactivating a product whose category is inactive would bring back a row
+   * that every category-scoped screen (pickers drop inactive categories) cannot
+   * resolve, so the activation is refused with the reason instead.
+   */
+  protected override async validateActiveChange(
+    _id: string,
+    _before: Product,
+    after: Product,
+    ctx: TransactionContext,
+  ): Promise<void> {
+    if (!after.isActive) return;
     await requireActiveReference(ctx, COLLECTIONS.CATEGORIES, after.categoryId, 'Category');
   }
 
@@ -68,29 +86,71 @@ export class ProductsService extends CodedMasterDataService<Product> {
     pageSize?: number;
     cursor?: unknown;
     search?: string;
+    /**
+     * Which field the prefix search targets. `code` is what a clerk reads off
+     * a label; the deployed composites cover both (`products(deletedAt, name)`
+     * and `products(deletedAt, code)`), and a range filter must be ordered by
+     * the same field.
+     */
+    searchField?: 'name' | 'code';
     categoryId?: string;
     includeInactive?: boolean;
   }): Promise<PaginatedResult<Product>> {
+    const page = options?.search && options.searchField === 'code'
+      ? await this.listByCode(options.search, options.pageSize, options.cursor)
+      : await this.listByName(options);
+    if (options?.includeInactive) return page;
+    return { ...page, data: page.data.filter(isSelectableReference) };
+  }
+
+  /**
+   * Code-prefix search. Served by `products(deletedAt, code)`.
+   *
+   * Deliberately does NOT combine with the category filter: `(deletedAt,
+   * categoryId, code)` is not a deployed composite, so that combination would
+   * fail at runtime. A code is already specific enough to not need the filter.
+   */
+  async listByCode(search: string, pageSize?: number, cursor?: unknown): Promise<PaginatedResult<Product>> {
+    return this.queryPaginated({
+      constraints: [
+        where('deletedAt', '==', null),
+        where('code', '>=', search),
+        where('code', '<=', search + '\uf8ff'),
+      ],
+      orderByField: 'code',
+      limitCount: pageSize ?? 20,
+      cursor,
+    });
+  }
+
+  /**
+   * Browse or name search. Served by `products(deletedAt, name)` or
+   * `products(deletedAt, categoryId, name)`.
+   */
+  async listByName(options: {
+    pageSize?: number;
+    cursor?: unknown;
+    search?: string;
+    categoryId?: string;
+  } = {}): Promise<PaginatedResult<Product>> {
     // Written out literally (rather than via referencePickerConstraints) so the
     // index guard can read the real shape straight from this method.
     const constraints: QueryConstraint[] = [where('deletedAt', '==', null)];
-    if (options?.categoryId) {
+    if (options.categoryId) {
       constraints.push(where('categoryId', '==', options.categoryId));
     }
-    if (options?.search) {
+    if (options.search) {
       constraints.push(
         where('name', '>=', options.search),
         where('name', '<=', options.search + '\uf8ff'),
       );
     }
-    const page = await this.queryPaginated({
+    return this.queryPaginated({
       constraints,
       orderByField: 'name',
-      limitCount: options?.pageSize ?? 20,
-      cursor: options?.cursor,
+      limitCount: options.pageSize ?? 20,
+      cursor: options.cursor,
     });
-    if (options?.includeInactive) return page;
-    return { ...page, data: page.data.filter(isSelectableReference) };
   }
 
   async searchByCode(code: string): Promise<Product[]> {

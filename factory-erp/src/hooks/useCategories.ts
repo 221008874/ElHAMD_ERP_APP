@@ -9,7 +9,7 @@ import {
 } from '../services/CategoriesService';
 import type { Category } from '../types/firebase/categories';
 
-export const { useList: useCategoryList, useById: useCategory, useCreate: useCreateCategory, useUpdate: useUpdateCategory, useDelete: useDeleteCategory } = makeEntityHooks<Category>(categoriesService, 'categories');
+export const { useList: useCategoryList, useById: useCategory, useCreate: useCreateCategory, useUpdate: useUpdateCategory, useDelete: useDeleteCategory, useSetActive: useSetCategoryActive } = makeEntityHooks<Category>(categoriesService, 'categories');
 
 export interface CategoryOptionsParams {
   search?: string;

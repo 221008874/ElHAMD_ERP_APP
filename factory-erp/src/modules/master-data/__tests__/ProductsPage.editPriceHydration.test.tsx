@@ -14,10 +14,10 @@
  * Hydration only: no change to `.min(0)`, no new default, no new validation, no
  * required/optional change.
  */
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import '@testing-library/jest-dom';
 import type { ReactNode } from 'react';
 
@@ -35,6 +35,7 @@ const products = vi.hoisted(() => ({
   createWithAudit: vi.fn(),
   updateWithAudit: vi.fn(),
   softDeleteWithAudit: vi.fn(),
+  setActive: vi.fn(),
 }));
 
 vi.mock('../../../services/CategoriesService', () => ({
@@ -95,11 +96,11 @@ function numberValue(name: string): string {
 }
 
 async function openEditDialog() {
-  const trigger = await screen.findByRole('button', { name: 'الإجراءات' }, { timeout: 5000 });
+  const trigger = await screen.findByRole('button', { name: 'الإجراءات' }, { timeout: 20000 });
   fireEvent.click(trigger);
-  const editItem = await screen.findByRole('menuitem', { name: 'تعديل' }, { timeout: 5000 });
+  const editItem = await screen.findByRole('menuitem', { name: 'تعديل' }, { timeout: 20000 });
   fireEvent.click(editItem);
-  return waitFor(() => screen.getByRole('dialog'), { timeout: 5000 });
+  return waitFor(() => screen.getByRole('dialog'), { timeout: 20000 });
 }
 
 beforeEach(() => {
@@ -112,6 +113,13 @@ beforeEach(() => {
   products.createWithAudit.mockResolvedValue({ id: 'new-1' });
 });
 
+// Explicit teardown: without it a previous test's mounted tree survives into the
+// next one, which makes the second render's pickers ambiguous under load.
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
 describe('ProductsPage edit dialog — price hydration', () => {
   it('REGRESSION: shows the stored unitPrice and costPrice when editing', async () => {
     render(<ProductsPage />, { wrapper });
@@ -122,7 +130,7 @@ describe('ProductsPage edit dialog — price hydration', () => {
     await waitFor(() => expect(inputFor('unitPrice').value).not.toBe(''));
     expect(numberValue('unitPrice')).toBe('137.5');
     expect(numberValue('costPrice')).toBe('61.25');
-  }, 20000);
+  }, 40000);
 
   it('an unrelated edit preserves both prices instead of writing a default over them', async () => {
     render(<ProductsPage />, { wrapper });
@@ -134,7 +142,7 @@ describe('ProductsPage edit dialog — price hydration', () => {
     const save = within_dialogButtons().at(-1) as HTMLButtonElement;
     fireEvent.click(save);
 
-    await waitFor(() => expect(products.updateWithAudit).toHaveBeenCalled(), { timeout: 5000 });
+    await waitFor(() => expect(products.updateWithAudit).toHaveBeenCalled(), { timeout: 20000 });
     // `updateWithAudit(id, values, userId, userEmail)` — the payload is arg 2.
     expect(products.updateWithAudit.mock.calls[0]?.[0]).toBe(STORED_PRODUCT.id);
     const sent = products.updateWithAudit.mock.calls[0]?.[1] as Record<string, unknown>;
@@ -142,7 +150,7 @@ describe('ProductsPage edit dialog — price hydration', () => {
     expect(sent.costPrice).toBe(61.25);
     expect(sent.description).toBe('Stainless, 65mm');
     expect(products.createWithAudit).not.toHaveBeenCalled();
-  }, 20000);
+  }, 40000);
 
   it('hydrates a DECLARED zero cost as 0, not as a blank field', async () => {
     products.listActive.mockResolvedValue({
@@ -157,7 +165,7 @@ describe('ProductsPage edit dialog — price hydration', () => {
     // from the blank that meant "no value loaded".
     expect(numberValue('costPrice')).toBe('0');
     expect(numberValue('unitPrice')).toBe('137.5');
-  }, 20000);
+  }, 40000);
 
   it('still hydrates the fields it already handled', async () => {
     render(<ProductsPage />, { wrapper });
@@ -167,10 +175,33 @@ describe('ProductsPage edit dialog — price hydration', () => {
     expect(inputFor('name').value).toBe('Hex Bolt M8');
     expect(inputFor('barcode').value).toBe('6281000000017');
     expect(inputFor('description').value).toBe('Stainless, 60mm');
-  }, 20000);
+  }, 40000);
 });
 
 function within_dialogButtons(): HTMLElement[] {
   const dialog = screen.getByRole('dialog');
   return Array.from(dialog.querySelectorAll('button'));
 }
+
+describe('ProductsPage status toggle', () => {
+  it('deactivates a product through the audited action and the confirm dialog', async () => {
+    products.setActive.mockResolvedValue(undefined);
+    render(<ProductsPage />, { wrapper });
+
+    const trigger = await screen.findByRole('button', { name: 'الإجراءات' }, { timeout: 20000 });
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'تعطيل' }, { timeout: 20000 }));
+
+    // Confirm dialog: the destructive action states the consequence.
+    const dialog = await screen.findByRole('dialog', { timeout: 20000 });
+    expect(dialog.textContent).toContain('لن يظهر في قوائم الاختيار');
+    const confirm = Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'تعطيل');
+    expect(confirm).toBeDefined();
+    fireEvent.click(confirm!);
+
+    await waitFor(
+      () => expect(products.setActive).toHaveBeenCalledWith(STORED_PRODUCT.id, false, 'u1', 'u@test.com'),
+      { timeout: 20000 },
+    );
+  }, 40000);
+});

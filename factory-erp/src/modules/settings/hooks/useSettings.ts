@@ -23,12 +23,19 @@ export function useUpdateGeneralSettings() {
 
 export function useUpdateProfile() {
   const { setUser } = useAuthStore();
+  const qc = useQueryClient();
 
   return useMutation({
     mutationFn: async (data: { displayName?: string; phone?: string }) => {
       await authService.updateProfile(data);
       const updated = await authService.getCurrentUser();
       if (updated) setUser(updated);
+    },
+    onSuccess: () => {
+      // The profile edit writes the same `users` document the admin grid and
+      // every actor-name map read. Without this, they keep serving the old
+      // name/phone for the whole staleTime (5 minutes).
+      qc.invalidateQueries({ queryKey: ['users'] });
     },
   });
 }

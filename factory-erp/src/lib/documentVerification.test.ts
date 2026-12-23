@@ -43,6 +43,13 @@ describe('newExportId', () => {
     expect(id).toMatch(/^EXP-20260924-[A-HJ-NP-Z2-9]{6}$/);
   });
 
+  it('uses the UTC date so the id agrees with the UTC timestamp recorded beside it', () => {
+    // 23:30 UTC is already the NEXT calendar day in Egypt (UTC+2). The id is
+    // cross-referenced against `generatedAt` (UTC), so it must say the 24th.
+    const id = newExportId(new Date(Date.UTC(2026, 8, 24, 23, 30)));
+    expect(id).toMatch(/^EXP-20260924-/);
+  });
+
   it('is unique across calls', () => {
     const ids = new Set(Array.from({ length: 50 }, () => newExportId()));
     expect(ids.size).toBe(50);

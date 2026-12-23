@@ -22,6 +22,8 @@ import type {
   InventoryValuationRow,
   FxExposureRow,
   DunningRow,
+  VatDetailRow,
+  VatSummaryData,
 } from '../types/firebase/accounting_reports';
 
 type ReportAccount = Omit<
@@ -678,7 +680,7 @@ class AccountingReportService {
     return invoiceService.getApAgingDetail(asOfDate);
   }
 
-  async getVatSummary(from: Date, to: Date): Promise<{ outputVat: number; inputVat: number; netVat: number; outputInvoices: number; inputInvoices: number }> {
+  async getVatSummary(from: Date, to: Date): Promise<VatSummaryData> {
     // WI-5 (Spark): scope reads server-side (open-ish statuses + period
     // start) instead of full-table scans; the <= to bound + status skips
     // stay client-side exactly as before.
@@ -696,25 +698,63 @@ class AccountingReportService {
         ],
       }),
     ]);
-    const inRange = (d: unknown): boolean => {
+    const toDate = (d: unknown): Date | null => {
       const date = (d as { toDate?: () => Date })?.toDate?.() ?? (d as Date);
-      const t = date instanceof Date ? date.getTime() : new Date(date as string).getTime();
-      return t >= from.getTime() && t <= to.getTime();
+      if (date instanceof Date) return Number.isNaN(date.getTime()) ? null : date;
+      if (typeof date === 'string' || typeof date === 'number') {
+        const parsed = new Date(date);
+        return Number.isNaN(parsed.getTime()) ? null : parsed;
+      }
+      return null;
     };
+    const inRange = (d: unknown): boolean => {
+      const t = toDate(d)?.getTime();
+      return t !== undefined && t !== null && t >= from.getTime() && t <= to.getTime();
+    };
+    const round2 = (v: number) => Math.round(v * 100) / 100;
+    // The detail rows and the totals are accumulated in the SAME loop over the
+    // same accepted invoices, so the table can never disagree with the summary.
+    const rows: VatDetailRow[] = [];
     let outputVat = 0, inputVat = 0, outputInvoices = 0, inputInvoices = 0;
     for (const inv of allCustomerInvoices) {
       if (inv.status === 'cancelled' || inv.status === 'draft') continue;
       if (!inRange(inv.invoiceDate)) continue;
       outputVat += inv.taxTotal ?? 0;
       outputInvoices++;
+      rows.push({
+        invoiceId: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        kind: 'output',
+        date: toDate(inv.invoiceDate),
+        counterparty: inv.customerName ?? '',
+        taxAmount: round2(inv.taxTotal ?? 0),
+        total: round2(inv.total ?? 0),
+      });
     }
     for (const inv of allSupplierInvoices) {
       if (inv.status === 'cancelled' || inv.status === 'draft') continue;
       if (!inRange(inv.invoiceDate)) continue;
       inputVat += inv.taxTotal ?? 0;
       inputInvoices++;
+      rows.push({
+        invoiceId: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        kind: 'input',
+        date: toDate(inv.invoiceDate),
+        counterparty: inv.supplierName ?? '',
+        taxAmount: round2(inv.taxTotal ?? 0),
+        total: round2(inv.total ?? 0),
+      });
     }
-    return { outputVat: Math.round(outputVat * 100) / 100, inputVat: Math.round(inputVat * 100) / 100, netVat: Math.round((outputVat - inputVat) * 100) / 100, outputInvoices, inputInvoices };
+    rows.sort((a, b) => (b.date?.getTime() ?? 0) - (a.date?.getTime() ?? 0) || a.invoiceNumber.localeCompare(b.invoiceNumber));
+    return {
+      outputVat: round2(outputVat),
+      inputVat: round2(inputVat),
+      netVat: round2(outputVat - inputVat),
+      outputInvoices,
+      inputInvoices,
+      rows,
+    };
   }
 
   // ────────── Dunning (escalation levels over AR aging) ──────────

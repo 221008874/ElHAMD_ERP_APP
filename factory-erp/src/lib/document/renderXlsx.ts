@@ -33,9 +33,23 @@ import {
 } from './theme';
 import { buildFacts, buildFooter, buildLetterhead } from './chrome';
 import { verificationFields, type FactoryDocumentIdentity } from './identity';
-import type { CanonicalDocumentModel } from './model';
+import {
+  defaultAlign,
+  type CanonicalDocumentModel,
+} from './model';
 
 const ARABIC_SHEET_SAFE = /[\\/*?:[\]]/g;
+
+/**
+ * Excel refuses a sheet name containing `\ / ? * [ ] :` (or longer than 31
+ * chars), and the document title is user/business data: "تقرير المبيعات/المشتريات"
+ * would throw at workbook-build time. The filename was already sanitised; the
+ * sheet name was not.
+ */
+function safeSheetName(name: string): string {
+  const cleaned = name.replace(ARABIC_SHEET_SAFE, '-').trim().slice(0, 31);
+  return cleaned || 'تقرير';
+}
 
 /** Excel column letters: 0 -> A, 25 -> Z, 26 -> AA. */
 function columnLetter(index: number): string {
@@ -98,7 +112,7 @@ export function buildXlsxWorkbook(
   const lastCol = columnLetter(Math.max(colCount - 1, 0));
 
   // ── Sheet 1: the business data ────────────────────────────────────────────
-  const business = workbook.addWorksheet(model.title.slice(0, 31) || 'تقرير', {
+  const business = workbook.addWorksheet(safeSheetName(model.title), {
     views: [{ rightToLeft: true, showGridLines: false }],
     pageSetup: {
       paperSize: geometry.paperSize as PaperSize,
@@ -228,10 +242,16 @@ export function buildXlsxWorkbook(
     model.columns.forEach((column, i) => {
       const cell = totalsRow.getCell(i + 1);
       const text = column.key === model.columns[0]?.key ? model.totals?.label ?? '' : model.totals?.byKey[column.key] ?? '';
-      const canonical = model.rows[0]?.byKey[column.key];
-      const numFmt = xlsxNumberFormat(canonical?.type ?? 'text');
-      if (numFmt && numFmt !== '@' && /^-?[\d,]+\.?\d*$/.test(text) && text !== '') {
-        cell.value = Number(text.replace(/,/g, ''));
+      // The COLUMN's own type, not the first data row's: with zero rows there
+      // is no first row, and a totals row would silently lose its number format.
+      const columnType = model.columns.find((c) => c.key === column.key)?.type;
+      const numFmt = xlsxNumberFormat(columnType ?? 'text');
+      // Percent totals carry a trailing `%` ("30.00%") and thousands-grouped
+      // figures carry commas; strip both before the numeric test, or every
+      // percent total is written back as text.
+      const numericText = text.replace(/%$/, '').replace(/,/g, '').trim();
+      if (numFmt && numFmt !== '@' && numericText !== '' && /^-?\d+(\.\d+)?$/.test(numericText)) {
+        cell.value = Number(numericText);
         cell.numFmt = numFmt;
       } else {
         cell.value = text;
@@ -242,7 +262,7 @@ export function buildXlsxWorkbook(
         ...thinBorder(),
         top: { style: 'double', color: { argb: palette.ink } },
       };
-      cell.alignment = align(rtlAlign(canonical?.align ?? 'start'));
+      cell.alignment = align(rtlAlign(column.align ?? defaultAlign(column.type ?? 'text')));
     });
     row += 1;
   }

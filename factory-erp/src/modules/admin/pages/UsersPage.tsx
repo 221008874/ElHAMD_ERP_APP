@@ -113,6 +113,12 @@ export default function UsersPage() {
   // PHASE 5: a soft-deleted account is restored, never toggled.
   const [restoreId, setRestoreId] = useState<string | null>(null);
   const [isTogglingActive, setIsTogglingActive] = useState(false);
+  // One save at a time. The create path is a raw fetch to /api/users/create
+  // (the Auth account is minted server-side) and the edit path may first call
+  // /api/users/update-role, so neither is covered by `updateMutation.isPending`.
+  // Without this flag the save button stayed enabled mid-request and a double
+  // click fired the request twice.
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [detailsId, setDetailsId] = useState<string | null>(null);
 
   const pageSize = PAGE_SIZE;
@@ -123,6 +129,17 @@ export default function UsersPage() {
   // Role assignment is a privilege, not a property of the role's name: only a
   // holder of `roles:write` may pick any role (mirrors api/_lib/roles.ts).
   const canAssignRoles = hasPermission('roles:write');
+  // Creating an account always assigns its first role, and
+  // `/api/users/create` refuses ANY role assignment without `roles:write`
+  // (evaluateRoleAssignment). Offering the dialog without it produced a form
+  // whose role picker had no options and could never be saved - a dead end,
+  // not merely a disabled control.
+  const canCreate = canWrite && canAssignRoles;
+  // `/api/users/update-role` refuses a self-assignment for everyone (including
+  // the owner: losing `owner` is unrecoverable). Locking the picker states that
+  // up front instead of letting the operator fill the form and hit the error.
+  // Declared before `handleSave`, which lists it as a dependency.
+  const isEditingSelf = editingId !== null && editingId === currentUser?.id;
 
   const queryClient = useQueryClient();
 
@@ -215,7 +232,7 @@ export default function UsersPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const createRequested = searchParams.get('create') === '1';
   useEffect(() => {
-    if (!createRequested || !canWrite || formOpen) return;
+    if (!createRequested || !canCreate || formOpen) return;
     openCreate();
     setSearchParams(
       (prev) => {
@@ -226,9 +243,10 @@ export default function UsersPage() {
       },
       { replace: true },
     );
-  }, [createRequested, canWrite, formOpen, openCreate, setSearchParams]);
+  }, [createRequested, canCreate, formOpen, openCreate, setSearchParams]);
 
   const [formError, setFormError] = useState<string | null>(null);
+  const { toast } = useToast();
 
   const handleSave = useCallback(async () => {
     // PHASE 7: the Zod resolver is attached to `useForm`, but a resolver only
@@ -247,9 +265,18 @@ export default function UsersPage() {
       return;
     }
 
+    // A save already in flight must not be started twice: the create path mints
+    // a Firebase Auth account and the update path writes an audit entry.
+    if (isSubmitting || updateMutation.isPending) return;
+
     const values = form.getValues();
     const userId = currentUser?.id ?? '';
     const userEmail = currentUser?.email ?? '';
+    // The schema validates the trimmed value (api/users/create does the same),
+    // but react-hook-form's getValues() returns RAW input - resolver transforms
+    // never reach it - so the trim has to be applied here as well.
+    const displayName = values.displayName.trim();
+    const phone = values.phone?.trim() ?? '';
 
     if (editingId) {
       setFormError(null);
@@ -258,6 +285,11 @@ export default function UsersPage() {
         setFormError('لا تملك صلاحية تغيير أدوار المستخدمين.');
         return;
       }
+      if (roleChanged && isEditingSelf) {
+        setFormError('لا يمكنك تغيير دور حسابك بنفسك.');
+        return;
+      }
+      setIsSubmitting(true);
       try {
         if (roleChanged) {
           if (!editingUid) {
@@ -279,27 +311,42 @@ export default function UsersPage() {
             setFormError(translateError(err.error) ?? err.error ?? 'فشل تحديث الدور');
             return;
           }
+          // The role is committed at this point. Record it BEFORE the profile
+          // write so that a retry after a profile failure does not re-send the
+          // role change (which the API would audit as a second update).
+          setEditingRoleId(values.roleId);
+          queryClient.invalidateQueries({ queryKey: ['users'] });
         }
-        const payload: Record<string, unknown> = {
-          displayName: values.displayName,
-          phone: values.phone ?? '',
-        };
+        const payload: Record<string, unknown> = { displayName, phone };
         await updateMutation.mutateAsync({ id: editingId, values: payload, userId, userEmail });
         queryClient.invalidateQueries({ queryKey: ['users'] });
         setFormOpen(false);
         setEditingId(null);
         setEditingUid(null);
         setEditingRoleId(null);
+        toast({ type: 'success', title: 'تم الحفظ', description: 'تم تحديث بيانات المستخدم.' });
       } catch (err) {
         setFormError(toUserMessage(err, { fallback: 'خطأ في تحديث المستخدم' }));
+      } finally {
+        setIsSubmitting(false);
       }
     } else {
       setFormError(null);
+      // `password` is optional in the shared schema because the EDIT dialog has
+      // no password field, but creating an account without one is refused by
+      // /api/users/create. Surface it as a field error instead of sending an
+      // empty password and reading the server's generic rejection.
+      if (!values.password) {
+        form.setError('password', { message: 'كلمة المرور مطلوبة لإنشاء الحساب' });
+        setFormError('يرجى تصحيح الحقول المطلوبة.');
+        return;
+      }
       const token = await auth.currentUser?.getIdToken();
       if (!token) {
         setFormError('غير مسجل الدخول');
         return;
       }
+      setIsSubmitting(true);
       try {
         const res = await fetch('/api/users/create', {
           method: 'POST',
@@ -307,9 +354,9 @@ export default function UsersPage() {
           body: JSON.stringify({
             email: values.email,
             password: values.password,
-            displayName: values.displayName,
+            displayName,
             roleId: values.roleId,
-            phone: values.phone ?? '',
+            phone,
           }),
         });
         if (!res.ok) {
@@ -318,15 +365,22 @@ export default function UsersPage() {
           return;
         }
         queryClient.invalidateQueries({ queryKey: ['users'] });
+        // Cursor pagination: the new account is ordered by name, so it can land
+        // BEFORE the cursor of the page the operator happens to be on, and the
+        // next page would then skip a row. Back to the first page, where the
+        // newly created account is actually discoverable.
+        setPage(0);
+        setPageCursors({});
         setFormOpen(false);
         setEditingId(null);
+        toast({ type: 'success', title: 'تم الإنشاء', description: 'تم إنشاء حساب المستخدم بنجاح.' });
       } catch (err) {
         setFormError(toUserMessage(err, { fallback: 'خطأ في الشبكة' }));
+      } finally {
+        setIsSubmitting(false);
       }
     }
-  }, [form, editingId, editingUid, editingRoleId, currentUser, canAssignRoles, updateMutation, queryClient]);
-
-  const { toast } = useToast();
+  }, [form, editingId, editingUid, editingRoleId, currentUser, canAssignRoles, isEditingSelf, updateMutation, queryClient, isSubmitting, toast]);
 
   const handleToggleActive = useCallback(async () => {
     if (!toggleId) return;
@@ -349,6 +403,11 @@ export default function UsersPage() {
         // AuthorizationService.init()'s token listener and by authStore's
         // session check on their next navigation.
         AuthorizationService.invalidateCache(toggleId);
+        toast({
+          type: 'success',
+          title: 'تم التحديث',
+          description: user.isActive ? 'تم تعطيل المستخدم.' : 'تم تفعيل المستخدم.',
+        });
       }
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تحديث حالة المستخدم.' }) });
@@ -363,6 +422,9 @@ export default function UsersPage() {
     try {
       await deleteMutation.mutateAsync({ id: deleteId, userId: currentUser?.id ?? '', userEmail: currentUser?.email ?? '' });
       setDeleteId(null);
+      // A soft delete is reversible, and saying so is what makes the action
+      // distinguishable from the isActive toggle in the operator's mind.
+      toast({ type: 'success', title: 'تم الحذف', description: 'تم حذف المستخدم. يمكن استرجاعه من نفس الصفحة.' });
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حذف المستخدم.' }) });
     }
@@ -373,6 +435,7 @@ export default function UsersPage() {
     try {
       await restoreMutation.mutateAsync({ id: restoreId, userId: currentUser?.id ?? '', userEmail: currentUser?.email ?? '' });
       setRestoreId(null);
+      toast({ type: 'success', title: 'تم الاسترجاع', description: 'أُعيد تفعيل الحساب.' });
     } catch (e) {
       // The service refuses a restore whose role is missing or deactivated, and
       // that refusal is the point: surface it instead of failing silently.
@@ -380,7 +443,9 @@ export default function UsersPage() {
     }
   }, [restoreId, currentUser, restoreMutation, toast]);
 
-  const mutationLoading = updateMutation.isPending;
+  // The create path is a raw fetch and the edit path may do a role call first,
+  // so neither is covered by the mutation's own pending flag.
+  const mutationLoading = updateMutation.isPending || isSubmitting;
 
   const columns = useMemo<ColumnDef<User>[]>(() => [
     {
@@ -436,18 +501,23 @@ export default function UsersPage() {
       // height and no hit area (~20px x 30px) and NO `focus-visible` ring - the
       // only interactive elements in the row had invisible keyboard focus.
       //
-      // They are deliberately NOT an `ActionsMenu` here: the delete action and
-      // the status toggle carry the SAME label ('تعطيل' - a pre-existing copy/IA
-      // problem, reported and left unchanged), and `ActionsMenu` keys its items
-      // by `label`, so two identically-labelled items would collide as React
-      // keys and one could be dropped. Fixing the label is a content change and
-      // out of scope for this sweep, so the buttons stay and get real geometry
-      // instead.
+      // They stay inline buttons rather than an `ActionsMenu`: the row already
+      // shows every action at once (a menu would add a click), and the geometry
+      // asserted by UsersPage.actions.test.tsx is the treatment that fixed the
+      // invisible-focus defect.
       cell: ({ row }) => {
         const target = row.original;
         const deleted = isDeletedUser(target);
+        // Named group: the controls repeat on every row, so a screen reader
+        // moving button-to-button heard 'عرض', 'تعديل', 'تعطيل' with no idea
+        // WHICH user. The group announces the row's identity without renaming
+        // the buttons (and so without breaking the visible-label contract).
         return (
-          <div className="flex flex-wrap justify-end gap-1">
+          <div
+            role="group"
+            aria-label={`إجراءات ${target.displayName}`}
+            className="flex flex-wrap justify-end gap-1"
+          >
             <button onClick={() => setDetailsId(target.id)} className={actionBase}>
               عرض
             </button>
@@ -475,8 +545,13 @@ export default function UsersPage() {
               </>
             )}
             {canDelete && !deleted && target.id !== currentUser?.id && (
+              // Labelled 'حذف', not 'تعطيل': this is the SOFT DELETE
+              // (`softDeleteWithAudit` sets `deletedAt`), and the row then shows
+              // the distinct 'محذوف' state. Sharing the toggle's label made two
+              // different lifecycle operations - one reversible with a switch,
+              // one only by restoring - read as the same action.
               <button onClick={() => setDeleteId(target.id)} className={actionDanger}>
-                تعطيل
+                حذف
               </button>
             )}
           </div>
@@ -519,7 +594,16 @@ export default function UsersPage() {
         ) : '—',
       },
       { label: 'الهاتف', value: detailsUser.phone ?? '-' },
-      { label: 'الحالة', value: detailsUser.isActive ? 'نشط' : 'غير نشط' },
+      // Same three-state vocabulary as the row pill. Reading only `isActive`
+      // showed a soft-deleted account as 'نشط' (its isActive can stay true),
+      // i.e. the drawer contradicted the very row it was opened from.
+      {
+        label: 'الحالة',
+        value: isDeletedUser(detailsUser) ? 'محذوف' : detailsUser.isActive ? 'نشط' : 'غير نشط',
+      },
+      ...(isDeletedUser(detailsUser)
+        ? [{ label: 'تاريخ الحذف', value: arDate(detailsUser.deletedAt, '-') }]
+        : []),
       { label: 'تاريخ الإنشاء', value: arDate(detailsUser.createdAt, '-') },
       { label: 'تاريخ التحديث', value: arDate(detailsUser.updatedAt, '-') },
     ];
@@ -550,7 +634,7 @@ export default function UsersPage() {
             إدارة حسابات موظفي المصنع، مصفوفة الصلاحيات (RBAC)، وسجلات التدقيق.
           </p>
         </div>
-        {canWrite && (
+        {canCreate && (
           <button
             type="button"
             onClick={openCreate}
@@ -769,6 +853,9 @@ export default function UsersPage() {
             setEditingId(null);
             setEditingUid(null);
             setEditingRoleId(null);
+            // Otherwise the next open (create or another user) still shows the
+            // previous attempt's error banner over a freshly reset form.
+            setFormError(null);
           }
         }}
         title={editingId ? 'تعديل مستخدم' : 'إضافة مستخدم'}
@@ -782,7 +869,21 @@ export default function UsersPage() {
           <TextField label="كلمة المرور" type="password" error={form.formState.errors.password?.message} {...form.register('password')} />
         )}
         <TextField label="الاسم المعروض" error={form.formState.errors.displayName?.message} {...form.register('displayName')} />
-        <SelectField label="الدور" options={roleOptions} placeholder="اختر الدور..." error={form.formState.errors.roleId?.message} {...form.register('roleId')} />
+        <SelectField
+          label="الدور"
+          options={roleOptions}
+          placeholder="اختر الدور..."
+          error={form.formState.errors.roleId?.message}
+          // Self-assignment is refused by the API for everyone, so the picker
+          // is locked rather than offering a change that can only fail.
+          disabled={isEditingSelf}
+          {...form.register('roleId')}
+        />
+        {isEditingSelf && (
+          <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            لا يمكنك تغيير دور حسابك بنفسك — يلزم أن يقوم بذلك مستخدم آخر يملك صلاحية إدارة الأدوار.
+          </p>
+        )}
         {selectedRole && (
           <div className="flex flex-col gap-2 rounded-warm border border-light-outline-variant bg-light-surface-container-low p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container">
             <p className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
@@ -804,14 +905,18 @@ export default function UsersPage() {
       <ConfirmDialog
         open={!!deleteId}
         onOpenChange={(open) => { if (!open) setDeleteId(null); }}
-        title="تعطيل المستخدم"
+        title="حذف المستخدم"
+        // The action is a SOFT delete (`deletedAt`), so the copy must promise
+        // exactly that: the account stops working immediately but can be
+        // restored from this page. It used to say 'تعطيل', which described the
+        // isActive toggle instead and hid the fact that the row becomes 'محذوف'.
         description={
           deleteUser
-            ? `سيتم تعطيل حساب "${deleteUser.displayName}" (${deleteUser.email}). لن يتمكن من تسجيل الدخول مجدداً، وستُنهى جلسته الحالية عند تحديث الصفحة.`
-            : 'سيتم تعطيل هذا الحساب. لن يتمكن من تسجيل الدخول مجدداً، وستُنهى جلسته الحالية عند تحديث الصفحة.'
+            ? `سيتم حذف حساب "${deleteUser.displayName}" (${deleteUser.email}) ولن يتمكن من تسجيل الدخول بعدها. الحذف قابل للاسترجاع من هذه الصفحة.`
+            : 'سيتم حذف هذا الحساب ولن يتمكن من تسجيل الدخول بعدها. الحذف قابل للاسترجاع من هذه الصفحة.'
         }
         variant="destructive"
-        confirmLabel="تعطيل"
+        confirmLabel="حذف"
         onConfirm={handleDelete}
         isLoading={deleteMutation.isPending}
       />

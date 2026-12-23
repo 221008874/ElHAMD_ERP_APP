@@ -148,6 +148,23 @@ describe('PDF document definition', () => {
     expect(text).toContain(identity.exportId);
   });
 
+  it('orders the RTL letterhead and footer right-to-left', async () => {
+    // pdfmake lays `columns` out left-to-right (it does no RTL reordering), so
+    // the identity block (right-aligned) must be the LAST column, and the page
+    // number (left-aligned) the FIRST. The order used to be the reverse, which
+    // put the company name on the left of an Arabic page.
+    const { doc, identity } = await build();
+    const letterhead = doc.content.find((c) => Array.isArray(c.columns))!;
+    const headerColumns = letterhead.columns!;
+    expect(allText([headerColumns[0]!])).toContain('0100000000');
+    expect(allText([headerColumns[headerColumns.length - 1]!])).toContain('مصنع الهمد');
+
+    const footer = (doc.footer as (p: number, n: number) => PdfContent)(1, 3);
+    const footerColumns = footer.columns!;
+    expect(allText([footerColumns[0]!])).toContain('صفحة 1 من 3');
+    expect(allText([footerColumns[footerColumns.length - 1]!])).toContain(identity.exportId);
+  });
+
   it('prints a discreet integrity reference: status, export id, full hash, audit sentence', async () => {
     const { doc, identity } = await build();
     const text = allText(doc.content);
@@ -205,6 +222,22 @@ describe('PDF document definition', () => {
   it('never lets a row break across a page', async () => {
     const { doc } = await build();
     expect(tableOf(doc).dontBreakRows).toBe(true);
+  });
+
+  it('honours declared column widths proportionally', async () => {
+    const model = buildCanonicalDocument({
+      ...data(1),
+      columns: [
+        { key: 'a', label: 'أ', width: 30 },
+        { key: 'b', label: 'ب', width: 10 },
+      ],
+      rows: [{ a: 'x', b: 'y' }],
+    });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const widths = tableOf(buildPdfDocDefinition(model, identity)).widths as number[];
+    // Reversed for RTL: [b(10), a(30)].
+    expect(Number(widths[0])).toBeGreaterThan(0);
+    expect(Number(widths[1]) / Number(widths[0])).toBeCloseTo(3, 1);
   });
 });
 

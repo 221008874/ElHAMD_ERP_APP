@@ -15,7 +15,7 @@ import {
   usePayrollEligibleEmployees,
   useRecordAttendanceDay,
 } from '../../../hooks/useEmployees';
-import { dateFromKey, dateKey, type AttendanceStatus } from '../../../types/firebase/attendance';
+import { dateFromKey, dateKey, type AttendanceStatus, type EmployeeAttendance } from '../../../types/firebase/attendance';
 import type { Employee } from '../../../types/firebase/employees';
 import { toUserMessage } from '../../../lib/errorMessages';
 import { cn } from '../../../lib/utils';
@@ -58,7 +58,18 @@ const tableCell = 'px-gutter-md py-2.5 align-middle';
 const warmTrigger =
   'border-light-outline-variant bg-light-surface text-light-on-surface focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface dark:text-dark-on-surface dark:focus-visible:ring-dark-primary';
 
-type SheetRow = { employee: Employee; recorded?: AttendanceStatus };
+type SheetRow = { employee: Employee; recorded?: EmployeeAttendance };
+
+const MAX_HOURS = 24;
+
+/** Hours are typed as text so the field can be empty; parsed only on save. */
+function parseHours(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return 0;
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || value < 0 || value > MAX_HOURS) return null;
+  return value;
+}
 
 /**
  * Day sheet: one row per payroll-eligible employee, each with its own status for
@@ -74,6 +85,7 @@ export default function AttendancePage() {
   const today = useMemo(() => dateKey(new Date()), []);
   const [day, setDay] = useState(today);
   const [draft, setDraft] = useState<Record<string, AttendanceStatus>>({});
+  const [hoursDraft, setHoursDraft] = useState<Record<string, string>>({});
 
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('hr:write');
@@ -84,19 +96,33 @@ export default function AttendancePage() {
   const recordDay = useRecordAttendanceDay();
 
   const recordedByEmployee = useMemo(() => {
-    const map = new Map<string, AttendanceStatus>();
-    for (const row of recorded ?? []) map.set(row.employeeId, row.status);
+    const map = new Map<string, EmployeeAttendance>();
+    for (const row of recorded ?? []) map.set(row.employeeId, row);
     return map;
   }, [recorded]);
 
   const statusFor = useCallback(
     (employeeId: string): AttendanceStatus =>
-      draft[employeeId] ?? recordedByEmployee.get(employeeId) ?? DEFAULT_STATUS,
+      draft[employeeId] ?? recordedByEmployee.get(employeeId)?.status ?? DEFAULT_STATUS,
     [draft, recordedByEmployee],
   );
 
   const setStatus = useCallback((employeeId: string, value: string) => {
     setDraft((current) => ({ ...current, [employeeId]: value as AttendanceStatus }));
+  }, []);
+
+  /** Overtime goes into the payroll formula, so it is entered per employee-day. */
+  const overtimeFor = useCallback(
+    (employeeId: string): string => {
+      if (hoursDraft[employeeId] !== undefined) return hoursDraft[employeeId]!;
+      const stored = recordedByEmployee.get(employeeId)?.overtimeHours;
+      return typeof stored === 'number' && stored > 0 ? String(stored) : '';
+    },
+    [hoursDraft, recordedByEmployee],
+  );
+
+  const setOvertime = useCallback((employeeId: string, value: string) => {
+    setHoursDraft((current) => ({ ...current, [employeeId]: value }));
   }, []);
 
   const data = useMemo<SheetRow[]>(
@@ -108,10 +134,23 @@ export default function AttendancePage() {
   );
 
   const handleSave = useCallback(async () => {
-    const entries = data.map((row) => ({
-      employeeId: row.employee.id,
-      status: statusFor(row.employee.id),
-    }));
+    const entries = data.map((row) => {
+      const overtimeHours = parseHours(overtimeFor(row.employee.id));
+      return {
+        employeeId: row.employee.id,
+        status: statusFor(row.employee.id),
+        ...(overtimeHours !== null && overtimeHours > 0 ? { overtimeHours } : {}),
+      };
+    });
+    const invalid = data.find((row) => parseHours(overtimeFor(row.employee.id)) === null);
+    if (invalid) {
+      toast({
+        type: 'error',
+        title: 'خطأ',
+        description: `ساعات العمل الإضافي غير صالحة للموظف "${invalid.employee.fullName}" — يجب أن تكون بين 0 و ${MAX_HOURS}.`,
+      });
+      return;
+    }
     try {
       const result = await recordDay.mutateAsync({
         date: dateFromKey(day),
@@ -120,6 +159,7 @@ export default function AttendancePage() {
         userEmail: user?.email ?? '',
       });
       setDraft({});
+      setHoursDraft({});
       toast({
         type: 'success',
         title: 'تم الحفظ',
@@ -134,7 +174,7 @@ export default function AttendancePage() {
         description: toUserMessage(e, { fallback: 'فشل حفظ الحضور.' }),
       });
     }
-  }, [data, statusFor, recordDay, day, user, toast]);
+  }, [data, statusFor, overtimeFor, recordDay, day, user, toast]);
 
   const columns = useMemo<ColumnDef<SheetRow>[]>(() => [
     {
@@ -172,16 +212,35 @@ export default function AttendancePage() {
       ),
     },
     {
+      id: 'overtime',
+      header: 'إضافي (ساعات)',
+      cell: ({ row }) => (
+        <input
+          type="number"
+          min={0}
+          max={MAX_HOURS}
+          step="0.5"
+          dir="ltr"
+          inputMode="decimal"
+          value={overtimeFor(row.original.employee.id)}
+          onChange={(event) => setOvertime(row.original.employee.id, event.target.value)}
+          disabled={!canWrite}
+          aria-label={`ساعات العمل الإضافي ${row.original.employee.fullName}`}
+          className="min-h-[44px] w-24 rounded-warm border border-light-outline-variant bg-light-surface px-2 font-warm-mono text-warm-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:opacity-60 dark:border-dark-outline-variant dark:bg-dark-surface dark:text-dark-on-surface dark:focus:border-dark-primary dark:focus-visible:ring-dark-primary"
+        />
+      ),
+    },
+    {
       id: 'recorded',
       header: 'مسجَّل',
       cell: ({ row }) =>
         row.original.recorded ? (
-          <StatusBadge status={row.original.recorded} className={ATTENDANCE_STATUS_PILL[row.original.recorded] ?? ''} />
+          <StatusBadge status={row.original.recorded.status} className={ATTENDANCE_STATUS_PILL[row.original.recorded.status] ?? ''} />
         ) : (
           <span className="font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>
         ),
     },
-  ], [canWrite, statusFor, setStatus]);
+  ], [canWrite, statusFor, setStatus, overtimeFor, setOvertime]);
 
   const table = useReactTable({
     data,
@@ -220,6 +279,7 @@ export default function AttendancePage() {
               onChange={(event) => {
                 setDay(event.target.value);
                 setDraft({});
+                setHoursDraft({});
               }}
               className={dateControl}
             />
@@ -296,7 +356,7 @@ export default function AttendancePage() {
           className="flex flex-col overflow-hidden rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest"
         >
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] border-collapse text-start" aria-label="كشف حضور اليوم">
+            <table className="w-full min-w-[820px] border-collapse text-start" aria-label="كشف حضور اليوم">
               <caption className="sr-only">كشف حضور اليوم</caption>
               <thead className="border-b border-light-outline-variant bg-light-surface-container-low dark:border-dark-outline-variant dark:bg-dark-surface-container">
                 {table.getHeaderGroups().map((headerGroup) => (
@@ -363,6 +423,7 @@ export default function AttendancePage() {
         <p className="flex items-center gap-1 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
           <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
           إعادة الحفظ تصحّح السجلات المسجَّلة مسبقاً لنفس اليوم بدلاً من تكرارها.
+          {' '}ساعات العمل الإضافي تُستخدم مباشرة في احتساب الرواتب.
           <CalendarDays className="h-4 w-4" aria-hidden="true" />
         </p>
       )}

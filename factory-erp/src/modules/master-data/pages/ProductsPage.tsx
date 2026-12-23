@@ -14,9 +14,10 @@ import {
   type Updater,
 } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
-import { useProductList, useProduct, useCreateProduct, useUpdateProduct, useDeleteProduct } from '../../../hooks/useProducts';
+import { useProductList, useProduct, useCreateProduct, useUpdateProduct, useDeleteProduct, useSetProductActive } from '../../../hooks/useProducts';
 import { useCategory, useCategoryOptions } from '../../../hooks/useCategories';
 import { useSuppliersMap } from '../../../hooks/useReferenceData';
+import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { CATEGORY_PICKER_MAX_LIMIT, CATEGORY_PICKER_PAGE_LIMIT } from '../../../services/CategoriesService';
 import { productFormSchema, type ProductFormData } from '../../../schemas/productSchema';
 import { FormDialog } from '../../../components/feedback/FormDialog';
@@ -35,7 +36,6 @@ import { translateError } from '../../../lib/surfaceError';
 import { registerNumber } from '../../../lib/formNumber';
 import type { Product } from '../../../types/firebase/products';
 import { toUserMessage } from '../../../lib/errorMessages';
-import { fmtCurrency } from '../../../lib/arLocale';
 import { cn } from '../../../lib/utils';
 
 /* ---------------------------------------------------------------------------
@@ -195,6 +195,10 @@ function categoryErrorMessage(error: unknown): string {
 
 export default function ProductsPage() {
   const [search, setSearch] = useState('');
+  // Which field the search box targets. Both choices ride a deployed composite
+  // (`products(deletedAt, name)` / `products(deletedAt, code)`); a clerk holding
+  // a labelled part looks it up by code far more often than by name.
+  const [searchField, setSearchField] = useState<'name' | 'code'>('name');
   const [page, setPage] = useState(0);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -203,16 +207,22 @@ export default function ProductsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
+  /** Row whose active/inactive status is being toggled (confirm dialog). */
+  const [activeTarget, setActiveTarget] = useState<Product | null>(null);
 
   const [pageSize, setPageSize] = useState(20);
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('products:write');
+  // The company's configured currency, not a hard-coded 'ج.م': the ledger can
+  // be kept in any currency and every other money column in the app uses this.
+  const fmtMoney = useFormatCurrency();
   const { toast } = useToast();
 
   const [searchParams, setSearchParams] = useSearchParams();
 
   const { data: listData, isLoading, error, refetch } = useProductList({
     search: search || undefined,
+    searchField,
     cursor: page > 0 ? pageCursors[page - 1] : undefined,
     pageSize,
     includeInactive: true,
@@ -230,6 +240,7 @@ export default function ProductsPage() {
   const createMutation = useCreateProduct();
   const updateMutation = useUpdateProduct();
   const deleteMutation = useDeleteProduct();
+  const setActiveMutation = useSetProductActive();
 
   const handleSearch = useCallback((value: string) => {
     setSearch(value);
@@ -390,18 +401,39 @@ export default function ProductsPage() {
     const values = form.getValues();
     const userId = user?.id ?? '';
     const userEmail = user?.email ?? '';
+    /**
+     * Optional fields whose PRESENCE must be meaningful.
+     *
+     * `firestore.rules` accepts an absent key or a non-empty value for these
+     * (`validOptionalNonEmptyString`), never `''`. The pickers submit `''` when
+     * nothing is chosen, so a product without a supplier or a base unit was
+     * refused with a bare permission-denied. On edit, clearing one has to
+     * DELETE the stored key (`undefined` is dropped by
+     * `ignoreUndefinedProperties`).
+     */
+    const nullableRefs = ['supplierId', 'baseUnit'] as const;
+    const createPayload: Record<string, unknown> = { ...values, isActive: true };
+    for (const field of nullableRefs) {
+      if (!createPayload[field]) delete createPayload[field];
+    }
+    if (values.abcClass) createPayload.abcClass = values.abcClass; else delete createPayload.abcClass;
+    if (values.packageSize == null) delete createPayload.packageSize;
+    if (!values.packageUnit) delete createPayload.packageUnit;
+
     try {
       if (editingId) {
-        // Clearing ABC has to DELETE the stored value: `undefined` is dropped
-        // by `ignoreUndefinedProperties`, so the old class survived the clear.
         const payload = {
           ...values,
+          ...(values.supplierId ? {} : { supplierId: deleteField() }),
+          ...(values.baseUnit ? {} : { baseUnit: deleteField() }),
           ...(values.abcClass ? {} : { abcClass: deleteField() }),
+          ...(values.packageSize == null ? { packageSize: deleteField() } : {}),
+          ...(values.packageUnit ? {} : { packageUnit: deleteField() }),
         } as unknown as Record<string, unknown>;
         await updateMutation.mutateAsync({ id: editingId, values: payload, userId, userEmail });
         toast({ type: 'success', title: 'تم التحديث', description: 'تم تحديث بيانات المنتج بنجاح.' });
       } else {
-        await createMutation.mutateAsync({ values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
+        await createMutation.mutateAsync({ values: createPayload, userId, userEmail });
         toast({ type: 'success', title: 'تم الإضافة', description: 'تم إضافة المنتج بنجاح.' });
       }
       setFormOpen(false);
@@ -425,6 +457,29 @@ export default function ProductsPage() {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حذف المنتج.' }) });
     }
   }, [deleteId, user, deleteMutation, toast]);
+
+  const handleSetActive = useCallback(async () => {
+    if (!activeTarget) return;
+    const next = !activeTarget.isActive;
+    try {
+      await setActiveMutation.mutateAsync({
+        id: activeTarget.id,
+        isActive: next,
+        userId: user?.id ?? '',
+        userEmail: user?.email ?? '',
+      });
+      toast({
+        type: 'success',
+        title: next ? 'تم التفعيل' : 'تم التعطيل',
+        description: next
+          ? `تم تفعيل المنتج "${activeTarget.name}".`
+          : `تم تعطيل المنتج "${activeTarget.name}" — لن يظهر في قوائم الاختيار.`,
+      });
+      setActiveTarget(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تغيير حالة المنتج.' }) });
+    }
+  }, [activeTarget, setActiveMutation, user, toast]);
 
   const columns = useMemo<ColumnDef<Product>[]>(() => [
     {
@@ -462,7 +517,7 @@ export default function ProductsPage() {
       enableSorting: true,
       cell: ({ row }) => (
         <bdi dir="ltr" className="block whitespace-nowrap text-end font-warm-mono tabular-nums">
-          {fmtCurrency(row.original.unitPrice)} ج.م
+          {fmtMoney(row.original.unitPrice)}
         </bdi>
       ),
       meta: { className: 'text-end tabular-nums whitespace-nowrap hidden md:table-cell' },
@@ -472,7 +527,7 @@ export default function ProductsPage() {
       header: 'التكلفة',
       cell: ({ row }) => (
         <bdi dir="ltr" className="block whitespace-nowrap text-end font-warm-mono tabular-nums">
-          {fmtCurrency(row.original.costPrice)} ج.م
+          {fmtMoney(row.original.costPrice)}
         </bdi>
       ),
       meta: { className: 'text-end tabular-nums whitespace-nowrap hidden lg:table-cell' },
@@ -497,12 +552,16 @@ export default function ProductsPage() {
         ];
         if (canWrite) {
           items.push({ label: 'تعديل', onClick: () => openEdit(prod) });
+          items.push({
+            label: prod.isActive ? 'تعطيل' : 'تفعيل',
+            onClick: () => setActiveTarget(prod),
+          });
           items.push({ label: 'حذف', onClick: () => setDeleteId(prod.id), variant: 'destructive' });
         }
         return <ActionsMenu items={items} />;
       },
     },
-  ], [canWrite, openEdit, categoryLabelOf]);
+  ], [canWrite, openEdit, categoryLabelOf, fmtMoney]);
 
   const pageCount = listData?.hasMore ? page + 2 : page + 1;
   const displayPageCount = Math.max(pageCount, 1);
@@ -543,6 +602,16 @@ export default function ProductsPage() {
     { label: 'الاسم', value: detailsProduct.name },
     { label: 'الفئة', value: categoryLabelOf(detailsProduct.categoryId).label },
     { label: 'الوحدة', value: detailsProduct.unit },
+    { label: 'الوحدة الأساسية للمخزون', value: detailsProduct.baseUnit ?? detailsProduct.unit },
+    {
+      label: 'تحويلات الوحدات',
+      value: (detailsProduct.uomConversions ?? []).length > 0
+        ? (detailsProduct.uomConversions ?? []).map((c) => `${c.fromUnit} × ${c.factor}`).join('، ')
+        : '-',
+    },
+    { label: 'سعر الوحدة', value: fmtMoney(detailsProduct.unitPrice) },
+    { label: 'تكلفة الوحدة', value: fmtMoney(detailsProduct.costPrice) },
+    { label: 'المورد الافتراضي', value: detailsProduct.supplierId ? (suppliersMap.get(detailsProduct.supplierId) ?? detailsProduct.supplierId) : '-' },
     { label: 'فئة ABC', value: detailsProduct.abcClass ?? 'C (افتراضي)' },
     { label: 'الوصف', value: detailsProduct.description ?? '-' },
     { label: 'ملاحظات', value: detailsProduct.notes ?? '-' },
@@ -553,12 +622,13 @@ export default function ProductsPage() {
 
   const mutationLoading = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
-  // Display-only: name + category context + consequence. BOM/stock/order
-  // usage is NOT loaded on this page (blocked: no BOM, stock, or order query
-  // here), so the dialog states that explicitly instead of implying a check.
+  // The service DOES check usage (stock levels, serials, BOMs, open sales /
+  // purchase / production orders) and refuses the delete with a specific
+  // reason, so the dialog says the check runs instead of asking the user to
+  // verify it themselves.
   const deleteProduct = (listData?.data ?? []).find((p) => p.id === deleteId) ?? null;
   const deleteDescription = deleteProduct
-    ? `سيتم حذف المنتج "${deleteProduct.name}" (${deleteProduct.code}) من فئة "${categoryLabelOf(deleteProduct.categoryId).label}". قد يكون مستخدماً في خلطات أو مخزون أو طلبات — تحقق قبل الحذف (غير معروض هنا). يمكن استعادته لاحقاً.`
+    ? `سيتم حذف المنتج "${deleteProduct.name}" (${deleteProduct.code}) من فئة "${categoryLabelOf(deleteProduct.categoryId).label}". لن يتم الحذف إذا كان للمنتج أرصدة مخزنية أو أرقام تسلسلية أو قوائم مواد أو طلبات شراء/مبيعات/إنتاج مفتوحة. يمكن استعادته لاحقاً.`
     : 'سيتم حذف هذا المنتج. يمكن استعادته لاحقاً.';
 
   const rangeFrom = rows.length === 0 ? 0 : page * pageSize + 1;
@@ -592,26 +662,44 @@ export default function ProductsPage() {
         aria-label="أدوات البحث"
         className="flex flex-wrap items-center justify-between gap-gutter-md rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container-low"
       >
-        <div className="relative min-w-[240px] flex-1">
-          <SearchIcon className="pointer-events-none absolute start-gutter-md top-1/2 h-[20px] w-[20px] -translate-y-1/2 text-light-on-surface-variant dark:text-dark-on-surface-variant" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => handleSearch(e.target.value)}
-            placeholder="بحث في المنتجات..."
-            aria-label="بحث في المنتجات"
-            className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface pe-gutter-md ps-10 font-warm-body text-warm-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus:border-dark-primary dark:focus-visible:ring-dark-primary [&::-webkit-search-cancel-button]:appearance-none"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => handleSearch('')}
-              aria-label="مسح البحث"
-              className="absolute end-gutter-xs top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-warm text-light-on-surface-variant hover:bg-light-surface-container dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container"
+        <div className="flex flex-wrap items-center gap-gutter-sm">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="products-search-field" className="sr-only">حقل البحث</label>
+            <select
+              id="products-search-field"
+              value={searchField}
+              onChange={(e) => {
+                setSearchField(e.target.value as 'name' | 'code');
+                setPage(0);
+                setPageCursors({});
+              }}
+              className="min-h-[44px] rounded-warm border border-light-outline-variant bg-light-surface px-3 font-warm-body text-warm-body-md text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface dark:text-dark-on-surface dark:focus:border-dark-primary dark:focus-visible:ring-dark-primary"
             >
-              <CloseIcon className="h-3.5 w-3.5" />
-            </button>
-          )}
+              <option value="name">بالاسم</option>
+              <option value="code">بالكود</option>
+            </select>
+          </div>
+          <div className="relative min-w-[240px] flex-1">
+            <SearchIcon className="pointer-events-none absolute start-gutter-md top-1/2 h-[20px] w-[20px] -translate-y-1/2 text-light-on-surface-variant dark:text-dark-on-surface-variant" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => handleSearch(e.target.value)}
+              placeholder={searchField === 'code' ? 'بحث بكود المنتج...' : 'بحث باسم المنتج...'}
+              aria-label={searchField === 'code' ? 'بحث بكود المنتج' : 'بحث باسم المنتج'}
+              className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface pe-gutter-md ps-10 font-warm-body text-warm-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus:border-dark-primary dark:focus-visible:ring-dark-primary [&::-webkit-search-cancel-button]:appearance-none"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => handleSearch('')}
+                aria-label="مسح البحث"
+                className="absolute end-gutter-xs top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-warm text-light-on-surface-variant hover:bg-light-surface-container dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container"
+              >
+                <CloseIcon className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
         </div>
         <button
           type="button"
@@ -848,7 +936,13 @@ export default function ProductsPage() {
       >
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <TextField label="الكود (SKU)" error={form.formState.errors.code?.message} {...form.register('code')} title="يُنشأ تلقائياً، ويمكنك تعديله" />
+            <TextField
+              label="الكود (SKU)"
+              error={form.formState.errors.code?.message}
+              disabled={!!editingId}
+              title={editingId ? 'لا يمكن تغيير كود الصنف بعد الإنشاء' : 'يُنشأ تلقائياً، ويمكنك تعديله'}
+              {...form.register('code')}
+            />
             <SelectField
               label="الفئة"
               options={categoryOptions}
@@ -889,6 +983,26 @@ export default function ProductsPage() {
               placeholder="بدون مورد"
               error={form.formState.errors.supplierId?.message}
               {...form.register('supplierId')}
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {/* Pack size is part of the product model (the BOM cost sheet reads it
+                for the per-pack cost) but had no input anywhere, so it could only
+                be set by a direct database write. */}
+            <TextField
+              label="حجم العبوة"
+              type="number"
+              min={0}
+              step="any"
+              hint={`بوحدة المنتج (${form.watch('unit') || 'الوحدة'}) — مثال: 0.2 لعبوة 200 جم إذا كانت الوحدة كجم`}
+              error={form.formState.errors.packageSize?.message}
+              {...form.register('packageSize', registerNumber)}
+            />
+            <TextField
+              label="اسم العبوة"
+              placeholder="مثال: عبوة 200 جم"
+              error={form.formState.errors.packageUnit?.message}
+              {...form.register('packageUnit')}
             />
           </div>
           <fieldset className="rounded-warm border border-light-outline-variant p-4 dark:border-dark-outline-variant">
@@ -958,6 +1072,24 @@ export default function ProductsPage() {
         variant="destructive"
         onConfirm={handleDelete}
         isLoading={deleteMutation.isPending}
+      />
+
+      {/* Activate / deactivate confirm */}
+      <ConfirmDialog
+        open={!!activeTarget}
+        onOpenChange={(open) => { if (!open) setActiveTarget(null); }}
+        title={activeTarget?.isActive ? 'تعطيل المنتج' : 'تفعيل المنتج'}
+        description={
+          !activeTarget
+            ? ''
+            : activeTarget.isActive
+              ? `سيتم تعطيل المنتج "${activeTarget.name}" (${activeTarget.code}). لن يظهر في قوائم الاختيار بالمخزون والإنتاج، وتبقى بياناته وسجلاته كما هي. يمكن تفعيله لاحقاً.`
+              : `سيتم تفعيل المنتج "${activeTarget.name}" (${activeTarget.code}) وسيعود للظهور في قوائم الاختيار. يجب أن تكون فئته نشطة.`
+        }
+        confirmLabel={activeTarget?.isActive ? 'تعطيل' : 'تفعيل'}
+        variant={activeTarget?.isActive ? 'destructive' : 'default'}
+        onConfirm={handleSetActive}
+        isLoading={setActiveMutation.isPending}
       />
 
       {/* Details drawer */}

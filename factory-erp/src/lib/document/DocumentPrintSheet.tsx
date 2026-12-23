@@ -32,7 +32,7 @@ import { buildVerificationQrValue, type FactoryDocumentIdentity } from './identi
 import { buildFacts, buildFooter, buildLetterhead } from './chrome';
 import { tafqeet } from './tafqeet';
 import { parseFormattedNumber } from './model';
-import type { CanonicalCell, CanonicalDocumentModel } from './model';
+import type { CanonicalDocumentModel, DocumentValueType } from './model';
 
 // The sheet root is `dir="rtl"`, so these are written as LOGICAL utilities
 // (`text-start`/`text-end`), matching the convention documented in
@@ -52,16 +52,25 @@ const NUMERIC_TYPES = new Set(['integer', 'number', 'currency', 'percent']);
  * way to know which total is "the" total, and confident words about the wrong
  * number are worse than no words at all.
  */
-function grandTotalAmount(model: CanonicalDocumentModel): number | null {
+function grandTotalAmount(model: CanonicalDocumentModel): { amount: number; currencyName?: string } | null {
   if (!model.totals) return null;
   const currencyColumns = model.columns.filter((c) => c.type === 'currency');
   const candidates = currencyColumns.length > 0
     ? currencyColumns
     : model.columns.filter((c) => c.type === 'number' || c.type === 'integer');
   if (candidates.length !== 1) return null;
-  const text = model.totals.byKey[candidates[0]!.key];
+  const column = candidates[0]!;
+  const text = model.totals.byKey[column.key];
   if (!text) return null;
-  return parseFormattedNumber(text);
+  const amount = parseFormattedNumber(text);
+  if (amount === null) return null;
+  // The currency is only named for an explicitly MONETARY column. The numeric
+  // fallback may be a quantity, and "خمسة جنيه" for five pieces would be worse
+  // than the neutral words.
+  return {
+    amount,
+    ...(column.type === 'currency' && column.currencyName ? { currencyName: column.currencyName } : {}),
+  };
 }
 
 /**
@@ -77,12 +86,12 @@ function grandTotalAmount(model: CanonicalDocumentModel): number | null {
  * `text` is authoritative and is NEVER defaulted from the cell: the totals row
  * passes its own text for every column, and a column with no aggregate must
  * render empty rather than silently repeating the first data row's value.
- * `cell` only supplies the TYPE, which decides the isolation.
+ * `type` only decides the isolation.
  */
-function renderCellText(cell: CanonicalCell | undefined, text: string | undefined) {
+function renderCellText(type: DocumentValueType | undefined, text: string | undefined) {
   const value = text ?? '';
   if (value === '') return '';
-  if (cell && NUMERIC_TYPES.has(cell.type)) {
+  if (type && NUMERIC_TYPES.has(type)) {
     return <bdi dir="ltr">{value}</bdi>;
   }
   return value;
@@ -103,6 +112,17 @@ export function DocumentPrintSheet({
   const footer = buildFooter(identity);
   const totals = model.totals;
   const totalAmount = grandTotalAmount(model);
+  // The spoken currency: an explicit prop wins, otherwise the column's own
+  // declared currency (only ever set on a monetary column).
+  const spokenCurrency = currencyName ?? totalAmount?.currencyName;
+  // Same relative-width contract as the PDF renderer: a declared column width
+  // used to be honoured by XLSX alone.
+  const columnWidthPct = (() => {
+    if (!model.columns.some((c) => typeof c.width === 'number' && c.width > 0)) return null;
+    const weights = model.columns.map((c) => (typeof c.width === 'number' && c.width > 0 ? c.width : 1));
+    const total = weights.reduce((sum, weight) => sum + weight, 0);
+    return weights.map((weight) => (weight / total) * 100);
+  })();
 
   return (
     <div
@@ -232,6 +252,13 @@ export function DocumentPrintSheet({
           the scroll container from clipping the page. */}
       <div className="-mx-1 overflow-x-auto px-1 print:mx-0 print:overflow-visible print:px-0">
         <table className="doc-print-table w-full border-collapse border border-black">
+          {columnWidthPct && (
+            <colgroup>
+              {model.columns.map((column, index) => (
+                <col key={column.key} style={{ width: `${columnWidthPct[index]}%` }} />
+              ))}
+            </colgroup>
+          )}
           <thead>
             <tr className="border-b-2 border-light-on-surface">
               {model.columns.map((column) => (
@@ -257,7 +284,7 @@ export function DocumentPrintSheet({
                       className={`border border-neutral-400 px-1.5 py-1 align-top ${alignClass(cell?.align ?? 'start')}`}
                       style={{ fontSize: typeScale.tableCell }}
                     >
-                      {renderCellText(cell, cell?.text)}
+                      {renderCellText(cell?.type, cell?.text)}
                     </td>
                   );
                 })}
@@ -275,7 +302,7 @@ export function DocumentPrintSheet({
                   >
                     {i === 0
                       ? totals.label
-                      : renderCellText(model.rows[0]?.byKey[column.key], totals.byKey[column.key])}
+                      : renderCellText(column.type, totals.byKey[column.key])}
                   </td>
                 ))}
               </tr>
@@ -303,7 +330,7 @@ export function DocumentPrintSheet({
             {totalAmount !== null && (
               <div className="leading-relaxed" style={{ fontSize: typeScale.totalsCell }}>
                 <span className="font-bold">تفقيط الإجمالي: </span>
-                <span>{tafqeet(totalAmount, currencyName ? { currencyName } : {})}</span>
+                <span>{tafqeet(totalAmount.amount, spokenCurrency ? { currencyName: spokenCurrency } : {})}</span>
               </div>
             )}
           </div>

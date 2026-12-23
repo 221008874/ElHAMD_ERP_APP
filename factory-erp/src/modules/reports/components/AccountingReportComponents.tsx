@@ -2,7 +2,10 @@ import { useState, useMemo, Fragment } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { toGovernedReportData } from '../services/reportExport';
-import { ReportExportButton as ExportCsvButton } from '../../../components/feedback/ReportExportButton';
+import { PeriodPresetBar, SummaryTile } from './ReportWidgets';
+import { previousPeriod } from '../services/reportPeriod';
+import { summarizeAging, summarizeLedger } from '../services/reportAggregates';
+import { ReportExportButton } from '../../../components/feedback/ReportExportButton';
 import { resolveSourceDocument, sourceModuleLabel, sourceDocumentTypeLabel } from '../../../lib/sourceDocumentResolver';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { FormDialog } from '../../../components/feedback/FormDialog';
@@ -24,7 +27,7 @@ import type { AccountingSubTab } from './accountingReportConstants';
 // pin 'ar-EG' explicitly, and `src/lib/arLocale.ts` is the single place that
 // locale is decided — this file adds no formatter of its own.
 import { fmtCurrency, fmtNum, toLocaleDateString } from '../../../lib/arLocale';
-import { accountTypeLabels } from '../../accounting/schemas/accountSchema';
+import { accountTypeLabels, accountTypeOptions } from '../../accounting/schemas/accountSchema';
 import { toUserMessage } from '../../../lib/errorMessages';
 // The footnotes below name statuses in prose. They used to spell them out in
 // English ("القيود المرحّلة (posted) فقط"), which put an English token in the
@@ -77,10 +80,10 @@ export function AsOfDatePicker({ value, onChange }: { value: Date; onChange: (d:
   );
 }
 
-// `ExportCsvButton` is now the shared format picker, re-exported above so the
-// 11 call sites in this file (and ReportsPage) keep their import and their
-// Arabic copy, while offering Excel / PDF / CSV / print instead of CSV only.
-export { ExportCsvButton };
+// The shared format picker is re-exported so the 11 call sites in this file
+// (and ReportsPage) keep their import and their Arabic copy, while offering
+// Excel / PDF / CSV / print instead of CSV only.
+export { ReportExportButton };
 
 export function BasisNote({ text }: { text: string }) {
   return <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">أساس الاحتساب: {text}</p>;
@@ -151,40 +154,172 @@ function accountLineLabel(code: string, name: string) {
   );
 }
 
-export function ReportSection({ title, lines, total, totalLabel, fmt }: { title: string; lines: Array<{ accountCode: string; accountName: string; amount: number }>; total?: number; totalLabel: string; fmt: (v: number) => string }) {
-  if (!lines || lines.length === 0) return null;
+export interface StatementLine {
+  accountId?: string;
+  accountCode: string;
+  accountName: string;
+  amount: number;
+}
+
+interface MergedStatementLine extends StatementLine {
+  /** Amount in the comparison period, or null when the account had none. */
+  prior: number | null;
+}
+
+/**
+ * Union of two periods' statement lines by account code.
+ *
+ * The union (rather than joining onto the current lines) keeps an account that
+ * only moved in the comparison period visible with a current amount of zero,
+ * so a comparison never silently drops a line that explains a delta.
+ */
+function mergeStatementLines(
+  lines: readonly StatementLine[],
+  priorLines: readonly StatementLine[],
+): MergedStatementLine[] {
+  const byCode = new Map<string, MergedStatementLine>();
+  for (const line of lines) byCode.set(line.accountCode, { ...line, prior: null });
+  for (const line of priorLines) {
+    const existing = byCode.get(line.accountCode);
+    if (existing) existing.prior = line.amount;
+    else byCode.set(line.accountCode, { ...line, amount: 0, prior: line.amount });
+  }
+  return [...byCode.values()];
+}
+
+/** The signed difference, with the sign INSIDE the same isolate as the digits. */
+function StatementDelta({ current, prior, fmt }: { current: number; prior: number | null; fmt: (v: number) => string }) {
+  if (prior === null) {
+    return <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>;
+  }
+  const delta = Math.round((current - prior) * 100) / 100;
+  return (
+    <bdi dir="ltr" className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
+      {delta === 0 ? '' : delta > 0 ? '+' : '-'}
+      {fmt(Math.abs(delta))}
+    </bdi>
+  );
+}
+
+/** Money column width shared by the comparison header, rows and totals. */
+const COMPARE_CELL = 'w-[4.75rem] shrink-0 sm:w-28';
+
+export function ReportSection({
+  title,
+  lines,
+  total,
+  totalLabel,
+  fmt,
+  priorLines,
+  priorTotal,
+  onAccountClick,
+}: {
+  title: string;
+  lines: StatementLine[];
+  total?: number;
+  totalLabel: string;
+  fmt: (v: number) => string;
+  /** Enables the two-period layout; omit for the plain single-column section. */
+  priorLines?: StatementLine[];
+  priorTotal?: number;
+  /** Drill-down: makes every line with an account id open in the ledger. */
+  onAccountClick?: (accountId: string) => void;
+}) {
+  const comparison = priorLines !== undefined;
+  const merged = comparison ? mergeStatementLines(lines ?? [], priorLines) : [];
+  if ((!lines || lines.length === 0) && (!comparison || merged.length === 0)) return null;
+
+  /** The `1110 – name` label, as a drill-down button when the tab can navigate. */
+  const labelFor = (line: StatementLine) => {
+    const text = accountLineLabel(line.accountCode, line.accountName);
+    if (!onAccountClick || !line.accountId) return text;
+    const accountId = line.accountId;
+    return (
+      <button
+        type="button"
+        onClick={() => onAccountClick(accountId)}
+        title="عرض حركة الحساب في دفتر الأستاذ"
+        className="text-start hover:underline"
+      >
+        {text}
+      </button>
+    );
+  };
+
   return (
     <div>
       <h3 className="mb-2 font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">{title}</h3>
       <div className="space-y-1">
-        {lines.map((l) => (
-          <ReportLine
-            key={l.accountCode}
-            label={accountLineLabel(l.accountCode, l.accountName)}
-            title={`${l.accountCode} – ${l.accountName}`}
-            amount={fmt(l.amount)}
-          />
-        ))}
+        {comparison
+          ? merged.map((l) => (
+              <div key={l.accountCode} className="flex flex-col gap-0.5 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                <span className="min-w-0 flex-1 truncate text-light-on-surface-variant dark:text-dark-on-surface-variant" title={`${l.accountCode} – ${l.accountName}`}>
+                  {labelFor(l)}
+                </span>
+                <span className="flex shrink-0 items-center gap-3 text-xs sm:text-sm">
+                  <span className={`${COMPARE_CELL} font-mono tabular-nums whitespace-nowrap text-end`}>{fmt(l.amount)}</span>
+                  <span className={`${COMPARE_CELL} font-mono tabular-nums whitespace-nowrap text-end`}>{l.prior === null ? '—' : fmt(l.prior)}</span>
+                  <span className={`${COMPARE_CELL} font-mono tabular-nums whitespace-nowrap text-end`}>
+                    <StatementDelta current={l.amount} prior={l.prior} fmt={fmt} />
+                  </span>
+                </span>
+              </div>
+            ))
+          : lines.map((l) => (
+              <ReportLine
+                key={l.accountCode}
+                label={labelFor(l)}
+                title={`${l.accountCode} – ${l.accountName}`}
+                amount={fmt(l.amount)}
+              />
+            ))}
       </div>
       {total !== undefined && (
-        <div className="mt-1 flex items-center justify-between gap-3 border-t pt-1 text-sm font-medium">
+        <div className="mt-1 flex flex-col gap-0.5 border-t pt-1 text-sm font-medium sm:flex-row sm:items-center sm:justify-between sm:gap-3">
           <span className="min-w-0 flex-1 truncate" title={totalLabel}>{totalLabel}</span>
-          <span className={`shrink-0 ${MONEY_CELL}`}>{fmt(total)}</span>
+          {comparison ? (
+            <span className="flex shrink-0 items-center gap-3">
+              <span className={`${COMPARE_CELL} font-mono tabular-nums whitespace-nowrap text-end`}>{fmt(total)}</span>
+              <span className={`${COMPARE_CELL} font-mono tabular-nums whitespace-nowrap text-end`}>{priorTotal === undefined ? '—' : fmt(priorTotal)}</span>
+              <span className={`${COMPARE_CELL} font-mono tabular-nums whitespace-nowrap text-end`}>
+                <StatementDelta current={total} prior={priorTotal ?? null} fmt={fmt} />
+              </span>
+            </span>
+          ) : (
+            <span className={`shrink-0 ${MONEY_CELL}`}>{fmt(total)}</span>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-export function CashFlowSection({ title, inflows, totalInflow, outflows, totalOutflow, net, fmt }: {
+export function CashFlowSection({ title, inflows, totalInflow, outflows, totalOutflow, net, fmt, onAccountClick }: {
   title: string;
-  inflows: Array<{ accountCode: string; accountName: string; amount: number }>;
+  inflows: Array<{ accountId?: string; accountCode: string; accountName: string; amount: number }>;
   totalInflow: number;
-  outflows: Array<{ accountCode: string; accountName: string; amount: number }>;
+  outflows: Array<{ accountId?: string; accountCode: string; accountName: string; amount: number }>;
   totalOutflow: number;
   net: number;
   fmt: (v: number) => string;
+  /** Drill-down: makes every line with an account id open in the ledger. */
+  onAccountClick?: (accountId: string) => void;
 }) {
+  const labelFor = (line: { accountId?: string; accountCode: string; accountName: string }) => {
+    const text = accountLineLabel(line.accountCode, line.accountName);
+    if (!onAccountClick || !line.accountId) return text;
+    const accountId = line.accountId;
+    return (
+      <button
+        type="button"
+        onClick={() => onAccountClick(accountId)}
+        title="عرض حركة الحساب في دفتر الأستاذ"
+        className="text-start hover:underline"
+      >
+        {text}
+      </button>
+    );
+  };
   return (
     <div>
       <h3 className="mb-2 font-medium">{title}</h3>
@@ -198,7 +333,7 @@ export function CashFlowSection({ title, inflows, totalInflow, outflows, totalOu
                from the hyphen that follows it. */
             <div key={l.accountCode} className="flex items-center justify-between gap-3 text-sm">
               <span className="min-w-0 flex-1 truncate text-light-on-surface-variant dark:text-dark-on-surface-variant" title={`${l.accountCode} – ${l.accountName}`}>
-                {accountLineLabel(l.accountCode, l.accountName)}
+                {labelFor(l)}
               </span>
               <bdi dir="ltr" className={`shrink-0 ${MONEY_CELL} text-green-700 dark:text-green-400`}>+{fmt(l.amount)}</bdi>
             </div>
@@ -214,7 +349,7 @@ export function CashFlowSection({ title, inflows, totalInflow, outflows, totalOu
           {outflows.map((l) => (
             <div key={l.accountCode} className="flex items-center justify-between gap-3 text-sm">
               <span className="min-w-0 flex-1 truncate text-light-on-surface-variant dark:text-dark-on-surface-variant" title={`${l.accountCode} – ${l.accountName}`}>
-                {accountLineLabel(l.accountCode, l.accountName)}
+                {labelFor(l)}
               </span>
               <bdi dir="ltr" className={`shrink-0 ${MONEY_CELL} text-red-600`}>-{fmt(l.amount)}</bdi>
             </div>
@@ -238,11 +373,20 @@ export function CashFlowSection({ title, inflows, totalInflow, outflows, totalOu
   );
 }
 
-export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
+export function GeneralLedgerTab({ canExport, initialAccountId }: { canExport: boolean; initialAccountId?: string }) {
   const navigate = useNavigate();
   const [from, setFrom] = useState(startOfYear);
   const [to, setTo] = useState(today);
-  const [selectedAccountId, setSelectedAccountId] = useState<string>('');
+  const [selectedAccountId, setSelectedAccountId] = useState<string>(initialAccountId ?? '');
+  // Drill-down target from another report (e.g. trial balance). Only a CHANGE
+  // of the prop re-applies it, so it never overrides the user's own selection.
+  // Adjusted during render (React's documented derive-from-props pattern)
+  // instead of in an effect, which would render once with the stale value.
+  const [appliedInitialAccountId, setAppliedInitialAccountId] = useState(initialAccountId);
+  if (initialAccountId !== appliedInitialAccountId) {
+    setAppliedInitialAccountId(initialAccountId);
+    if (initialAccountId) setSelectedAccountId(initialAccountId);
+  }
   const { data: glData, isLoading, isError, error, refetch } = useGeneralLedger(from, to);
   const gl = useMemo(() => glData?.rows ?? [], [glData]);
   const truncated = glData?.truncated ?? false;
@@ -258,6 +402,8 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
     if (!selectedAccountId) return gl;
     return gl.filter((r) => r.accountId === selectedAccountId);
   }, [gl, selectedAccountId]);
+  const ledgerSummary = useMemo(() => summarizeLedger(filtered), [filtered]);
+  const selectedAccountName = accounts?.find((a) => a.id === selectedAccountId)?.name;
 
   if (isLoading) return <LoadingState />;
 
@@ -281,13 +427,36 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
             className="w-full sm:w-64"
           />
           <DateRangePicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
-          <ExportCsvButton canExport={canExport && !truncated} getData={() => toGovernedReportData(
+          <PeriodPresetBar from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
+          <ReportExportButton canExport={canExport && !truncated} getData={() => toGovernedReportData(
             filtered.map((r) => ({ accountCode: r.accountCode, accountName: r.accountName, entryNumber: r.entryNumber, entryDate: r.entryDate.toISOString().slice(0, 10), description: r.description, sourceModule: r.sourceModule, sourceDocumentType: r.sourceDocumentType, debit: r.debit, credit: r.credit, balance: r.balance })),
             [{ key: 'accountCode', label: 'رقم الحساب' }, { key: 'accountName', label: 'الحساب' }, { key: 'entryNumber', label: 'رقم القيد' }, { key: 'entryDate', label: 'التاريخ' }, { key: 'description', label: 'البيان' }, { key: 'sourceModule', label: 'المصدر' }, { key: 'sourceDocumentType', label: 'نوع المستند' }, { key: 'debit', label: 'مدين' }, { key: 'credit', label: 'دائن' }, { key: 'balance', label: 'الرصيد' }],
             'general-ledger',
-            { reportName: 'دفتر الأستاذ العام' },
+            {
+              reportName: 'دفتر الأستاذ العام',
+              meta: {
+                'الفترة': `${toInputDate(from)} — ${toInputDate(to)}`,
+                'الحساب': selectedAccountName ?? 'جميع الحسابات',
+              },
+            },
           )} />
         </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <SummaryTile
+          label="الرصيد الافتتاحي"
+          value={ledgerSummary.opening === null ? '—' : fmtCurrency(ledgerSummary.opening)}
+          hint={ledgerSummary.opening === null ? 'اختر حسابًا واحدًا لعرضه' : 'قبل بداية الفترة'}
+          tone="primary"
+        />
+        <SummaryTile label="إجمالي المدين" value={fmtCurrency(ledgerSummary.totalDebit)} hint={`${fmtNum(ledgerSummary.lines)} سطر في النطاق`} />
+        <SummaryTile label="إجمالي الدائن" value={fmtCurrency(ledgerSummary.totalCredit)} />
+        <SummaryTile
+          label="صافي الحركة"
+          value={fmtCurrency(ledgerSummary.net)}
+          hint={ledgerSummary.closing === null ? 'مدين − دائن' : `الرصيد الختامي ${fmtCurrency(ledgerSummary.closing)}`}
+          tone={ledgerSummary.net < 0 ? 'error' : 'success'}
+        />
       </div>
       <BasisNote text={`القيود المرحّلة (${statusLabelAr('posted')}) فقط — تُستبعد المسودات والمعكوسة.`} />
       {filtered.length === 0 ? (
@@ -358,18 +527,34 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
                 );
               })}
             </tbody>
+            <tfoot>
+              <tr className="border-t-2 bg-muted/50 font-semibold">
+                <td colSpan={7} className="px-3 py-2">الإجمالي</td>
+                <td className={`px-3 py-2 ${MONEY_CELL}`}><bdi dir="ltr">{fmtCurrency(ledgerSummary.totalDebit)}</bdi></td>
+                <td className={`px-3 py-2 ${MONEY_CELL}`}><bdi dir="ltr">{fmtCurrency(ledgerSummary.totalCredit)}</bdi></td>
+                <td className={`px-3 py-2 ${MONEY_CELL}`}><bdi dir="ltr">{fmtCurrency(ledgerSummary.net)}</bdi></td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       )}
-      {filtered.length > 200 && <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">عرض أول 200 من أصل {filtered.length} سطر. تصدير CSV للحصول على الكل.</p>}
+      {filtered.length > 200 && <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">عرض أول 200 من أصل {filtered.length} سطر. استخدم زر التصدير للحصول على الكل.</p>}
     </div>
   );
 }
 
-export function TrialBalanceTab({ canExport }: { canExport: boolean }) {
+export function TrialBalanceTab({ canExport, onDrillDown }: { canExport: boolean; onDrillDown?: (accountId: string) => void }) {
   const [from, setFrom] = useState(startOfYear);
   const [to, setTo] = useState(today);
+  const [typeFilter, setTypeFilter] = useState<string>('all');
   const { data, isLoading, isError, error, refetch } = useTrialBalance(from, to);
+  const filteredRows = useMemo(
+    () => (data?.rows ?? []).filter((r) => typeFilter === 'all' || r.accountType === typeFilter),
+    [data, typeFilter],
+  );
+  const isFiltered = typeFilter !== 'all';
+  const shownDebit = filteredRows.reduce((s, r) => s + r.totalDebit, 0);
+  const shownCredit = filteredRows.reduce((s, r) => s + r.totalCredit, 0);
 
   if (isLoading) return <LoadingState />;
 
@@ -378,19 +563,43 @@ export function TrialBalanceTab({ canExport }: { canExport: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="font-semibold">ميزان المراجعة ({data?.rows.length ?? 0} حساب)</h2>
+        <h2 className="font-semibold">ميزان المراجعة ({filteredRows.length} حساب)</h2>
         <div className="flex flex-wrap items-center gap-3">
           <DateRangePicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
-          <ExportCsvButton canExport={canExport} getData={() => data && toGovernedReportData(
-            data.rows.map((r) => ({ accountCode: r.accountCode, accountName: r.accountName, accountType: r.accountType, totalDebit: r.totalDebit, totalCredit: r.totalCredit, balance: r.balance, balanceSide: r.balanceSide })),
+          <PeriodPresetBar from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
+          <ReportExportButton canExport={canExport} getData={() => data && toGovernedReportData(
+            filteredRows.map((r) => ({ accountCode: r.accountCode, accountName: r.accountName, accountType: r.accountType, totalDebit: r.totalDebit, totalCredit: r.totalCredit, balance: r.balance, balanceSide: r.balanceSide })),
             [{ key: 'accountCode', label: 'رقم الحساب' }, { key: 'accountName', label: 'الحساب' }, { key: 'accountType', label: 'النوع' }, { key: 'totalDebit', label: 'المدين' }, { key: 'totalCredit', label: 'الدائن' }, { key: 'balance', label: 'الرصيد' }, { key: 'balanceSide', label: 'الجهة' }],
             'trial-balance',
-            { reportName: 'ميزان المراجعة' },
+            {
+              reportName: 'ميزان المراجعة',
+              meta: {
+                'الفترة': `${toInputDate(from)} — ${toInputDate(to)}`,
+                'النوع': isFiltered ? (ACCOUNT_TYPE_LABEL[typeFilter] ?? typeFilter) : 'جميع الأنواع',
+              },
+            },
           )} />
         </div>
       </div>
+      <div role="group" aria-label="تصفية حسب نوع الحساب" className="flex flex-wrap items-center gap-1">
+        {[{ value: 'all', label: 'الكل' }, ...accountTypeOptions].map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={typeFilter === option.value}
+            onClick={() => setTypeFilter(option.value)}
+            className={`min-h-[32px] rounded-warm border px-2.5 text-xs font-medium transition-colors ${
+              typeFilter === option.value
+                ? 'border-light-primary bg-light-primary text-light-on-primary dark:border-dark-primary dark:bg-dark-primary dark:text-dark-on-primary'
+                : 'border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container'
+            }`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
       <BasisNote text={`القيود المرحّلة (${statusLabelAr('posted')}) فقط — تُستبعد المسودات والمعكوسة.`} />
-      {data && data.rows.length === 0 ? (
+      {data && filteredRows.length === 0 ? (
         <p className="py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">لا توجد بيانات في هذا النطاق</p>
       ) : (
         <div className="overflow-x-auto rounded-warm-lg border">
@@ -406,10 +615,23 @@ export function TrialBalanceTab({ canExport }: { canExport: boolean }) {
               </tr>
             </thead>
             <tbody>
-              {data?.rows.map((r) => (
+              {filteredRows.map((r) => (
                 <tr key={r.accountId} className="border-b hover:bg-muted/30">
                   <td className="px-3 py-2 font-mono text-xs"><bdi dir="ltr">{r.accountCode}</bdi></td>
-                  <td className="px-3 py-2">{r.accountName}</td>
+                  <td className="px-3 py-2">
+                    {onDrillDown ? (
+                      <button
+                        type="button"
+                        onClick={() => onDrillDown(r.accountId)}
+                        title="عرض حركة الحساب في دفتر الأستاذ"
+                        className="text-start text-light-primary hover:underline dark:text-dark-primary"
+                      >
+                        {r.accountName}
+                      </button>
+                    ) : (
+                      r.accountName
+                    )}
+                  </td>
                   {/* The raw enum (`asset` / `liability` / …) rendered as the
                       only English text in an otherwise Arabic table. Reuse the
                       same label record the account form already uses. */}
@@ -431,17 +653,23 @@ export function TrialBalanceTab({ canExport }: { canExport: boolean }) {
             <tfoot>
               <tr className="border-t-2 bg-muted/50 font-semibold">
                 <td colSpan={3} className="px-3 py-2">الإجمالي</td>
-                <td className={`px-3 py-2 font-semibold ${MONEY_CELL}`}><bdi dir="ltr">{fmtCurrency(data?.totalDebit)}</bdi></td>
-                <td className={`px-3 py-2 font-semibold ${MONEY_CELL}`}><bdi dir="ltr">{fmtCurrency(data?.totalCredit)}</bdi></td>
+                <td className={`px-3 py-2 font-semibold ${MONEY_CELL}`}><bdi dir="ltr">{fmtCurrency(shownDebit)}</bdi></td>
+                <td className={`px-3 py-2 font-semibold ${MONEY_CELL}`}><bdi dir="ltr">{fmtCurrency(shownCredit)}</bdi></td>
                 <td />
               </tr>
               {/* The balance verdict gets its OWN full-width row: it is a word,
                   not a number, and it used to sit inside the `font-mono
                   text-end` balance column, where it rendered as if it were a
-                  balance figure. */}
+                  balance figure. A filtered view has no verdict to give --
+                  one account type alone never balances -- so it says what is
+                  being shown instead. */}
               <tr className="border-t bg-muted/50 font-semibold">
                 <td colSpan={6} className="px-3 py-2 text-end text-sm">
-                  {data && Math.abs(data.totalDebit - data.totalCredit) < 0.01 ? 'الميزان متوازن' : 'الميزان غير متوازن'}
+                  {isFiltered
+                    ? `عرض ${fmtNum(filteredRows.length)} حساب من نوع ${ACCOUNT_TYPE_LABEL[typeFilter] ?? typeFilter}`
+                    : data && Math.abs(data.totalDebit - data.totalCredit) < 0.01
+                      ? 'الميزان متوازن'
+                      : 'الميزان غير متوازن'}
                 </td>
               </tr>
             </tfoot>
@@ -452,10 +680,49 @@ export function TrialBalanceTab({ canExport }: { canExport: boolean }) {
   );
 }
 
-export function IncomeStatementTab({ canExport }: { canExport: boolean }) {
+/** A statement total (profit / net income) in either plain or comparison form. */
+function StatementTotalRow({
+  label,
+  current,
+  prior,
+  fmt,
+  large = false,
+}: {
+  label: string;
+  current: number;
+  prior?: number;
+  fmt: (v: number) => string;
+  large?: boolean;
+}) {
+  const tone = current >= 0 ? 'text-green-700 dark:text-green-400' : 'text-red-600';
+  return (
+    <div className={`flex flex-col gap-0.5 border-t-2 pt-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3 ${large ? 'text-lg' : 'text-sm'}`}>
+      <span className={`min-w-0 flex-1 truncate font-semibold ${large ? 'font-bold' : ''}`} title={label}>{label}</span>
+      {prior === undefined ? (
+        <bdi dir="ltr" className={`shrink-0 font-mono font-semibold tabular-nums whitespace-nowrap text-end ${tone}`}>{fmt(current)}</bdi>
+      ) : (
+        <span className="flex shrink-0 items-center gap-3">
+          <span className={`${COMPARE_CELL} font-mono font-semibold tabular-nums whitespace-nowrap text-end ${tone}`}>{fmt(current)}</span>
+          <span className={`${COMPARE_CELL} font-mono tabular-nums whitespace-nowrap text-end`}>{fmt(prior)}</span>
+          <span className={`${COMPARE_CELL} font-mono tabular-nums whitespace-nowrap text-end`}>
+            <StatementDelta current={current} prior={prior} fmt={fmt} />
+          </span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function IncomeStatementTab({ canExport, onDrillDown }: { canExport: boolean; onDrillDown?: (accountId: string) => void }) {
   const [from, setFrom] = useState(startOfYear);
   const [to, setTo] = useState(today);
+  const [compare, setCompare] = useState(false);
+  const priorRange = useMemo(() => previousPeriod({ from, to }), [from, to]);
   const { data, isLoading, isError, error, refetch } = useIncomeStatement(from, to);
+  // The SAME hook, disabled until the comparison is switched on: the common
+  // case costs no extra read, and each range keeps its own cache entry.
+  const priorQuery = useIncomeStatement(compare ? priorRange.from : null, compare ? priorRange.to : null);
+  const priorData = compare ? priorQuery.data : undefined;
 
   if (isLoading) return <LoadingState />;
 
@@ -466,49 +733,124 @@ export function IncomeStatementTab({ canExport }: { canExport: boolean }) {
   // decimals, exactly what every statement line wanted.
   const fmt = fmtCurrency;
 
+  const netIncome = data?.netIncome ?? 0;
+  const priorNetIncome = priorData?.netIncome ?? 0;
+  const netDelta = Math.round((netIncome - priorNetIncome) * 100) / 100;
+  const netDeltaPct = compare && priorNetIncome !== 0 ? (netDelta / Math.abs(priorNetIncome)) * 100 : null;
+
+  const sections = [
+    { section: 'الإيرادات', lines: data?.revenue ?? [], total: data?.totalRevenue, priorLines: priorData?.revenue, priorTotal: priorData?.totalRevenue, title: 'الإيرادات', totalLabel: 'إجمالي الإيرادات' },
+    { section: 'تكلفة البضاعة', lines: data?.costOfGoodsSold ?? [], total: data?.totalCogs, priorLines: priorData?.costOfGoodsSold, priorTotal: priorData?.totalCogs, title: 'تكلفة البضاعة المباعة', totalLabel: 'إجمالي التكلفة' },
+    { section: 'مصروفات تشغيل', lines: data?.operatingExpenses ?? [], total: data?.totalOperatingExpenses, priorLines: priorData?.operatingExpenses, priorTotal: priorData?.totalOperatingExpenses, title: 'مصروفات التشغيل', totalLabel: 'إجمالي المصروفات' },
+    { section: 'إيرادات أخرى', lines: data?.otherIncome ?? [], total: data?.totalOtherIncome, priorLines: priorData?.otherIncome, priorTotal: priorData?.totalOtherIncome, title: 'إيرادات أخرى', totalLabel: 'الإجمالي' },
+    { section: 'مصروفات أخرى', lines: data?.otherExpenses ?? [], total: data?.totalOtherExpenses, priorLines: priorData?.otherExpenses, priorTotal: priorData?.totalOtherExpenses, title: 'مصروفات أخرى', totalLabel: 'الإجمالي' },
+  ];
+
+  const exportRows = sections.flatMap((s) =>
+    compare
+      ? mergeStatementLines(s.lines, s.priorLines ?? []).map((l) => ({
+          section: s.section,
+          accountCode: l.accountCode,
+          accountName: l.accountName,
+          amount: l.amount,
+          prior: l.prior ?? '',
+          delta: l.prior === null ? '' : Math.round((l.amount - l.prior) * 100) / 100,
+        }))
+      : s.lines.map((l) => ({ section: s.section, accountCode: l.accountCode, accountName: l.accountName, amount: l.amount })),
+  );
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="font-semibold">قائمة الدخل</h2>
         <div className="flex flex-wrap items-center gap-3">
           <DateRangePicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
-          <ExportCsvButton canExport={canExport} getData={() => data && toGovernedReportData(
-            [
-              ...data.revenue.map((r) => ({ section: 'الإيرادات', accountCode: r.accountCode, accountName: r.accountName, amount: r.amount })),
-              ...data.costOfGoodsSold.map((r) => ({ section: 'تكلفة البضاعة', accountCode: r.accountCode, accountName: r.accountName, amount: r.amount })),
-              ...data.operatingExpenses.map((r) => ({ section: 'مصروفات تشغيل', accountCode: r.accountCode, accountName: r.accountName, amount: r.amount })),
-              ...data.otherIncome.map((r) => ({ section: 'إيرادات أخرى', accountCode: r.accountCode, accountName: r.accountName, amount: r.amount })),
-              ...data.otherExpenses.map((r) => ({ section: 'مصروفات أخرى', accountCode: r.accountCode, accountName: r.accountName, amount: r.amount })),
-            ],
-            [{ key: 'section', label: 'القسم' }, { key: 'accountCode', label: 'رقم الحساب' }, { key: 'accountName', label: 'الحساب' }, { key: 'amount', label: 'المبلغ' }],
+          <PeriodPresetBar from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
+          <button
+            type="button"
+            aria-pressed={compare}
+            onClick={() => setCompare((v) => !v)}
+            className={`min-h-[32px] rounded-warm border px-2.5 text-xs font-medium transition-colors ${
+              compare
+                ? 'border-light-primary bg-light-primary text-light-on-primary dark:border-dark-primary dark:bg-dark-primary dark:text-dark-on-primary'
+                : 'border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container'
+            }`}
+          >
+            مقارنة بالفترة السابقة
+          </button>
+          <ReportExportButton canExport={canExport} getData={() => data && toGovernedReportData(
+            exportRows,
+            compare
+              ? [{ key: 'section', label: 'القسم' }, { key: 'accountCode', label: 'رقم الحساب' }, { key: 'accountName', label: 'الحساب' }, { key: 'amount', label: 'المبلغ' }, { key: 'prior', label: 'الفترة السابقة' }, { key: 'delta', label: 'الفرق' }]
+              : [{ key: 'section', label: 'القسم' }, { key: 'accountCode', label: 'رقم الحساب' }, { key: 'accountName', label: 'الحساب' }, { key: 'amount', label: 'المبلغ' }],
             'income-statement',
-            { reportName: 'قائمة الدخل' },
+            {
+              reportName: 'قائمة الدخل',
+              meta: {
+                'الفترة': `${toInputDate(from)} — ${toInputDate(to)}`,
+                ...(compare ? { 'فترة المقارنة': `${toInputDate(priorRange.from)} — ${toInputDate(priorRange.to)}` } : {}),
+              },
+            },
           )} />
         </div>
       </div>
       <BasisNote text={`القيود المرحّلة (${statusLabelAr('posted')}) فقط — تُستبعد المسودات والمعكوسة.`} />
+      {compare && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <SummaryTile label="صافي الدخل — الفترة الحالية" value={fmt(netIncome)} hint={`${toInputDate(from)} — ${toInputDate(to)}`} tone={netIncome >= 0 ? 'success' : 'error'} />
+          <SummaryTile label="صافي الدخل — الفترة السابقة" value={fmt(priorNetIncome)} hint={`${toInputDate(priorRange.from)} — ${toInputDate(priorRange.to)}`} tone={priorNetIncome >= 0 ? 'success' : 'error'} />
+          <SummaryTile
+            label="التغير في صافي الدخل"
+            value={`${netDelta > 0 ? '+' : netDelta < 0 ? '-' : ''}${fmt(Math.abs(netDelta))}`}
+            hint={netDeltaPct === null ? 'لا يوجد أساس للمقارنة' : `${netDeltaPct > 0 ? '+' : ''}${fmtNum(netDeltaPct, { maximumFractionDigits: 1 })}% عن الفترة السابقة`}
+            tone={netDelta >= 0 ? 'success' : 'error'}
+          />
+        </div>
+      )}
       <div className="rounded-warm-lg border bg-light-surface-container-lowest dark:bg-dark-surface-container p-4">
+        {compare && (
+          <div className="mb-4 hidden items-center justify-end gap-3 border-b pb-2 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant sm:flex">
+            <span className={`${COMPARE_CELL} text-end`}>الفترة الحالية</span>
+            <span className={`${COMPARE_CELL} text-end`}>الفترة السابقة</span>
+            <span className={`${COMPARE_CELL} text-end`}>الفرق</span>
+          </div>
+        )}
         <div className="space-y-6">
-          <ReportSection title="الإيرادات" lines={data?.revenue ?? []} total={data?.totalRevenue} totalLabel="إجمالي الإيرادات" fmt={fmt} />
-          <ReportSection title="تكلفة البضاعة المباعة" lines={data?.costOfGoodsSold ?? []} total={data?.totalCogs} totalLabel="إجمالي التكلفة" fmt={fmt} />
-          <div className="flex items-center justify-between gap-3 border-t pt-2">
-            <span className="min-w-0 flex-1 truncate font-semibold" title="إجمالي الربح">إجمالي الربح</span>
-            <bdi dir="ltr" className={`shrink-0 font-mono font-semibold tabular-nums whitespace-nowrap text-end ${data && data.grossProfit >= 0 ? 'text-green-700 dark:text-green-400' : 'text-red-600'}`}>{fmt(data?.grossProfit ?? 0)}</bdi>
-          </div>
-          <ReportSection title="مصروفات التشغيل" lines={data?.operatingExpenses ?? []} total={data?.totalOperatingExpenses} totalLabel="إجمالي المصروفات" fmt={fmt} />
-          <ReportSection title="إيرادات أخرى" lines={data?.otherIncome ?? []} total={data?.totalOtherIncome} totalLabel="الإجمالي" fmt={fmt} />
-          <ReportSection title="مصروفات أخرى" lines={data?.otherExpenses ?? []} total={data?.totalOtherExpenses} totalLabel="الإجمالي" fmt={fmt} />
-          <div className="flex items-center justify-between gap-3 border-t-2 pt-3 text-lg">
-            <span className="min-w-0 flex-1 truncate font-bold" title="صافي الدخل">صافي الدخل</span>
-            <bdi dir="ltr" className={`shrink-0 font-mono font-bold tabular-nums whitespace-nowrap text-end ${data && data.netIncome >= 0 ? 'text-green-700 dark:text-green-400' : 'text-red-600'}`}>{fmt(data?.netIncome ?? 0)}</bdi>
-          </div>
+          {sections.slice(0, 2).map((s) => (
+            <ReportSection
+              key={s.title}
+              title={s.title}
+              lines={s.lines}
+              total={s.total}
+              totalLabel={s.totalLabel}
+              fmt={fmt}
+              priorLines={compare ? (s.priorLines ?? []) : undefined}
+              priorTotal={compare ? (s.priorTotal ?? 0) : undefined}
+              onAccountClick={onDrillDown}
+            />
+          ))}
+          <StatementTotalRow label="إجمالي الربح" current={data?.grossProfit ?? 0} prior={compare ? (priorData?.grossProfit ?? 0) : undefined} fmt={fmt} />
+          {sections.slice(2).map((s) => (
+            <ReportSection
+              key={s.title}
+              title={s.title}
+              lines={s.lines}
+              total={s.total}
+              totalLabel={s.totalLabel}
+              fmt={fmt}
+              priorLines={compare ? (s.priorLines ?? []) : undefined}
+              priorTotal={compare ? (s.priorTotal ?? 0) : undefined}
+              onAccountClick={onDrillDown}
+            />
+          ))}
+          <StatementTotalRow label="صافي الدخل" current={netIncome} prior={compare ? priorNetIncome : undefined} fmt={fmt} large />
         </div>
       </div>
     </div>
   );
 }
 
-export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
+export function BalanceSheetTab({ canExport, onDrillDown }: { canExport: boolean; onDrillDown?: (accountId: string) => void }) {
   const [asOfDate, setAsOfDate] = useState(today);
   const { data, isLoading, isError, error, refetch } = useBalanceSheet(asOfDate);
 
@@ -533,13 +875,22 @@ export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
   const fmt = fmtCurrency;
   const fmtCredit = (v: number) => fmtCurrency(Math.abs(v));
 
+  // Liquidity ratios read the same signed data as the statement: liabilities
+  // are credit-normal and therefore negative, so they are compared as absolute
+  // values.
+  const currentLiabilitiesAbs = Math.abs(data?.totalCurrentLiabilities ?? 0);
+  const totalAssets = data?.totalAssets ?? 0;
+  const workingCapital = (data?.totalCurrentAssets ?? 0) - currentLiabilitiesAbs;
+  const currentRatio = currentLiabilitiesAbs > 0 ? (data?.totalCurrentAssets ?? 0) / currentLiabilitiesAbs : null;
+  const debtRatioPct = totalAssets > 0 ? (Math.abs(data?.totalLiabilities ?? 0) / totalAssets) * 100 : null;
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="font-semibold">الميزانية العمومية</h2>
         <div className="flex flex-wrap items-center gap-3">
           <AsOfDatePicker value={asOfDate} onChange={setAsOfDate} />
-          <ExportCsvButton canExport={canExport} getData={() => data && toGovernedReportData(
+          <ReportExportButton canExport={canExport} getData={() => data && toGovernedReportData(
             [
               ...data.currentAssets.map((l) => ({ section: 'الأصول المتداولة', accountCode: l.accountCode, accountName: l.accountName, amount: l.amount })),
               ...data.nonCurrentAssets.map((l) => ({ section: 'الأصول غير المتداولة', accountCode: l.accountCode, accountName: l.accountName, amount: l.amount })),
@@ -550,16 +901,36 @@ export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
             ],
             [{ key: 'section', label: 'القسم' }, { key: 'accountCode', label: 'رقم الحساب' }, { key: 'accountName', label: 'الحساب' }, { key: 'amount', label: 'المبلغ' }],
             'balance-sheet',
-            { reportName: 'الميزانية العمومية' },
+            { reportName: 'الميزانية العمومية', meta: { 'كما في': toInputDate(asOfDate) } },
           )} />
         </div>
       </div>
       <BasisNote text={`القيود المرحّلة (${statusLabelAr('posted')}) فقط حتى التاريخ المحدد — تُستبعد المسودات والمعكوسة.`} />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <SummaryTile
+          label="رأس المال العامل"
+          value={fmt(workingCapital)}
+          hint="الأصول المتداولة − الخصوم المتداولة"
+          tone={workingCapital >= 0 ? 'success' : 'error'}
+        />
+        <SummaryTile
+          label="النسبة الجارية"
+          value={currentRatio === null ? '—' : fmtNum(currentRatio, { maximumFractionDigits: 2 })}
+          hint="الأصول المتداولة ÷ الخصوم المتداولة"
+          tone={currentRatio === null ? 'neutral' : currentRatio >= 1.5 ? 'success' : currentRatio >= 1 ? 'warning' : 'error'}
+        />
+        <SummaryTile
+          label="نسبة المديونية"
+          value={debtRatioPct === null ? '—' : `${fmtNum(debtRatioPct, { maximumFractionDigits: 1 })}%`}
+          hint="إجمالي الخصوم ÷ إجمالي الأصول"
+          tone={debtRatioPct === null ? 'neutral' : debtRatioPct > 60 ? 'warning' : 'success'}
+        />
+      </div>
       <div className="grid gap-4 md:grid-cols-2">
         <div className="rounded-warm-lg border bg-light-surface-container-lowest dark:bg-dark-surface-container p-4">
           <h3 className="mb-3 font-semibold">الأصول</h3>
-          <ReportSection title="الأصول المتداولة" lines={data?.currentAssets ?? []} total={data?.totalCurrentAssets} totalLabel="إجمالي الأصول المتداولة" fmt={fmt} />
-          <ReportSection title="الأصول غير المتداولة" lines={data?.nonCurrentAssets ?? []} total={data?.totalNonCurrentAssets} totalLabel="إجمالي الأصول غير المتداولة" fmt={fmt} />
+          <ReportSection title="الأصول المتداولة" lines={data?.currentAssets ?? []} total={data?.totalCurrentAssets} totalLabel="إجمالي الأصول المتداولة" fmt={fmt} onAccountClick={onDrillDown} />
+          <ReportSection title="الأصول غير المتداولة" lines={data?.nonCurrentAssets ?? []} total={data?.totalNonCurrentAssets} totalLabel="إجمالي الأصول غير المتداولة" fmt={fmt} onAccountClick={onDrillDown} />
           <div className="mt-3 flex items-center justify-between gap-3 border-t-2 pt-2 text-lg font-bold">
             <span className="min-w-0 flex-1 truncate" title="إجمالي الأصول">إجمالي الأصول</span>
             <bdi dir="ltr" className={`shrink-0 ${MONEY_CELL}`}>{fmt(data?.totalAssets ?? 0)}</bdi>
@@ -568,15 +939,15 @@ export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
         <div className="space-y-4">
           <div className="rounded-warm-lg border bg-light-surface-container-lowest dark:bg-dark-surface-container p-4">
             <h3 className="mb-3 font-semibold">الخصوم</h3>
-            <ReportSection title="الخصوم المتداولة" lines={data?.currentLiabilities ?? []} total={data?.totalCurrentLiabilities} totalLabel="إجمالي المتداولة" fmt={fmtCredit} />
-            <ReportSection title="الخصوم غير المتداولة" lines={data?.nonCurrentLiabilities ?? []} total={data?.totalNonCurrentLiabilities} totalLabel="إجمالي غير المتداولة" fmt={fmtCredit} />
+            <ReportSection title="الخصوم المتداولة" lines={data?.currentLiabilities ?? []} total={data?.totalCurrentLiabilities} totalLabel="إجمالي المتداولة" fmt={fmtCredit} onAccountClick={onDrillDown} />
+            <ReportSection title="الخصوم غير المتداولة" lines={data?.nonCurrentLiabilities ?? []} total={data?.totalNonCurrentLiabilities} totalLabel="إجمالي غير المتداولة" fmt={fmtCredit} onAccountClick={onDrillDown} />
             <div className="mt-3 flex items-center justify-between gap-3 border-t-2 pt-2 text-sm font-bold">
               <span className="min-w-0 flex-1 truncate" title="إجمالي الخصوم">إجمالي الخصوم</span>
               <bdi dir="ltr" className={`shrink-0 ${MONEY_CELL}`}>{fmtCredit(data?.totalLiabilities ?? 0)}</bdi>
             </div>
           </div>
           <div className="rounded-warm-lg border bg-light-surface-container-lowest dark:bg-dark-surface-container p-4">
-            <ReportSection title="حقوق الملكية" lines={data?.equity ?? []} total={data?.totalEquity} totalLabel="إجمالي حقوق الملكية" fmt={fmtCredit} />
+            <ReportSection title="حقوق الملكية" lines={data?.equity ?? []} total={data?.totalEquity} totalLabel="إجمالي حقوق الملكية" fmt={fmtCredit} onAccountClick={onDrillDown} />
             {/* Current-period earnings: profit that has NOT yet been transferred
                 to retained earnings. FiscalPeriodService.closePeriod posts the
                 `period_closing` entry that does that transfer, so until a period
@@ -605,7 +976,7 @@ export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
   );
 }
 
-export function CashFlowTab({ canExport }: { canExport: boolean }) {
+export function CashFlowTab({ canExport, onDrillDown }: { canExport: boolean; onDrillDown?: (accountId: string) => void }) {
   const [from, setFrom] = useState(startOfYear);
   const [to, setTo] = useState(today);
   const { data, isLoading, isError, error, refetch } = useCashFlow(from, to);
@@ -622,7 +993,8 @@ export function CashFlowTab({ canExport }: { canExport: boolean }) {
         <h2 className="font-semibold">قائمة التدفقات النقدية</h2>
         <div className="flex flex-wrap items-center gap-3">
           <DateRangePicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
-          <ExportCsvButton canExport={canExport} getData={() => data && toGovernedReportData(
+          <PeriodPresetBar from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
+          <ReportExportButton canExport={canExport} getData={() => data && toGovernedReportData(
             [
               ...data.operatingInflows.map((l) => ({ section: 'تدفقات تشغيلية واردة', accountCode: l.accountCode, accountName: l.accountName, amount: l.amount })),
               ...data.operatingOutflows.map((l) => ({ section: 'تدفقات تشغيلية صادرة', accountCode: l.accountCode, accountName: l.accountName, amount: l.amount })),
@@ -633,15 +1005,15 @@ export function CashFlowTab({ canExport }: { canExport: boolean }) {
             ],
             [{ key: 'section', label: 'القسم' }, { key: 'accountCode', label: 'رقم الحساب' }, { key: 'accountName', label: 'الحساب' }, { key: 'amount', label: 'المبلغ' }],
             'cash-flow',
-            { reportName: 'قائمة التدفقات النقدية' },
+            { reportName: 'قائمة التدفقات النقدية', meta: { 'الفترة': `${toInputDate(from)} — ${toInputDate(to)}` } },
           )} />
         </div>
       </div>
       <BasisNote text={`القيود المرحّلة (${statusLabelAr('posted')}) فقط — تُستبعد المسودات والمعكوسة.`} />
       <div className="rounded-warm-lg border bg-light-surface-container-lowest dark:bg-dark-surface-container p-4 space-y-6">
-        <CashFlowSection title="التدفقات التشغيلية" inflows={data?.operatingInflows ?? []} totalInflow={data?.totalOperatingInflows ?? 0} outflows={data?.operatingOutflows ?? []} totalOutflow={data?.totalOperatingOutflows ?? 0} net={data?.netOperatingCashFlow ?? 0} fmt={fmt} />
-        <CashFlowSection title="التدفقات الاستثمارية" inflows={data?.investingInflows ?? []} totalInflow={data?.totalInvestingInflows ?? 0} outflows={data?.investingOutflows ?? []} totalOutflow={data?.totalInvestingOutflows ?? 0} net={data?.netInvestingCashFlow ?? 0} fmt={fmt} />
-        <CashFlowSection title="التدفقات التمويلية" inflows={data?.financingInflows ?? []} totalInflow={data?.totalFinancingInflows ?? 0} outflows={data?.financingOutflows ?? []} totalOutflow={data?.totalFinancingOutflows ?? 0} net={data?.netFinancingCashFlow ?? 0} fmt={fmt} />
+        <CashFlowSection title="التدفقات التشغيلية" inflows={data?.operatingInflows ?? []} totalInflow={data?.totalOperatingInflows ?? 0} outflows={data?.operatingOutflows ?? []} totalOutflow={data?.totalOperatingOutflows ?? 0} net={data?.netOperatingCashFlow ?? 0} fmt={fmt} onAccountClick={onDrillDown} />
+        <CashFlowSection title="التدفقات الاستثمارية" inflows={data?.investingInflows ?? []} totalInflow={data?.totalInvestingInflows ?? 0} outflows={data?.investingOutflows ?? []} totalOutflow={data?.totalInvestingOutflows ?? 0} net={data?.netInvestingCashFlow ?? 0} fmt={fmt} onAccountClick={onDrillDown} />
+        <CashFlowSection title="التدفقات التمويلية" inflows={data?.financingInflows ?? []} totalInflow={data?.totalFinancingInflows ?? 0} outflows={data?.financingOutflows ?? []} totalOutflow={data?.totalFinancingOutflows ?? 0} net={data?.netFinancingCashFlow ?? 0} fmt={fmt} onAccountClick={onDrillDown} />
         <div className="flex items-center justify-between gap-3 border-t-2 pt-3 text-lg">
           <span className="min-w-0 flex-1 truncate font-bold" title="صافي التغير في النقدية">صافي التغير في النقدية</span>
           <bdi dir="ltr" className={`shrink-0 font-mono font-bold tabular-nums whitespace-nowrap text-end ${data && data.netCashChange >= 0 ? 'text-green-700 dark:text-green-400' : 'text-red-600'}`}>{fmt(data?.netCashChange ?? 0)}</bdi>
@@ -730,6 +1102,7 @@ export function ArAgingTab({ canExport }: { canExport: boolean }) {
     }
     return map;
   }, [detail]);
+  const agingSummary = useMemo(() => summarizeAging(data ?? []), [data]);
 
   if (isLoading) return <LoadingState />;
 
@@ -741,15 +1114,31 @@ export function ArAgingTab({ canExport }: { canExport: boolean }) {
         <h2 className="font-semibold">أعمار الذمم المدينة ({data?.length ?? 0} عميل)</h2>
         <div className="flex flex-wrap items-center gap-3">
           <AsOfDatePicker value={asOfDate} onChange={setAsOfDate} />
-          <ExportCsvButton canExport={canExport} getData={() => data && toGovernedReportData(
+          <ReportExportButton canExport={canExport} getData={() => data && toGovernedReportData(
             data.map((r) => ({ counterpartyName: r.counterpartyName, current: r.current, days1_30: r.days1_30, days31_60: r.days31_60, days61_90: r.days61_90, days90_plus: r.days90_plus, total: r.total })),
             [{ key: 'counterpartyName', label: 'العميل' }, { key: 'current', label: AGING_BUCKET_LABEL.current! }, { key: 'days1_30', label: AGING_BUCKET_LABEL.days1_30! }, { key: 'days31_60', label: AGING_BUCKET_LABEL.days31_60! }, { key: 'days61_90', label: AGING_BUCKET_LABEL.days61_90! }, { key: 'days90_plus', label: 'أكثر من 90' }, { key: 'total', label: 'الإجمالي' }],
             'ar-aging',
-            { reportName: 'أعمار الذمم المدينة' },
+            { reportName: 'أعمار الذمم المدينة', meta: { 'كما في': toInputDate(asOfDate) } },
           )} />
         </div>
       </div>
       <BasisNote text={`فواتير العملاء المرحّلة غير المسددة بالكامل (${statusLabelAr('posted')} / ${statusLabelAr('partially_paid')}) برصيد مستحق — المجاميع لكل عميل، والتفصيل على مستوى الفاتورة أسفل كل عميل (زر التفصيل).`} />
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <SummaryTile label="إجمالي المستحق" value={fmtCurrency(agingSummary.total)} hint={`${fmtNum(agingSummary.counterparties)} عميل`} tone="primary" />
+        <SummaryTile
+          label="المتأخر عن الاستحقاق"
+          value={fmtCurrency(agingSummary.overdue)}
+          hint={agingSummary.total > 0 ? `${fmtNum((agingSummary.overdue / agingSummary.total) * 100, { maximumFractionDigits: 1 })}% من المستحق` : 'لا يوجد مستحق'}
+          tone={agingSummary.overdue > 0 ? 'warning' : 'success'}
+        />
+        <SummaryTile
+          label="أكثر من ٩٠ يومًا"
+          value={fmtCurrency(agingSummary.over90)}
+          hint={agingSummary.over90SharePct === null ? 'لا يوجد مستحق' : `${fmtNum(agingSummary.over90SharePct, { maximumFractionDigits: 1 })}% من المستحق`}
+          tone={agingSummary.over90 > 0 ? 'error' : 'success'}
+        />
+        <SummaryTile label="غير مستحق بعد" value={fmtCurrency(Math.round((agingSummary.total - agingSummary.overdue) * 100) / 100)} hint="داخل فترة الاستحقاق" />
+      </div>
       {data && data.length === 0 ? (
         <p className="py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">لا توجد ذمم مدينة</p>
       ) : (
@@ -847,6 +1236,7 @@ export function ApAgingTab({ canExport }: { canExport: boolean }) {
     }
     return map;
   }, [detail]);
+  const agingSummary = useMemo(() => summarizeAging(data ?? []), [data]);
 
   if (isLoading) return <LoadingState />;
 
@@ -858,15 +1248,31 @@ export function ApAgingTab({ canExport }: { canExport: boolean }) {
         <h2 className="font-semibold">أعمار الذمم الدائنة ({data?.length ?? 0} مورد)</h2>
         <div className="flex flex-wrap items-center gap-3">
           <AsOfDatePicker value={asOfDate} onChange={setAsOfDate} />
-          <ExportCsvButton canExport={canExport} getData={() => data && toGovernedReportData(
+          <ReportExportButton canExport={canExport} getData={() => data && toGovernedReportData(
             data.map((r) => ({ counterpartyName: r.counterpartyName, current: r.current, days1_30: r.days1_30, days31_60: r.days31_60, days61_90: r.days61_90, days90_plus: r.days90_plus, total: r.total })),
             [{ key: 'counterpartyName', label: 'المورد' }, { key: 'current', label: AGING_BUCKET_LABEL.current! }, { key: 'days1_30', label: AGING_BUCKET_LABEL.days1_30! }, { key: 'days31_60', label: AGING_BUCKET_LABEL.days31_60! }, { key: 'days61_90', label: AGING_BUCKET_LABEL.days61_90! }, { key: 'days90_plus', label: 'أكثر من 90' }, { key: 'total', label: 'الإجمالي' }],
             'ap-aging',
-            { reportName: 'أعمار الذمم الدائنة' },
+            { reportName: 'أعمار الذمم الدائنة', meta: { 'كما في': toInputDate(asOfDate) } },
           )} />
         </div>
       </div>
       <BasisNote text={`فواتير الموردين المرحّلة غير المسددة بالكامل (${statusLabelAr('posted')} / ${statusLabelAr('partially_paid')}) برصيد مستحق — المجاميع لكل مورد، والتفصيل على مستوى الفاتورة أسفل كل مورد (زر التفصيل).`} />
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <SummaryTile label="إجمالي المستحق" value={fmtCurrency(agingSummary.total)} hint={`${fmtNum(agingSummary.counterparties)} مورد`} tone="primary" />
+        <SummaryTile
+          label="المتأخر عن الاستحقاق"
+          value={fmtCurrency(agingSummary.overdue)}
+          hint={agingSummary.total > 0 ? `${fmtNum((agingSummary.overdue / agingSummary.total) * 100, { maximumFractionDigits: 1 })}% من المستحق` : 'لا يوجد مستحق'}
+          tone={agingSummary.overdue > 0 ? 'warning' : 'success'}
+        />
+        <SummaryTile
+          label="أكثر من ٩٠ يومًا"
+          value={fmtCurrency(agingSummary.over90)}
+          hint={agingSummary.over90SharePct === null ? 'لا يوجد مستحق' : `${fmtNum(agingSummary.over90SharePct, { maximumFractionDigits: 1 })}% من المستحق`}
+          tone={agingSummary.over90 > 0 ? 'error' : 'success'}
+        />
+        <SummaryTile label="غير مستحق بعد" value={fmtCurrency(Math.round((agingSummary.total - agingSummary.overdue) * 100) / 100)} hint="داخل فترة الاستحقاق" />
+      </div>
       {data && data.length === 0 ? (
         <p className="py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">لا توجد ذمم دائنة</p>
       ) : (
@@ -941,7 +1347,7 @@ export function ApAgingTab({ canExport }: { canExport: boolean }) {
   );
 }
 
-export function InventoryValuationTab({ canExport }: { canExport: boolean }) {
+export function InventoryValuationTab({ canExport, onDrillDown }: { canExport: boolean; onDrillDown?: (accountId: string) => void }) {
   const { data, isLoading, isError, error, refetch } = useInventoryValuation();
 
   if (isLoading) return <LoadingState />;
@@ -952,7 +1358,7 @@ export function InventoryValuationTab({ canExport }: { canExport: boolean }) {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="font-semibold">تقييم المخزون ({data?.length ?? 0} حساب)</h2>
-        <ExportCsvButton canExport={canExport} getData={() => data && toGovernedReportData(
+        <ReportExportButton canExport={canExport} getData={() => data && toGovernedReportData(
           data.map((r) => ({ accountCode: r.accountCode, accountName: r.accountName, totalValue: r.totalValue })),
           [{ key: 'accountCode', label: 'رقم الحساب' }, { key: 'accountName', label: 'الحساب' }, { key: 'totalValue', label: 'القيمة' }],
           'inventory-valuation',
@@ -976,7 +1382,20 @@ export function InventoryValuationTab({ canExport }: { canExport: boolean }) {
               {(data ?? []).map((r) => (
                 <tr key={r.accountId} className="border-b hover:bg-muted/30">
                   <td className="px-3 py-2 font-mono text-xs"><bdi dir="ltr">{r.accountCode}</bdi></td>
-                  <td className="max-w-[220px] truncate px-3 py-2" title={r.accountName}>{r.accountName}</td>
+                  <td className="max-w-[220px] truncate px-3 py-2" title={r.accountName}>
+                    {onDrillDown ? (
+                      <button
+                        type="button"
+                        onClick={() => onDrillDown(r.accountId)}
+                        title="عرض حركة الحساب في دفتر الأستاذ"
+                        className="text-start text-light-primary hover:underline dark:text-dark-primary"
+                      >
+                        {r.accountName}
+                      </button>
+                    ) : (
+                      r.accountName
+                    )}
+                  </td>
                   <td className={`px-3 py-2 font-medium ${MONEY_CELL}`}>{fmtCurrency(r.totalValue)}</td>
                 </tr>
               ))}
@@ -997,6 +1416,7 @@ export function InventoryValuationTab({ canExport }: { canExport: boolean }) {
 export function VatSummaryTab({ canExport }: { canExport: boolean }) {
   const [from, setFrom] = useState(startOfYear);
   const [to, setTo] = useState(today);
+  const [kindFilter, setKindFilter] = useState<'all' | 'output' | 'input'>('all');
   const { data, isLoading, isError, error, refetch } = useVatSummary(from, to);
 
   if (isLoading) return <LoadingState />;
@@ -1004,6 +1424,7 @@ export function VatSummaryTab({ canExport }: { canExport: boolean }) {
   if (isError) return <ReportError error={error} onRetry={() => void refetch()} />;
 
   const fmt = fmtCurrency;
+  const detailRows = (data?.rows ?? []).filter((r) => kindFilter === 'all' || r.kind === kindFilter);
 
   return (
     <div className="space-y-4">
@@ -1011,7 +1432,8 @@ export function VatSummaryTab({ canExport }: { canExport: boolean }) {
         <h2 className="font-semibold">ملخص ضريبة القيمة المضافة</h2>
         <div className="flex flex-wrap items-center gap-3">
           <DateRangePicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
-          <ExportCsvButton canExport={canExport} getData={() => data && toGovernedReportData(
+          <PeriodPresetBar from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
+          <ReportExportButton canExport={canExport} getData={() => data && toGovernedReportData(
             [
               { item: 'ضريبة المخرجات (مبيعات)', invoices: data.outputInvoices, amount: data.outputVat },
               { item: 'ضريبة المدخلات (مشتريات)', invoices: data.inputInvoices, amount: data.inputVat },
@@ -1019,7 +1441,7 @@ export function VatSummaryTab({ canExport }: { canExport: boolean }) {
             ],
             [{ key: 'item', label: 'البند' }, { key: 'invoices', label: 'عدد الفواتير' }, { key: 'amount', label: 'المبلغ' }],
             'vat-summary',
-            { reportName: 'ملخص ضريبة القيمة المضافة' },
+            { reportName: 'ملخص ضريبة القيمة المضافة', meta: { 'الفترة': `${toInputDate(from)} — ${toInputDate(to)}` } },
           )} />
         </div>
       </div>
@@ -1039,6 +1461,104 @@ export function VatSummaryTab({ canExport }: { canExport: boolean }) {
           </div>
           <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">تُحتسب من إجمالي الضريبة على الفواتير المرحلة (غير الملغية/المسودة) ضمن الفترة. الموجب = مستحق الدفع.</p>
         </div>
+      </div>
+
+      <div>
+        <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h3 className="font-semibold">تفصيل الفواتير ({fmtNum(detailRows.length)})</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <div role="group" aria-label="تصفية نوع الضريبة" className="flex flex-wrap gap-1">
+              {([
+                { key: 'all', label: 'الكل' },
+                { key: 'output', label: 'ضريبة المخرجات' },
+                { key: 'input', label: 'ضريبة المدخلات' },
+              ] as const).map((option) => (
+                <button
+                  key={option.key}
+                  type="button"
+                  aria-pressed={kindFilter === option.key}
+                  onClick={() => setKindFilter(option.key)}
+                  className={`min-h-[32px] rounded-warm border px-2.5 text-xs font-medium transition-colors ${
+                    kindFilter === option.key
+                      ? 'border-light-primary bg-light-primary text-light-on-primary dark:border-dark-primary dark:bg-dark-primary dark:text-dark-on-primary'
+                      : 'border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container'
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <ReportExportButton canExport={canExport} getData={() => toGovernedReportData(
+              detailRows.map((r) => ({
+                invoiceNumber: r.invoiceNumber,
+                kind: r.kind === 'output' ? 'مخرجات' : 'مدخلات',
+                date: r.date ? toInputDate(r.date) : '',
+                counterparty: r.counterparty,
+                taxAmount: r.taxAmount,
+                total: r.total,
+              })),
+              [{ key: 'invoiceNumber', label: 'الفاتورة' }, { key: 'kind', label: 'النوع' }, { key: 'date', label: 'التاريخ' }, { key: 'counterparty', label: 'الطرف' }, { key: 'taxAmount', label: 'الضريبة' }, { key: 'total', label: 'الإجمالي' }],
+              'vat-detail',
+              {
+                reportName: 'تفصيل ضريبة القيمة المضافة',
+                meta: {
+                  'الفترة': `${toInputDate(from)} — ${toInputDate(to)}`,
+                  'النوع': kindFilter === 'all' ? 'الكل' : kindFilter === 'output' ? 'مخرجات' : 'مدخلات',
+                },
+              },
+            )} />
+          </div>
+        </div>
+        {detailRows.length === 0 ? (
+          <p className="py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">لا توجد فواتير في هذا النطاق</p>
+        ) : (
+          <div className="overflow-x-auto rounded-warm-lg border">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead>
+                <tr className="border-b bg-muted/50">
+                  <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الفاتورة</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">النوع</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">التاريخ</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الطرف</th>
+                  <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الضريبة</th>
+                  <th className="px-3 py-2 text-end text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">الإجمالي</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detailRows.map((r) => (
+                  <tr key={`${r.kind}-${r.invoiceId}`} className="border-b hover:bg-muted/30">
+                    <td className="px-3 py-2 font-mono text-xs"><bdi dir="ltr">{r.invoiceNumber}</bdi></td>
+                    <td className="px-3 py-2 text-xs">
+                      <span className={`rounded px-1.5 py-0.5 ${r.kind === 'output' ? 'bg-sky-100 text-sky-800' : 'bg-amber-100 text-amber-800'}`}>
+                        {r.kind === 'output' ? 'مخرجات' : 'مدخلات'}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-light-on-surface-variant dark:text-dark-on-surface-variant"><bdi dir="ltr">{r.date ? toInputDate(r.date) : '—'}</bdi></td>
+                    <td className="max-w-[220px] truncate px-3 py-2" title={r.counterparty}>{r.counterparty}</td>
+                    <td className={`px-3 py-2 ${MONEY_CELL}`}>{fmt(r.taxAmount)}</td>
+                    <td className={`px-3 py-2 ${MONEY_CELL}`}>{fmt(r.total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                {kindFilter !== 'input' && (
+                  <tr className="border-t bg-muted/50 font-semibold">
+                    <td colSpan={4} className="px-3 py-2">إجمالي ضريبة المخرجات</td>
+                    <td className={`px-3 py-2 font-semibold ${MONEY_CELL}`}><bdi dir="ltr">{fmt(data?.outputVat ?? 0)}</bdi></td>
+                    <td />
+                  </tr>
+                )}
+                {kindFilter !== 'output' && (
+                  <tr className="border-t bg-muted/50 font-semibold">
+                    <td colSpan={4} className="px-3 py-2">إجمالي ضريبة المدخلات</td>
+                    <td className={`px-3 py-2 font-semibold ${MONEY_CELL}`}><bdi dir="ltr">{fmt(data?.inputVat ?? 0)}</bdi></td>
+                    <td />
+                  </tr>
+                )}
+              </tfoot>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -1084,11 +1604,11 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
         <h2 className="font-semibold">المتابعة التحصيلية ({data?.length ?? 0} فاتورة متأخرة)</h2>
         <div className="flex flex-wrap items-center gap-3">
           <AsOfDatePicker value={asOfDate} onChange={setAsOfDate} />
-          <ExportCsvButton canExport={canExport} getData={() => data && toGovernedReportData(
+          <ReportExportButton canExport={canExport} getData={() => data && toGovernedReportData(
             data.map((r) => ({ invoiceNumber: r.invoiceNumber, customerName: r.customerName, daysOverdue: r.daysOverdue, balance: r.balance, currency: r.currency, level: r.level })),
             [{ key: 'invoiceNumber', label: 'الفاتورة' }, { key: 'customerName', label: 'العميل' }, { key: 'daysOverdue', label: 'أيام التأخير' }, { key: 'balance', label: 'الرصيد' }, { key: 'currency', label: 'العملة' }, { key: 'level', label: 'المستوى' }],
             'dunning',
-            { reportName: 'تقرير المطالبة بالديون' },
+            { reportName: 'تقرير المطالبة بالديون', meta: { 'كما في': toInputDate(asOfDate) } },
           )} />
         </div>
       </div>
@@ -1257,11 +1777,11 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
             </button>
           )}
           <AsOfDatePicker value={asOfDate} onChange={setAsOfDate} />
-          <ExportCsvButton canExport={canExport} getData={() => data && toGovernedReportData(
+          <ReportExportButton canExport={canExport} getData={() => data && toGovernedReportData(
             data.map((r) => ({ kind: r.kind, invoiceNumber: r.invoiceNumber, counterpartyName: r.counterpartyName, currency: r.currency, foreignBalance: r.foreignBalance, bookedRate: r.bookedRate, currentRate: r.currentRate ?? '', bookedBase: r.bookedBase, currentBase: r.currentBase ?? '', unrealized: r.unrealized ?? '' })),
             [{ key: 'kind', label: 'النوع' }, { key: 'invoiceNumber', label: 'الفاتورة' }, { key: 'counterpartyName', label: 'الطرف' }, { key: 'currency', label: 'العملة' }, { key: 'foreignBalance', label: 'الرصيد الأجنبي' }, { key: 'bookedRate', label: 'السعر المحجوز' }, { key: 'currentRate', label: 'السعر الحالي' }, { key: 'bookedBase', label: 'الأساس المحجوز' }, { key: 'currentBase', label: 'الأساس الحالي' }, { key: 'unrealized', label: 'غير المحقق' }],
             'fx-exposure',
-            { reportName: 'تقرير التعرض للعملات' },
+            { reportName: 'تقرير التعرض للعملات', meta: { 'كما في': toInputDate(asOfDate) } },
           )} />
         </div>
       </div>
@@ -1349,7 +1869,20 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
   );
 }
 
-const TAB_COMPONENTS: Record<AccountingSubTab, React.FC<{ canExport: boolean }>> = {
+/**
+ * Props every accounting report tab accepts. Only the tabs that can act on
+ * them use `initialAccountId` (the ledger) and `onDrillDown` (the trial
+ * balance); the rest ignore them, which keeps one tab registry type.
+ */
+export interface AccountingReportTabProps {
+  canExport: boolean;
+  /** Pre-selects this account in the general ledger (drill-down target). */
+  initialAccountId?: string;
+  /** Lets a report hand an account to the ledger. */
+  onDrillDown?: (accountId: string) => void;
+}
+
+const TAB_COMPONENTS: Record<AccountingSubTab, React.FC<AccountingReportTabProps>> = {
   'general-ledger': GeneralLedgerTab,
   'trial-balance': TrialBalanceTab,
   'income-statement': IncomeStatementTab,
@@ -1365,6 +1898,8 @@ const TAB_COMPONENTS: Record<AccountingSubTab, React.FC<{ canExport: boolean }>>
 
 export function AccountingReportsTab({ canExport }: { canExport: boolean }) {
   const [subTab, setSubTab] = useState<AccountingSubTab>('general-ledger');
+  // Cross-tab drill-down: the trial balance can hand one account to the ledger.
+  const [drillAccountId, setDrillAccountId] = useState<string | undefined>();
   const ActiveTab = TAB_COMPONENTS[subTab];
   return (
     <div className="space-y-4">
@@ -1383,7 +1918,14 @@ export function AccountingReportsTab({ canExport }: { canExport: boolean }) {
           </button>
         ))}
       </div>
-      <ActiveTab canExport={canExport} />
+      <ActiveTab
+        canExport={canExport}
+        initialAccountId={drillAccountId}
+        onDrillDown={(accountId) => {
+          setDrillAccountId(accountId);
+          setSubTab('general-ledger');
+        }}
+      />
     </div>
   );
 }

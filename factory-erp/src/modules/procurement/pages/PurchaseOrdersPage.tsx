@@ -25,6 +25,8 @@ import type { PurchaseOrderFormData } from '../../../schemas/purchaseOrderSchema
 import { supplierOption, productOption, warehouseOption } from '../../../lib/selectLabels';
 import { arDate } from '../../../lib/arLocale';
 import { toUserMessage } from '../../../lib/errorMessages';
+import { exportBusinessDocument } from '../../../lib/document/exportDocument';
+import { toBusinessReportData } from '../../../lib/document/legacy';
 import { cn } from '../../../lib/utils';
 
 const columnHelper = createColumnHelper<PurchaseOrder>();
@@ -742,30 +744,41 @@ export default function PurchaseOrdersPage() {
   };
 
   /**
-   * CSV export of the rows currently loaded on this page. The mockup shows the
-   * control; there is no server-side export endpoint, so this is an honest
-   * client-side export of what the user can actually see (never a fake total).
-   * A UTF-8 BOM keeps Excel from mangling the Arabic headers.
+   * CSV export of the rows currently loaded on this page.
+   *
+   * It goes through the governed export pipeline (canonical model + SHA-256 +
+   * server-side audit row) like every other export in the app. The previous
+   * direct blob download produced business data with no audit trail at all,
+   * which is exactly what the export governance exists to prevent. The dataset
+   * is still the visible page: the table is client-paginated.
    */
-  const exportCsv = () => {
-    const header = ['رقم الأمر', 'المورد', 'المستودع', 'التسليم المتوقع', 'الإجمالي', 'الحالة', 'أنشئ في'];
-    const rows = tableRows.map((po) => [
-      po.poNumber,
-      supplierMap.get(po.supplierId) ?? supplierCodeMap.get(po.supplierId) ?? '',
-      getPurchaseOrderWarehouseNames(po, (id) => warehouseLabel(id) ?? undefined, warehousesByPO.get(po.id) ?? []).join('، '),
-      arDate(po.expectedDelivery, ''),
-      String(po.total ?? 0),
-      statusLabel(po.status) ?? po.status,
-      arDate(po.createdAt, ''),
-    ]);
-    const escape = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-    const csv = [header, ...rows].map((r) => r.map(escape).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `purchase-orders-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const exportCsv = async () => {
+    const rows = tableRows.map((po) => ({
+      orderNumber: po.poNumber,
+      supplier: supplierMap.get(po.supplierId) ?? supplierCodeMap.get(po.supplierId) ?? '',
+      warehouse: getPurchaseOrderWarehouseNames(po, (id) => warehouseLabel(id) ?? undefined, warehousesByPO.get(po.id) ?? []).join('، '),
+      expectedDelivery: arDate(po.expectedDelivery, ''),
+      total: po.total ?? 0,
+      status: statusLabel(po.status) ?? po.status,
+      createdAt: arDate(po.createdAt, ''),
+    }));
+    await exportBusinessDocument(
+      toBusinessReportData(
+        rows,
+        [
+          { key: 'orderNumber', label: 'رقم الأمر' },
+          { key: 'supplier', label: 'المورد' },
+          { key: 'warehouse', label: 'المستودع' },
+          { key: 'expectedDelivery', label: 'التسليم المتوقع' },
+          { key: 'total', label: 'الإجمالي' },
+          { key: 'status', label: 'الحالة' },
+          { key: 'createdAt', label: 'أنشئ في' },
+        ],
+        `purchase-orders-${new Date().toISOString().slice(0, 10)}`,
+        { reportName: 'أوامر الشراء', reportCode: 'purchase-orders' },
+      ),
+      'csv',
+    );
   };
 
   /**
@@ -867,7 +880,7 @@ export default function PurchaseOrdersPage() {
         <div className="flex flex-wrap items-center gap-gutter-sm">
           <button
             type="button"
-            onClick={exportCsv}
+            onClick={() => void exportCsv()}
             disabled={tableRows.length === 0}
             title="تصدير الصفوف المعروضة"
             className="inline-flex min-h-[44px] items-center gap-gutter-xs rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-lg font-warm-label text-warm-label-lg text-light-on-surface transition-colors hover:bg-light-surface-container disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface dark:hover:bg-dark-surface-container"

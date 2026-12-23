@@ -111,7 +111,10 @@ export default function ProfilePage() {
 
       {/* Success / error banners. A saved profile and a rejected save must be
           distinguishable by text and icon, not only by colour. */}
-      {updateProfile.isSuccess && (
+      {/* `!isDirty`: the mutation state stays `success` until the next save, so
+          without it the "saved" banner kept claiming success while the user was
+          already editing new (unsaved) values. */}
+      {updateProfile.isSuccess && !isDirty && (
         <div
           role="status"
           className="flex items-center gap-gutter-sm rounded-warm-md border border-light-success/40 bg-light-success-container p-gutter-md text-light-on-success-container dark:border-dark-success/40 dark:bg-dark-success-container dark:text-dark-on-success-container"

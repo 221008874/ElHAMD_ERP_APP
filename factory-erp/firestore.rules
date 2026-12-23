@@ -346,6 +346,22 @@ service cloud.firestore {
           || resource.data.currency != request.resource.data.currency));
     }
 
+    // The APPROVAL write itself must not change what it is approving.
+    //
+    // `validPayrollApprovedImmutable` only guards a run that was ALREADY
+    // approved, so a draft->approved write could carry edited payslips, totals or
+    // pay date in the same request while the service's journal entry was built
+    // from the pre-transaction snapshot. That would commit an approved run whose
+    // money disagrees with its payslips. The service also asserts the snapshot is
+    // unchanged; this is the database-side half.
+    function validPayrollApprovalTransition() {
+      return !(resource.data.status == 'draft' && request.resource.data.status == 'approved')
+        || (resource.data.payDate == request.resource.data.payDate
+          && resource.data.payslips == request.resource.data.payslips
+          && resource.data.totals == request.resource.data.totals
+          && resource.data.currency == request.resource.data.currency);
+    }
+
     // Split create from update, as `users` already does.
     //
     // CREATE: the projection's birth — createdAt and updatedAt are this request,
@@ -646,7 +662,14 @@ service cloud.firestore {
         && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && data.status in ['present', 'absent', 'leave', 'holiday']
         && data.isActive is bool
-        && validOptionalString(data, 'notes');
+        && validOptionalString(data, 'notes')
+        // The sheet writes `null` for an unset hours field, so null must stay
+        // legal; a NUMBER is bounded to a real day.
+        && (!data.keys().hasAny(['workedHours']) || data.workedHours == null
+          || (data.workedHours is number && data.workedHours >= 0 && data.workedHours <= 24))
+        && (!data.keys().hasAny(['overtimeHours']) || data.overtimeHours == null
+          || (data.overtimeHours is number && data.overtimeHours >= 0 && data.overtimeHours <= 24))
+        && (!data.keys().hasAny(['corrected']) || data.corrected is bool);
     }
 
     function validInventoryCreateMetadata() {
@@ -1665,7 +1688,14 @@ service cloud.firestore {
         (isSelf() &&
           isActiveUser() &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'phone', 'photoURL', 'updatedAt', 'updatedBy']));
-      allow delete: if hasPerm('users:delete');
+      // Users are never hard-deleted. Offboarding is the SOFT delete above
+      // (an update that sets `deletedAt`), which the UI can restore - and
+      // `users:delete` still guards it, because `softDeleteWithAudit` requires
+      // that permission. A document delete would destroy the audit identity and
+      // make the restore path impossible, while the Firebase Auth account (and
+      // its claims) survives anyway: the Admin SDK is the only thing that could
+      // remove the whole identity, and it bypasses these rules.
+      allow delete: if false;
     }
 
 
@@ -1772,6 +1802,7 @@ service cloud.firestore {
         && validPayrollRunSchema()
         && immutableFields(['period', 'runNumber'])
         && validPayrollApprovedImmutable()
+        && validPayrollApprovalTransition()
       ) || (
         hasPerm('hr:write')
         && validUpdateMetadata()
@@ -1780,6 +1811,22 @@ service cloud.firestore {
         && resource.data.status == 'draft'
         && request.resource.data.status == 'draft'
       );
+      allow delete: if false;
+    }
+
+    // HR — payroll period claims.
+    //
+    // Contention documents used by `PayrollService.approveRun` to serialise
+    // "one approved run per period" inside a transaction: the client SDK cannot
+    // read a collection query transactionally, so a query-based uniqueness check
+    // can always be raced by two concurrent approvals. Each approval reads and
+    // writes the SAME document (`payroll_period_claims/{YYYY-MM}`), which
+    // Firestore serialises. Service-owned: written only by approval, never by
+    // hand, and never deleted.
+    match /payroll_period_claims/{period} {
+      allow read: if hasPerm('hr:read');
+      allow create: if hasPerm('hr:approve');
+      allow update: if hasPerm('hr:approve');
       allow delete: if false;
     }
 

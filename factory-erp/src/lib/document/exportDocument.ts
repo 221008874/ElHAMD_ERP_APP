@@ -23,7 +23,7 @@
 
 import { recordExportAudit, type ExportAuditInput } from '../documentVerification';
 import { surfaceError } from '../surfaceError';
-import { buildCanonicalDocument, type BusinessReportData } from './model';
+import { buildCanonicalDocument, type BusinessReportData, type CanonicalDocumentModel } from './model';
 import { buildFactoryDocumentIdentity, verificationFields, type FactoryDocumentIdentity } from './identity';
 import { renderPdf } from './renderPdf';
 import { renderXlsx, type XlsxResult } from './renderXlsx';
@@ -87,13 +87,64 @@ function buildCsvLines(model: ReturnType<typeof buildCanonicalDocument>, identit
     );
   }
   lines.push('');
-  for (const field of verificationFields(identity)) lines.push(`${field.label}: ${field.value}`);
+  // Quoted like every other cell: a metadata value (company name, address,
+  // generator label) may contain a comma or a quote, which would otherwise
+  // split the line into extra CSV columns.
+  for (const field of verificationFields(identity)) lines.push(quote(`${field.label}: ${field.value}`));
   return lines;
 }
 
 export interface ExportDeps {
   exceljs?: typeof import('exceljs');
   pdfmake?: PdfMakeStatic;
+}
+
+/**
+ * Steps 1-2 of the contract: build the model and its identity. Returns null
+ * (after telling the operator) when the identity cannot be hashed.
+ */
+async function buildGovernedModel(
+  data: BusinessReportData,
+): Promise<{ model: CanonicalDocumentModel; identity: FactoryDocumentIdentity } | null> {
+  const model = buildCanonicalDocument(data);
+  try {
+    const identity = await buildFactoryDocumentIdentity(model);
+    return { model, identity };
+  } catch (err) {
+    surfaceError({
+      title: FAILED_TITLE,
+      description: `${toUserMessage(err)}`,
+    });
+    return null;
+  }
+}
+
+function auditInputFor(model: CanonicalDocumentModel, format: ExportFormat): ExportAuditInput {
+  return {
+    reportName: model.title,
+    ...(model.reportCode ? { reportCode: model.reportCode } : {}),
+    exportFormat: format,
+    rowCount: model.rowCount,
+    requireReportExportPermission: model.requireReportExportPermission,
+  };
+}
+
+/** Step 4: record the audit row. Returns false (after telling the operator) on refusal. */
+async function recordGovernedAudit(
+  model: CanonicalDocumentModel,
+  identity: FactoryDocumentIdentity,
+  format: ExportFormat,
+): Promise<boolean> {
+  try {
+    await recordExportAudit(identity, auditInputFor(model, format));
+    return true;
+  } catch (err) {
+    surfaceError({
+      title: FAILED_TITLE,
+      description: `${toUserMessage(err)} — لم يتم تصدير الملف.`,
+    });
+    return false;
+  }
 }
 
 /**
@@ -108,43 +159,40 @@ export async function prepareGovernedExport(
   data: BusinessReportData,
   format: ExportFormat,
 ): Promise<GovernedExport | null> {
-  const model = buildCanonicalDocument(data);
+  const built = await buildGovernedModel(data);
+  if (!built) return null;
+  if (!(await recordGovernedAudit(built.model, built.identity, format))) return null;
+  return built;
+}
 
-  let identity: FactoryDocumentIdentity;
-  try {
-    identity = await buildFactoryDocumentIdentity(model);
-  } catch (err) {
-    surfaceError({
-      title: FAILED_TITLE,
-      description: `${toUserMessage(err)}`,
-    });
-    return null;
+/** Render one format to memory. Throws on a renderer failure. */
+async function renderToBlob(
+  model: CanonicalDocumentModel,
+  identity: FactoryDocumentIdentity,
+  format: Exclude<ExportFormat, 'print'>,
+  deps: ExportDeps,
+): Promise<{ filename: string; blob: Blob }> {
+  if (format === 'xlsx') {
+    const out: XlsxResult = await renderXlsx(model, identity, deps.exceljs);
+    return { filename: out.filename, blob: out.blob };
   }
-
-  const auditInput: ExportAuditInput = {
-    reportName: model.title,
-    ...(model.reportCode ? { reportCode: model.reportCode } : {}),
-    exportFormat: format,
-    rowCount: model.rowCount,
-    requireReportExportPermission: model.requireReportExportPermission,
-  };
-
-  // Fail closed: no audit row, no document.
-  try {
-    await recordExportAudit(identity, auditInput);
-  } catch (err) {
-    surfaceError({
-      title: FAILED_TITLE,
-      description: `${toUserMessage(err)} — لم يتم تصدير الملف.`,
-    });
-    return null;
+  if (format === 'pdf') {
+    const out = await renderPdf(model, identity, deps.pdfmake);
+    return { filename: out.filename, blob: out.blob };
   }
-
-  return { model, identity };
+  return { filename: `${model.filename}.csv`, blob: csvBlob(buildCsvLines(model, identity)) };
 }
 
 /**
  * Produce one business document in the requested file format.
+ *
+ * ORDER: render to memory → audit → download.
+ *
+ * The audit used to run before rendering, so a render failure left an audit row
+ * claiming a document that was never produced. Rendering first cannot create an
+ * unaudited file: the blob stays in memory and is only handed to the browser
+ * after the audit row exists. A refusal therefore still produces no file, and a
+ * failure produces no row.
  *
  * Returns `{ ok: false }` after surfacing an error to the operator; it never
  * throws for an expected failure, and it never returns a file that was not
@@ -155,30 +203,25 @@ export async function exportBusinessDocument(
   format: Exclude<ExportFormat, 'print'>,
   deps: ExportDeps = {},
 ): Promise<ExportOutcome> {
-  const governed = await prepareGovernedExport(data, format);
-  if (!governed) return { ok: false, format };
-  const { model, identity } = governed;
+  const built = await buildGovernedModel(data);
+  if (!built) return { ok: false, format };
+  const { model, identity } = built;
 
+  let result: { filename: string; blob: Blob };
   try {
-    let result: { filename: string; blob: Blob };
-    if (format === 'xlsx') {
-      const out: XlsxResult = await renderXlsx(model, identity, deps.exceljs);
-      result = { filename: out.filename, blob: out.blob };
-    } else if (format === 'pdf') {
-      const out = await renderPdf(model, identity, deps.pdfmake);
-      result = { filename: out.filename, blob: out.blob };
-    } else {
-      result = { filename: `${model.filename}.csv`, blob: csvBlob(buildCsvLines(model, identity)) };
-    }
-    downloadBlob(result.blob, result.filename);
-    return { ok: true, format, identity, result };
+    result = await renderToBlob(model, identity, format, deps);
   } catch (err) {
-    // The audit row exists but the file failed. That is a real, visible fault:
-    // report it rather than pretending the export succeeded.
     surfaceError({
       title: FAILED_TITLE,
       description: toUserMessage(err),
     });
     return { ok: false, format, identity };
   }
+
+  if (!(await recordGovernedAudit(model, identity, format))) {
+    return { ok: false, format, identity };
+  }
+
+  downloadBlob(result.blob, result.filename);
+  return { ok: true, format, identity, result };
 }

@@ -25,7 +25,14 @@ export function useUsersMap(enabled = true): Map<string, string> {
   // that merely DISPLAYS an actor name raised a permission-denied toast for
   // roles that legitimately lack that permission; unresolved ids fall back to
   // the id, so a disabled read degrades visibly instead of erroring.
-  const { data } = useUserList({ pageSize: 500, enabled });
+  //
+  // `includeInactive`: this map resolves WHO did something in historical
+  // records. A deactivated employee still authored those records, and the
+  // active-only list (the default for assignee pickers) dropped them, so their
+  // name degraded to a raw uid exactly when it mattered most. Soft-deleted
+  // accounts stay excluded - `includeInactive` is the isActive switch, not the
+  // delete, and `UsersService.listActive` keeps the `deletedAt` drop.
+  const { data } = useUserList({ pageSize: 500, enabled, includeInactive: true });
   const map = new Map<string, string>();
   for (const u of data?.data ?? []) map.set(u.id, u.displayName);
   return map;

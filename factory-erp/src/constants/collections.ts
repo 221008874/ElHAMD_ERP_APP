@@ -82,5 +82,6 @@ export const COLLECTIONS = {
   EMPLOYEES: 'employees',
   EMPLOYEE_ATTENDANCE: 'employee_attendance',
   PAYROLL_RUNS: 'payroll_runs',
+  PAYROLL_PERIOD_CLAIMS: 'payroll_period_claims',
   CRM_LEADS: 'crm_leads',
 } as const;

@@ -1,4 +1,4 @@
-import { where } from 'firebase/firestore';
+import { documentId, where } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { AuthorizationService } from './AuthorizationService';
 import { COLLECTIONS } from '../constants/collections';
@@ -73,9 +73,31 @@ export class AttendanceService extends BaseEntityService<EmployeeAttendance> {
 
   /** Absent / present counts for a period — the shape payroll will consume. */
   async summariseForEmployee(employeeId: string, from: Date, to: Date): Promise<Record<AttendanceStatus, number>> {
-    const rows = (await this.listForRange(from, to)).filter((row) => row.employeeId === employeeId);
+    // The document id is `<employeeId>_<YYYY-MM-DD>`, so the employee's period is
+    // ONE range on the document id. That is a single-field (__name__) range, served
+    // by Firestore's automatic index, unlike `employeeId ==` paired with a `date`
+    // range, which would need an undeployed composite. The previous version read
+    // the whole company's month and filtered in the browser.
+    const start = `${employeeId}_${dateKey(from)}`;
+    const end = `${employeeId}_${dateKey(to)}\uf8ff`;
+    // One document per employee-day is structural (the id carries the date), so
+    // the inclusive day span is an exact upper bound - the limit can never
+    // truncate. It also keeps this read out of the "unbounded" ratchet bucket.
+    // UTC fields are used for the difference so a DST transition cannot skew it.
+    const daySpan = Math.max(1, Math.round(
+      (Date.UTC(to.getFullYear(), to.getMonth(), to.getDate())
+        - Date.UTC(from.getFullYear(), from.getMonth(), from.getDate())) / 86_400_000,
+    ) + 1);
+    const rows = await this.query({
+      constraints: [
+        where(documentId(), '>=', start),
+        where(documentId(), '<=', end),
+      ],
+      limitCount: daySpan,
+    });
     const counts: Record<AttendanceStatus, number> = { present: 0, absent: 0, leave: 0, holiday: 0 };
     for (const row of rows) {
+      if (row.employeeId !== employeeId) continue;
       if (ATTENDANCE_STATUSES.includes(row.status)) counts[row.status] += 1;
     }
     return counts;
@@ -239,9 +261,12 @@ export class AttendanceService extends BaseEntityService<EmployeeAttendance> {
    */
   private async assertEmployeesArePayrollEligible(employeeIds: string[]): Promise<void> {
     const ids = [...new Set(employeeIds)];
+    // One round-trip instead of N sequential reads on a 60-person day sheet.
+    const reads = await Promise.all(
+      ids.map(async (id) => ({ id, employee: await employeesService.getById(id) })),
+    );
     const missing: string[] = [];
-    for (const id of ids) {
-      const employee = await employeesService.getById(id);
+    for (const { id, employee } of reads) {
       if (!employee) {
         missing.push(id);
         continue;

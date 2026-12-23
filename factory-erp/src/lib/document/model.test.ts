@@ -3,6 +3,7 @@ import {
   buildCanonicalDocument,
   canonicalHashInput,
   formatCellValue,
+  withInferredTypes,
   type BusinessReportData,
 } from './model';
 
@@ -109,6 +110,32 @@ describe('canonical model', () => {
     expect(model.totals?.byKey.debit).toBe('200.00');
   });
 
+  it('infers number only from real numbers, never from numeric-looking text', () => {
+    const columns = withInferredTypes(
+      [
+        { key: 'phone', label: 'الهاتف' },
+        { key: 'qty', label: 'الكمية' },
+        { key: 'flag', label: 'العلم' },
+      ],
+      [
+        { phone: '01001234567', qty: 2, flag: true },
+        { phone: '01100000000', qty: 3, flag: false },
+      ],
+    );
+    const typeOf = (key: string) => columns.find((c) => c.key === key)?.type;
+    // A numeric-looking string is an identifier far more often than an amount:
+    // typing it as a number would drop the leading zero and add grouping.
+    expect(typeOf('phone')).toBeUndefined();
+    expect(typeOf('qty')).toBe('number');
+    // Booleans render as نعم/لا; as numbers they would render 1/0.
+    expect(typeOf('flag')).toBeUndefined();
+  });
+
+  it('sanitises the filename once, for every renderer', () => {
+    const model = buildCanonicalDocument({ ...spec(), filename: 'تقارير/المخزون 2026' });
+    expect(model.filename).toBe('تقارير-المخزون-2026');
+  });
+
   it('picks landscape past the column threshold and portrait before it', () => {
     const many = buildCanonicalDocument({
       ...spec(),
@@ -148,6 +175,13 @@ describe('locale-independent formatting', () => {
     expect(formatCellValue('', 'number')).toBe('');
     expect(formatCellValue(null, 'number')).toBe('');
     expect(formatCellValue('غير رقم', 'number')).toBe('غير رقم');
+  });
+
+  it('renders a nested object as JSON instead of a silent blank', () => {
+    // Objects without toDate() used to vanish from every export format with no
+    // signal at all; the data is kept visible instead.
+    expect(formatCellValue({ nested: { a: 1 } }, 'text')).toBe('{"nested":{"a":1}}');
+    expect(formatCellValue([1, 2], 'text')).toBe('[1,2]');
   });
 
   it('cannot be made to forge a row break, so two datasets cannot collide', () => {

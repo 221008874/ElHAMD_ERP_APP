@@ -1,5 +1,6 @@
 import { doc, serverTimestamp, where, type QueryConstraint } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
+import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import type { Permission } from '../constants/permissions';
 import { runBusinessTransaction } from './TransactionContext';
@@ -91,6 +92,27 @@ export abstract class MasterDataService<T extends { id: string }> extends BaseEn
     await AuthorizationService.requirePermission(this.writePermission);
   }
 
+  /**
+   * Refuse a delete while `collection` still has a document with
+   * `field == value`.
+   *
+   * Shared so every master-data usage guard is ONE read shape (a single
+   * equality, capped at one row) instead of each service inventing its own
+   * query and its own limit. Throws with the caller's message.
+   */
+  protected async assertNotReferencedBy(
+    collection: string,
+    field: string,
+    value: string,
+    message: string,
+  ): Promise<void> {
+    const rows = await new BaseService<{ id: string }>(collection).query({
+      constraints: [where(field, '==', value)],
+      limitCount: 1,
+    });
+    if (rows.length > 0) throw new Error(message);
+  }
+
   protected async validateCreateData(_data: Record<string, unknown>, _ctx: TransactionContext): Promise<void> {
     return;
   }
@@ -146,11 +168,14 @@ export abstract class MasterDataService<T extends { id: string }> extends BaseEn
   /**
    * One bounded, ordered page of selectable rows.
    *
-   * The `isActive` test is a BROWSER-side drop, not a `where()` clause: adding
-   * `where('isActive','==',true)` alongside `where('deletedAt','==',null)` and
-   * `orderBy(name)` needs an `(isActive, deletedAt, name)` composite that has
-   * never been deployed, which failed the whole read and left every dropdown
-   * empty. See `./referencePicker` and `docs/FIRESTORE-INDEXES.md`.
+   * The `isActive` test is a BROWSER-side drop, not a `where()` clause. A
+   * search term adds a name range on top of `deletedAt`, and the deployed
+   * composites differ per collection (see
+   * `scripts/deployed-indexes.snapshot.json`): `(isActive, deletedAt, name)`
+   * exists for products/warehouses/categories, but the range combinations are
+   * not uniform, so the equality could still fail the whole read and leave
+   * every dropdown empty. It would also change the read shape for every caller
+   * at once. See `./referencePicker` and `docs/FIRESTORE-INDEXES.md`.
    */
   override async listActive(options?: {
     pageSize?: number;
@@ -263,6 +288,63 @@ export abstract class MasterDataService<T extends { id: string }> extends BaseEn
         userEmail,
       },
     });
+  }
+
+  /**
+   * Activate or deactivate a master-data record.
+   *
+   * Why this exists next to `updateWithAudit`: that one deliberately STRIPS a
+   * reactivation from a routine edit (`editableMasterData` drops
+   * `isActive: true` when the record was inactive), so an inactive record could
+   * never come back through the normal form. That guard is right — a stale edit
+   * must not silently revive a record — but it left no way at all to reverse a
+   * deactivation. This is the explicit, audited path for the status change, and
+   * it is the only one that writes `isActive`.
+   *
+   * Subclasses can veto a direction through `validateActiveChange` (a product
+   * cannot be reactivated while its category is inactive).
+   */
+  async setActive(
+    id: string,
+    isActive: boolean,
+    _userId: string,
+    _userEmail: string,
+  ): Promise<void> {
+    await this.assertCanWrite();
+    const ref = this.getDocRef(id);
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const snapshot = await ctx.get(ref);
+        if (!snapshot.exists()) {
+          throw new Error(`${this.entityLabel} not found: ${id}`);
+        }
+        const before = { id: snapshot.id, ...snapshot.data() } as T;
+        const previous = (before as { isActive?: boolean }).isActive === true;
+        // Idempotent: a second click (or a retry) is a no-op, not a second
+        // audit. The audit is written from inside the operation for exactly
+        // that reason — the `audit` option of the transaction is unconditional.
+        if (previous === isActive) return;
+        const after = { ...before, isActive } as T;
+        await this.validateActiveChange(id, before, after, ctx);
+        ctx.update(ref, { isActive, updatedBy: ctx.userId, updatedAt: serverTimestamp() });
+        ctx.addAuditEntry(
+          isActive ? 'activate' : 'deactivate',
+          this.collectionName,
+          id,
+          { before: { isActive: previous }, after: { isActive } },
+        );
+      },
+    });
+  }
+
+  /** Hook for subclasses: refuse an activation whose references are not usable. */
+  protected async validateActiveChange(
+    _id: string,
+    _before: T,
+    _after: T,
+    _ctx: TransactionContext,
+  ): Promise<void> {
+    return;
   }
 }
 

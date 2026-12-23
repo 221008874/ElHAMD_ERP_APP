@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { Info } from 'lucide-react';
 import { useAuthStore } from '../../../stores/authStore';
 import { GeneralLedgerTab, TrialBalanceTab, IncomeStatementTab, BalanceSheetTab, CashFlowTab, ArAgingTab, ApAgingTab, InventoryValuationTab, VatSummaryTab, DunningTab, FxExposureTab } from '../../reports/components/AccountingReportComponents';
+import type { AccountingReportTabProps } from '../../reports/components/AccountingReportComponents';
 import { ACCOUNTING_SUB_TABS } from '../../reports/components/accountingReportConstants';
 import { CompanyIdentityHeader } from '../../../components/layout/CompanyIdentityHeader';
 import type { AccountingSubTab } from '../../reports/components/accountingReportConstants';
 
-const TAB_COMPONENTS: Record<AccountingSubTab, React.FC<{ canExport: boolean }>> = {
+const TAB_COMPONENTS: Record<AccountingSubTab, React.FC<AccountingReportTabProps>> = {
   'general-ledger': GeneralLedgerTab,
   'trial-balance': TrialBalanceTab,
   'income-statement': IncomeStatementTab,
@@ -22,6 +23,8 @@ const TAB_COMPONENTS: Record<AccountingSubTab, React.FC<{ canExport: boolean }>>
 
 export default function AccountingReportsPage() {
   const [subTab, setSubTab] = useState<AccountingSubTab>('general-ledger');
+  // Same cross-tab drill-down as the reports hub: trial balance -> ledger.
+  const [drillAccountId, setDrillAccountId] = useState<string | undefined>();
   const { hasPermission } = useAuthStore();
   const canExport = hasPermission('reports:export');
 
@@ -107,7 +110,14 @@ export default function AccountingReportsPage() {
         aria-live="polite"
         className="min-w-0"
       >
-        <ActiveTab canExport={canExport} />
+        <ActiveTab
+          canExport={canExport}
+          initialAccountId={drillAccountId}
+          onDrillDown={(accountId) => {
+            setDrillAccountId(accountId);
+            setSubTab('general-ledger');
+          }}
+        />
       </section>
     </div>
   );
