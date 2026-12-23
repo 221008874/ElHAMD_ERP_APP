@@ -67,7 +67,7 @@ export function DocumentExportMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        className="inline-flex h-9 min-w-[5.5rem] items-center justify-center gap-1.5 rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-3 font-warm-label text-warm-label-lg text-light-on-surface transition-colors hover:bg-light-surface-container disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
+        className="inline-flex h-9 min-w-[5.5rem] items-center justify-center gap-1.5 rounded-warm border border-transparent bg-light-primary px-3 font-warm-label text-warm-label-lg text-light-on-primary shadow-sm transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary"
       >
         <span aria-hidden="true">⇩</span>
         <span className="truncate">{label}</span>

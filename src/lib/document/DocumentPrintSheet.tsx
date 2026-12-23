@@ -236,7 +236,11 @@ export function DocumentPrintSheet({
                 {fact.label}
               </dt>
               <dd
-                className="m-0 min-w-0 truncate text-end font-bold text-light-on-surface"
+                // NOT `truncate`: a metadata value (a period, a filter, an
+                // account name) is content of the document, and clipping it
+                // with an ellipsis silently dropped what it said on the printed
+                // page. `break-words` keeps a long token inside the cell.
+                className="m-0 min-w-0 break-words text-end font-bold text-light-on-surface"
                 style={{ fontSize: typeScale.factValue }}
               >
                 <bdi>{fact.value}</bdi>
