@@ -2,6 +2,7 @@ import { where, Timestamp } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import type { PriceListEntry, PriceListEntryCreate } from '../types/firebase/price_lists';
+import { tryToMillis, type DateLike } from './dateCompatibility';
 
 export class PriceListService extends BaseService<PriceListEntry> {
   constructor() {
@@ -27,30 +28,65 @@ export class PriceListService extends BaseService<PriceListEntry> {
     await this.update(id, { isActive } as Partial<PriceListEntry> & Record<string, unknown>);
   }
 
-  /** Resolve the effective unit price for a customer+product at a given date. Falls back to null if no entry matches. */
-  async getEffectivePrice(customerId: string, productId: string, asOf: Date = new Date()): Promise<number | null> {
+  /** Coerce a Firestore Timestamp | Date | number | string to millis. */
+  private effectiveTime(value: unknown, fallback: number): number {
+    return tryToMillis(value as DateLike) ?? fallback;
+  }
+
+  /**
+   * Effective unit price for MANY products at once.
+   *
+   * `getEffectivePrice` runs two queries per product, so pricing an N-line
+   * quotation cost 2N reads. This does two queries per 30 products (`in` is
+   * capped at 30, the same chunk the other services use) with identical
+   * semantics: customer-specific entries win over the default '*', a row only
+   * applies inside its effective window, and overlapping rows resolve to the
+   * latest `effectiveFrom`.
+   */
+  async getEffectivePrices(customerId: string, productIds: string[], asOf: Date = new Date()): Promise<Map<string, number | null>> {
+    const unique = [...new Set(productIds.filter((id) => !!id))];
+    const result = new Map<string, number | null>();
+    if (unique.length === 0) return result;
     const asOfTime = asOf.getTime();
-    // Try customer-specific first, then default '*'
+    const byProduct = new Map<string, PriceListEntry[]>();
     for (const cid of [customerId, '*']) {
-      const entries = await this.query({
-        constraints: [where('customerId', '==', cid), where('productId', '==', productId), where('isActive', '==', true)],
-      });
-      const candidates = entries.filter((e) => {
-        const from = e.effectiveFrom ? (e.effectiveFrom as unknown as { toDate?: () => Date })?.toDate?.()?.getTime() ?? (e.effectiveFrom as unknown as Date)?.getTime?.() ?? -Infinity : -Infinity;
-        const to = e.effectiveTo ? (e.effectiveTo as unknown as { toDate?: () => Date })?.toDate?.()?.getTime() ?? (e.effectiveTo as unknown as Date)?.getTime?.() ?? Infinity : Infinity;
-        return from <= asOfTime && asOfTime <= to;
-      });
-      if (candidates.length === 1) return candidates[0]!.unitPrice;
-      if (candidates.length > 1) {
-        candidates.sort((a, b) => {
-          const aFrom = a.effectiveFrom ? (a.effectiveFrom as unknown as { toDate?: () => Date })?.toDate?.()?.getTime() ?? 0 : 0;
-          const bFrom = b.effectiveFrom ? (b.effectiveFrom as unknown as { toDate?: () => Date })?.toDate?.()?.getTime() ?? 0 : 0;
-          return bFrom - aFrom;
+      for (let i = 0; i < unique.length; i += 30) {
+        const chunk = unique.slice(i, i + 30);
+        const rows = await this.query({
+          constraints: [
+            where('customerId', '==', cid),
+            where('productId', 'in', chunk),
+            where('isActive', '==', true),
+          ],
         });
-        return candidates[0]!.unitPrice;
+        for (const row of rows) {
+          const list = byProduct.get(row.productId) ?? [];
+          list.push(row);
+          byProduct.set(row.productId, list);
+        }
       }
     }
-    return null;
+    const best = (rows: PriceListEntry[]): number | null => {
+      const candidates = rows.filter((e) => {
+        const from = this.effectiveTime(e.effectiveFrom, Number.NEGATIVE_INFINITY);
+        const to = this.effectiveTime(e.effectiveTo, Number.POSITIVE_INFINITY);
+        return from <= asOfTime && asOfTime <= to;
+      });
+      if (candidates.length === 0) return null;
+      candidates.sort((a, b) => this.effectiveTime(b.effectiveFrom, 0) - this.effectiveTime(a.effectiveFrom, 0));
+      return candidates[0]!.unitPrice;
+    };
+    for (const productId of unique) {
+      const rows = byProduct.get(productId) ?? [];
+      const price = best(rows.filter((e) => e.customerId === customerId)) ?? best(rows.filter((e) => e.customerId === '*'));
+      result.set(productId, price);
+    }
+    return result;
+  }
+
+  /** Resolve the effective unit price for a customer+product at a given date. Falls back to null if no entry matches. */
+  async getEffectivePrice(customerId: string, productId: string, asOf: Date = new Date()): Promise<number | null> {
+    return (await this.getEffectivePrices(customerId, [productId], asOf)).get(productId) ?? null;
   }
 }
 

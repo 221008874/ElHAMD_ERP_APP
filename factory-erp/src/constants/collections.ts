@@ -47,6 +47,7 @@ export const COLLECTIONS = {
   PURCHASE_RETURNS: 'purchase_returns',
   BOMS: 'boms',
   BOM_ACTIVATION_CLAIMS: 'bom_activation_claims',
+  ROUTING_ACTIVATION_CLAIMS: 'routing_activation_claims',
   PRODUCTION_ORDERS: 'production_orders',
   QUOTATIONS: 'quotations',
   SALES_ORDERS: 'sales_orders',

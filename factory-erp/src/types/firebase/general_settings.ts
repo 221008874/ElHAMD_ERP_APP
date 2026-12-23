@@ -13,9 +13,9 @@ export interface GeneralSettings extends Timestamps {
   /** Company tax/CR number */
   taxId?: string;
   /**
-   * @deprecated Managed exclusively from Accounting Settings (`settings/accounting`).
-   * Kept only as legacy data from before the settings split; new saves never
-   * write it and the UI no longer exposes it.
+   * @deprecated Managed exclusively from Accounting Settings
+   * (`accounting_settings/default`). Kept only as legacy data from before the
+   * settings split; new saves never write it and the UI no longer exposes it.
    */
   currency?: string;
   /** Default warehouse ID for new transactions */
@@ -41,8 +41,9 @@ export interface GeneralSettingsUpdate {
   companyNameEn?: string;
   taxId?: string;
   /**
-   * @deprecated Managed exclusively from Accounting Settings (`settings/accounting`).
-   * Kept for backward-compatible reads of legacy documents only.
+   * @deprecated Managed exclusively from Accounting Settings
+   * (`accounting_settings/default`). Kept for backward-compatible reads of
+   * legacy documents only.
    */
   currency?: string;
   defaultWarehouseId?: string;

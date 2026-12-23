@@ -1,4 +1,4 @@
-import { where, doc, serverTimestamp, Timestamp, type QueryConstraint } from 'firebase/firestore';
+import { where, doc, serverTimestamp, Timestamp, deleteField, type QueryConstraint } from 'firebase/firestore';
 import { BaseService, type PaginatedResult } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
@@ -92,6 +92,8 @@ interface ConsumptionFootprint {
   scrappedQuantity?: number;
   totalProductionCost?: number;
   totalMaterialCost?: number;
+  /** Share of `totalMaterialCost` already expensed as scrap (out of WIP). */
+  scrapMaterialCost?: number;
   materialIssueEntryId?: string;
 }
 
@@ -344,9 +346,57 @@ export class ProductionService {
     return startMs <= asOf.getTime() && asOf.getTime() <= endMs;
   }
 
+  /**
+   * Deterministically choose the routing an order runs under when the user did
+   * not pick one.
+   *
+   * `activateRouting` refuses overlapping windows for the same product/plant,
+   * but it has no contention document (a documented race), and a product can
+   * legitimately have several active routings whose windows do not overlap.
+   * `getRoutingsByProduct` carries no `orderBy`, so `find(...)` returned
+   * whichever document Firestore happened to deliver first — two orders raised
+   * on the same day could snapshot different standard costs and build stages
+   * against different work centers. Sorting makes the choice a property of the
+   * data: newest effective window first, then the highest version, then id.
+   */
+  private static pickEffectiveRouting(routings: ProductionRouting[], asOf: Date): ProductionRouting | null {
+    const candidates = routings.filter(
+      (r) => r.status === 'active' && ProductionService.routingWindowCovers(r, asOf),
+    );
+    if (candidates.length === 0) return null;
+    const fromMs = (r: ProductionRouting) => {
+      const ms = toMillis(r.effectiveFrom);
+      return Number.isFinite(ms) ? ms : -Infinity;
+    };
+    const versionRank = (r: ProductionRouting) => String(r.version ?? '');
+    candidates.sort((a, b) => {
+      const byFrom = fromMs(b) - fromMs(a);
+      if (byFrom !== 0 && Number.isFinite(byFrom)) return byFrom;
+      const byVersion = versionRank(b).localeCompare(versionRank(a), undefined, { numeric: true });
+      if (byVersion !== 0) return byVersion;
+      return a.id.localeCompare(b.id);
+    });
+    return candidates[0]!;
+  }
+
   /** `${productId}__${plantId ?? 'global'}` — the single contention doc per product+plant. */
-  private static claimDocId(productId: string, plantId?: string | null): string {
+  static claimDocId(productId: string, plantId?: string | null): string {
     return `${productId}__${plantId ?? 'global'}`;
+  }
+
+  /**
+   * Creation stamps to carry over when a document is rewritten wholesale.
+   *
+   * `ctx.set` is an UPSERT and `stampMeta` fills in a missing `createdAt` /
+   * `createdBy`, so re-setting an existing document (the activation claims are
+   * replaced as a whole array) would otherwise rewrite its creation history with
+   * the current time and user.
+   */
+  private static carriedCreationMeta(existing?: { createdAt?: unknown; createdBy?: unknown } | null): Record<string, unknown> {
+    return {
+      ...(existing?.createdAt ? { createdAt: existing.createdAt } : {}),
+      ...(existing?.createdBy ? { createdBy: existing.createdBy } : {}),
+    };
   }
 
   async createProductionOrder(data: ProductionOrderCreate): Promise<ProductionOrder> {
@@ -408,7 +458,6 @@ export class ProductionService {
       if (lot.status === 'cancelled') throw new Error('لا يمكن إضافة أوامر إلى تشغيلة ملغاة');
     }
 
-    const orderNumber = await documentNumberService.next('PO', COLLECTIONS.PRODUCTION_ORDERS);
     const { startDate, ...rest } = data;
 
     let routing: ProductionRouting | null = null;
@@ -438,13 +487,23 @@ export class ProductionService {
     } else {
       const routings = await routingService.getRoutingsByProduct(data.productId);
       const asOf = startDate ?? new Date();
-      routing = routings.find((r) => r.status === 'active' && ProductionService.routingWindowCovers(r, asOf)) ?? null;
+      routing = ProductionService.pickEffectiveRouting(routings, asOf);
     }
 
     // A transaction (not a batch) because تشغيلة membership must READ the lot
     // document in the same atomic unit as the order write — and Firestore
     // transactions require every read to happen BEFORE the first write, so the
     // lot re-read is hoisted to the top of the operation below.
+    //
+    // The order number is requested HERE, after every validation above. It is
+    // still consumed before the transaction (the counter is its own transaction
+    // and cannot join this one), so a transaction that ultimately fails leaves a
+    // gap in the sequence. Gapless numbering would require generating it inside
+    // the order transaction, which the counter design does not allow; a gap is
+    // preferable to a duplicate. Moving it below the last refusal keeps the
+    // window as small as it can be.
+    const orderNumber = await documentNumberService.next('PO', COLLECTIONS.PRODUCTION_ORDERS);
+
     return runBusinessTransaction({
       operation: async (ctx) => {
         // READ phase — re-read the lot INSIDE the transaction so a concurrent
@@ -647,6 +706,15 @@ export class ProductionService {
           throw new Error('Only approved orders can be started');
         }
 
+        // READ phase: the stage we are about to start is re-read inside the
+        // transaction BEFORE any write. The pre-transaction `firstPending`
+        // snapshot could be stale (another operator completing/skipping it),
+        // and the update below is unconditional in status terms.
+        const firstStageRef = firstPending
+          ? ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, firstPending.id)
+          : null;
+        const firstStageSnap = firstStageRef ? await ctx.get(firstStageRef) : null;
+
         // READ phase (before the first write): re-verify the recipe and read the
         // stock levels + any existing hold.
         if (reservation) {
@@ -674,8 +742,9 @@ export class ProductionService {
           updatedBy: ctx.userId,
         });
 
-        if (firstPending) {
-          ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, firstPending.id), {
+        const freshFirstStage = firstStageSnap?.data() as { status?: string } | undefined;
+        if (firstStageRef && freshFirstStage?.status === 'pending') {
+          ctx.update(firstStageRef, {
             status: 'in_progress',
             startedAt: serverTimestamp(),
           });
@@ -801,13 +870,19 @@ async completeProduction(
       throw new Error('Only processing or partially completed orders can be completed');
     }
     if (order.shortClosed) throw new Error('Production order was short-closed and cannot be completed');
-    if (!(producedQuantity > 0)) throw new Error('Produced quantity must be positive');
 
     const scrapQty = opts.scrapQuantity ?? 0;
     const reworkQty = opts.reworkQuantity ?? 0;
     if (scrapQty < 0 || reworkQty < 0) throw new Error('Scrap and rework quantities cannot be negative');
     if (scrapQty > 0 && !opts.scrapReason?.trim()) {
       throw new Error('A scrap reason is required when recording scrap');
+    }
+    // A completion must record SOMETHING: good output or scrap. Refusing an
+    // all-scrap batch used to leave the operator no path at all: the material
+    // was consumed but could not be expensed, and the order could neither be
+    // completed (no good output) nor short-closed (WIP appears stranded).
+    if (!(producedQuantity > 0) && scrapQty === 0) {
+      throw new Error('Record good output or scrap: produced quantity and scrap quantity cannot both be zero');
     }
     const priorProduced = order.producedQuantity ?? 0;
     if (priorProduced + producedQuantity - order.quantity > 1e-9) {
@@ -824,10 +899,13 @@ async completeProduction(
     // both `shortClose` and `cancel` refuse an order that has consumed anything,
     // the misstatement could never be unwound.
     //
-    // A batch legitimately scraps more than it yields good output (a 10 kg batch
-    // yielding 8 kg good + 3 kg scrap), so the bound is the whole order quantity
-    // less what has already been accounted for — good AND scrap — not just the
-    // good-output remainder.
+    // The budget is measured against what EARLIER completions accounted for
+    // (good AND scrap). The good quantity of THIS call is deliberately NOT
+    // subtracted: a batch legitimately accounts for more than its nominal unit
+    // count (a 10 kg batch yielding 8 kg good + 3 kg scrap consumes 11 kg), so
+    // `produced + scrap` may exceed the order quantity while each figure on its
+    // own stays inside its own guard. The bound here only stops scrap from
+    // running away beyond the entire order.
     const priorScrapped = order.scrappedQuantity ?? 0;
     const unaccounted = order.quantity - priorProduced - priorScrapped;
     if (scrapQty > unaccounted + 1e-9) {
@@ -891,6 +969,12 @@ async completeProduction(
     );
 
     const { id: finishedStockLevelId } = await InventoryTransactionService.resolveStockLevelId(order.productId, warehouseId);
+
+    // Identity for the finished-goods level when this completion creates it for
+    // the first time. A level written with blank name/code degrades every
+    // product label that lists it, and the receipt is the only creation site.
+    const finishedProduct = await new BaseService<{ id: string; name?: string; code?: string }>(COLLECTIONS.PRODUCTS)
+      .getById(order.productId);
 
     // ── Material hold to draw against ─────────────────────────────────
     //
@@ -1041,12 +1125,24 @@ async completeProduction(
     // excluded — it is expensed separately below, not carried into inventory.
     const totalProductionCost = goodMaterialCost + totalLaborCost + totalOverheadCost;
 
+    // Value actually capitalised into finished goods. An all-scrap completion
+    // receives no FG at all, so its conversion cost is expensed with the scrap
+    // below rather than left in WIP with nothing to absorb it (and no FG to
+    // carry a variance against).
+    const capitalizedProductionCost = producedQuantity > 0 ? totalProductionCost : 0;
+    const scrapExpenseAmount = roundCost(
+      scrapMaterialCost + (producedQuantity > 0 ? 0 : totalLaborCost + totalOverheadCost),
+    );
+
     const cumulativeMaterialCost = priorMaterialCost + totalMaterialCost;
     const cumulativeLaborCost = priorLaborCost + totalLaborCost;
     const cumulativeOverheadCost = priorOverheadCost + totalOverheadCost;
     const cumulativeActualCost = cumulativeMaterialCost + cumulativeLaborCost + cumulativeOverheadCost;
 
-    if (order.expectedProductionCost != null) {
+    // An all-scrap completion books no FG and posts no FG variance (the whole
+    // cost is expensed as scrap), so the order's running variance is left
+    // untouched rather than advanced to a figure the ledger never received.
+    if (producedQuantity > 0 && order.expectedProductionCost != null) {
       try {
         const varianceResult = await productionVarianceService.computeProductionVariance(id, {
           materialCost: cumulativeMaterialCost,
@@ -1102,11 +1198,12 @@ async completeProduction(
       // The material consumed on units that did not survive production. Expensed
       // out of WIP in the period it was destroyed, so it can no longer ride
       // into FG inventory and out to COGS whenever those goods happen to sell.
-      ...(scrapMaterialCost > 0 ? [{ name: 'Production Scrap (F5s)', eventType: 'PRODUCTION_SCRAP' as const, data: { orderNumber: order.orderNumber, amount: scrapMaterialCost, costCenterId, scrapQuantity: scrapQty, producedQuantity } }] : []),
+      ...(scrapExpenseAmount > 0 ? [{ name: 'Production Scrap (F5s)', eventType: 'PRODUCTION_SCRAP' as const, data: { orderNumber: order.orderNumber, amount: scrapExpenseAmount, costCenterId, scrapQuantity: scrapQty, producedQuantity } }] : []),
       ...(order.routingId && totalLaborCost > 0 ? [{ name: 'Labor Absorption (F2)', eventType: 'LABOR_ABSORPTION' as const, data: { orderNumber: order.orderNumber, amount: totalLaborCost, costCenterId, stages: [] } }] : []),
       ...(order.routingId && totalOverheadCost > 0 ? [{ name: 'Overhead Absorption (F3)', eventType: 'OVERHEAD_ABSORPTION' as const, data: { orderNumber: order.orderNumber, amount: totalOverheadCost, costCenterId, stages: [] } }] : []),
-      ...(totalProductionCost > 0 ? [{ name: 'Finished Goods Receipt (F4)', eventType: 'FINISHED_GOODS_RECEIPT' as const, data: { orderNumber: order.orderNumber, amount: totalProductionCost, producedQuantity, costCenterId } }] : []),
-      ...(order.expectedProductionCost != null && varianceMovement !== 0 ? [{ name: 'Production Variance (F5)', eventType: 'PRODUCTION_VARIANCE' as const, data: { orderNumber: order.orderNumber, amount: varianceMovement, costCenterId, actualTotalCost: cumulativeActualCost, expectedTotalCost: order.expectedProductionCost ?? 0, direction: varianceMovement >= 0 ? 'unfavorable' as const : 'favorable' as const } }] : []),
+      ...(capitalizedProductionCost > 0 ? [{ name: 'Finished Goods Receipt (F4)', eventType: 'FINISHED_GOODS_RECEIPT' as const, data: { orderNumber: order.orderNumber, amount: capitalizedProductionCost, producedQuantity, costCenterId } }] : []),
+      // No FG, no FG variance: an all-scrap completion has nothing to carry it.
+      ...(producedQuantity > 0 && order.expectedProductionCost != null && varianceMovement !== 0 ? [{ name: 'Production Variance (F5)', eventType: 'PRODUCTION_VARIANCE' as const, data: { orderNumber: order.orderNumber, amount: varianceMovement, costCenterId, actualTotalCost: cumulativeActualCost, expectedTotalCost: order.expectedProductionCost ?? 0, direction: varianceMovement >= 0 ? 'unfavorable' as const : 'favorable' as const } }] : []),
     ];
 
     // Resolve all accounting lines outside the transaction
@@ -1245,6 +1342,12 @@ async completeProduction(
         // asserted for the same reason — otherwise a stale scrap split could be
         // written on top of a concurrent completion's.
         sameNumber('scrapMaterialCost', orderData.scrapMaterialCost, priorScrapMaterialCost);
+        // Quantities too: `workedRatio` (the conversion-cost proration) and the
+        // cumulative scrap split were computed from the outside read. A
+        // concurrent completion that moved them makes those figures describe a
+        // state that no longer exists, exactly like a stale cost.
+        sameNumber('producedQuantity', orderData.producedQuantity, priorProduced);
+        sameNumber('scrappedQuantity', orderData.scrappedQuantity, priorScrapped);
         if (costBasisDrift.length > 0) {
           throw new Error(
             `Cost basis changed while this completion was being prepared (${costBasisDrift.join('; ')}) — `
@@ -1358,7 +1461,13 @@ async completeProduction(
           // "available" stock it already holds. Everything it draws beyond its
           // own hold is still measured against genuinely unreserved stock.
           const reservedNow = InventoryTransactionService.num(data.reservedQuantity);
-          const coveredByHold = Math.min(holdCovered.get(item.item.productId) ?? 0, item.requiredQty);
+          // The hold can only cover what the stock level actually carries as
+          // reserved. Ownership comes from the reservation document (the shared
+          // counter cannot say whose hold is whose), but the counter is what the
+          // availability identity is built on: if it is stale or short, the
+          // uncovered remainder must pass the availability check below rather
+          // than be credited to this order and drive quantity negative.
+          const coveredByHold = Math.min(holdCovered.get(item.item.productId) ?? 0, item.requiredQty, Math.max(0, reservedNow));
           const heldNow = InventoryTransactionService.num(data.quarantinedQuantity) + InventoryTransactionService.num(data.blockedQuantity);
           const availableNow = typeof data.availableQuantity === 'number'
             ? data.availableQuantity
@@ -1382,7 +1491,12 @@ async completeProduction(
           ctx.update(levelRef, {
             quantity: quantityNow - item.requiredQty,
             reservedQuantity: reservedAfter,
-            availableQuantity: (quantityNow - item.requiredQty) - reservedAfter - heldNow,
+            availableQuantity: InventoryTransactionService.availableOf({
+              quantity: quantityNow - item.requiredQty,
+              reservedQuantity: reservedAfter,
+              quarantinedQuantity: data.quarantinedQuantity,
+              blockedQuantity: data.blockedQuantity,
+            }),
           });
         }
 
@@ -1399,43 +1513,56 @@ async completeProduction(
         }
 
         // 2. Finished goods receipt
-        const finishedRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, finishedStockLevelId);
-        const finishedData = finishedSnap.data();
-        if (!finishedData) {
-          ctx.set(finishedRef, {
+        //
+        // Skipped entirely for an all-scrap completion (produced 0): receiving 0
+        // units would write a meaningless zero movement, and F4 is not posted
+        // either. The conversion cost of those units is expensed with the scrap.
+        if (producedQuantity > 0) {
+          const finishedRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, finishedStockLevelId);
+          const finishedData = finishedSnap.data();
+          if (!finishedData) {
+            ctx.set(finishedRef, {
+              productId: order.productId,
+              warehouseId,
+              productName: finishedProduct?.name ?? '',
+              productCode: finishedProduct?.code ?? '',
+              quantity: producedQuantity,
+              reservedQuantity: 0,
+              availableQuantity: producedQuantity,
+              quarantinedQuantity: 0,
+              blockedQuantity: 0,
+              minimumStockLevel: 0,
+            });
+          } else {
+            const fgQuantity = finishedData.quantity as number;
+            const fgReserved = InventoryTransactionService.num(finishedData.reservedQuantity);
+            const fgNew = fgQuantity + producedQuantity;
+            if (!allowNegativeStock && fgNew < 0) {
+              throw new Error(
+                `Stock quantity cannot be negative for product ${order.productId}. Current: ${finishedData.quantity}, delta: ${producedQuantity}`
+              );
+            }
+            ctx.update(finishedRef, {
+              quantity: fgNew,
+              availableQuantity: InventoryTransactionService.availableOf({
+                quantity: fgNew,
+                reservedQuantity: fgReserved,
+                quarantinedQuantity: finishedData.quarantinedQuantity,
+                blockedQuantity: finishedData.blockedQuantity,
+              }),
+            });
+          }
+
+          InventoryTransactionService.createMovement(ctx, {
             productId: order.productId,
             warehouseId,
-            productName: '',
-            productCode: '',
+            movementType: 'in',
             quantity: producedQuantity,
-            reservedQuantity: 0,
-            availableQuantity: producedQuantity,
-            quarantinedQuantity: 0,
-            blockedQuantity: 0,
-            minimumStockLevel: 0,
+            referenceType: 'production_order',
+            referenceId: id,
+            notes: `إنتاج من الأمر ${order.orderNumber}`,
           });
-        } else {
-          const fgQuantity = finishedData.quantity as number;
-          const fgReserved = InventoryTransactionService.num(finishedData.reservedQuantity);
-          const fgHeld = InventoryTransactionService.num(finishedData.quarantinedQuantity) + InventoryTransactionService.num(finishedData.blockedQuantity);
-          const fgNew = fgQuantity + producedQuantity;
-          if (!allowNegativeStock && fgNew < 0) {
-            throw new Error(
-              `Stock quantity cannot be negative for product ${order.productId}. Current: ${finishedData.quantity}, delta: ${producedQuantity}`
-            );
-          }
-          ctx.update(finishedRef, { quantity: fgNew, availableQuantity: fgNew - fgReserved - fgHeld });
         }
-
-        InventoryTransactionService.createMovement(ctx, {
-          productId: order.productId,
-          warehouseId,
-          movementType: 'in',
-          quantity: producedQuantity,
-          referenceType: 'production_order',
-          referenceId: id,
-          notes: `إنتاج من الأمر ${order.orderNumber}`,
-        });
 
         // 2. Upsert all account balances for F1-F5 (single read-then-write phase)
         // Add dummy IDs for balance upsert (JournalLine requires id field)
@@ -1521,13 +1648,13 @@ async completeProduction(
           totalMaterialCost: (orderData.totalMaterialCost ?? 0) + totalMaterialCost,
           totalLaborCost: (orderData.totalLaborCost ?? 0) + totalLaborCost,
           totalOverheadCost: (orderData.totalOverheadCost ?? 0) + totalOverheadCost,
-          totalProductionCost: (orderData.totalProductionCost ?? 0) + totalProductionCost,
-          unitCost: newProducedTotal > 0 ? roundCost(((orderData.totalProductionCost ?? 0) + totalProductionCost) / newProducedTotal) : 0,
+          totalProductionCost: (orderData.totalProductionCost ?? 0) + capitalizedProductionCost,
+          unitCost: newProducedTotal > 0 ? roundCost(((orderData.totalProductionCost ?? 0) + capitalizedProductionCost) / newProducedTotal) : 0,
           // Assigned, NOT accumulated: `productionVariance` already carries the
           // order's running variance (cumulative actual vs the progress-rated
           // expected cost), so adding the prior figure would double-count every
           // completion after the first.
-          productionVariance,
+          productionVariance: producedQuantity > 0 ? productionVariance : priorVariance,
           materialIssueEntryId: entryIdMap.materialIssueEntryId ?? orderData.materialIssueEntryId,
           laborEntryId: entryIdMap.laborEntryId ?? orderData.laborEntryId,
           overheadEntryId: entryIdMap.overheadEntryId ?? orderData.overheadEntryId,
@@ -1571,20 +1698,30 @@ async completeProduction(
         });
 
         // تشغيلة bookkeeping (WRITE phase): this completion's exact component
-        // consumption (waste included — the same arithmetic as the stock
-        // decrements above) is deducted from the lot's cumulative issued
-        // weights. Written additively and never substituted into the stock
-        // path: stock, WIP and the F1 entry above remain the single source of
-        // consumption truth, while the lot tracks what remains of the machine
+        // consumption (waste included) is deducted from the lot's cumulative
+        // issued weights. Written additively and never substituted into the
+        // stock path: stock, WIP and the F1 entry above remain the single source
+        // of consumption truth, while the lot tracks what remains of the machine
         // load. A member without an allocation row (legacy attach) advances
         // the lot without a component deduction.
+        //
+        // The lot's lines are in the BOM line's RECIPE unit (a member's
+        // allocation comes from `lotAllocatedQuantities`, and operators enter
+        // the machine charge in that same unit), while `consumptionItems` are
+        // aggregated in the component's STOCK unit. Dividing by the resolved
+        // stock-unit factor converts the draw back to the recipe unit before it
+        // is subtracted — without it a gram-authored line against kg-held stock
+        // deducted 1000× too little from the lot.
         if (freshLot && lotRef) {
           const issuedNow = (freshLot.issuedQuantities ?? freshLot.plannedQuantities ?? [])
             .map((line) => ({ ...line }));
           const byProduct = new Map(issuedNow.map((line) => [line.productId, line]));
           for (const ci of consumptionItems) {
             const line = byProduct.get(ci.item.productId);
-            if (line) line.quantity = Math.round((line.quantity - ci.requiredQty) * 1e6) / 1e6;
+            if (!line) continue;
+            const stockUnitFactor = unitFactorByProduct.get(ci.item.productId) ?? 1;
+            const recipeQuantity = stockUnitFactor !== 0 ? ci.requiredQty / stockUnitFactor : ci.requiredQty;
+            line.quantity = Math.round((line.quantity - recipeQuantity) * 1e6) / 1e6;
           }
           ctx.update(lotRef, {
             issuedQuantities: issuedNow,
@@ -1914,7 +2051,7 @@ async completeProduction(
           version: data.version?.trim() || fresh.version,
           ...(data.name !== undefined ? { name: data.name.trim() } : {}),
           ...(data.notes !== undefined ? { notes: data.notes } : {}),
-          ...(data.plantId !== undefined ? { plantId: nextPlantId } : {}),
+          ...(data.plantId !== undefined ? { plantId: nextPlantId ?? deleteField() } : {}),
           effectiveFrom: nextFrom,
           effectiveTo: nextTo,
           updatedAt: serverTimestamp(),
@@ -1936,12 +2073,14 @@ async completeProduction(
           const survivingOld = oldClaims.filter((c) => c.bomId !== id);
           if (oldClaimDoc) {
             ctx.set(oldClaimRef, {
+              ...ProductionService.carriedCreationMeta(oldClaimDoc),
               productId: fresh.productId,
               plantId: (fresh.plantId ?? null) as string | null,
               claims: survivingOld,
             });
           }
           ctx.set(newClaimRef, {
+            ...ProductionService.carriedCreationMeta(claimMoved ? newClaimDoc : oldClaimDoc),
             productId: fresh.productId,
             plantId: (nextPlantId ?? null) as string | null,
             claims: [...survivingOld.filter((c) => c.bomId !== id), movedEntry],
@@ -2026,6 +2165,7 @@ async completeProduction(
 
         // WRITE phase — claim doc and BOM flip in one commit.
         ctx.set(claimRef, {
+          ...ProductionService.carriedCreationMeta(claimDoc),
           productId: bom.productId,
           plantId: bom.plantId ?? null,
           claims: [
@@ -2142,6 +2282,7 @@ async completeProduction(
         ctx.update(ref, { status: 'archived', updatedAt: serverTimestamp() });
         for (const release of releases) {
           ctx.set(release.ref, {
+            ...ProductionService.carriedCreationMeta(release.doc),
             productId: release.doc.productId,
             plantId: release.doc.plantId ?? null,
             claims: release.remaining,
@@ -2195,6 +2336,12 @@ async completeProduction(
     // only the UNPRODUCED remainder is abandoned. What it must never do is close
     // an order whose cost is booked with no output at all — that is WIP stranded
     // with nothing to offset it, and it needs a manual reversal instead.
+    //
+    // No F5 variance entry is posted here, deliberately: the variance is rated
+    // on PROGRESS (worked quantity / ordered quantity) and short-close advances
+    // no quantity, so the last completion already posted every movement that
+    // exists. The expected cost of the abandoned remainder is simply never
+    // incurred, which is why it needs no offsetting entry either.
     if (ProductionService.hasStrandedWip(order)) {
       throw ProductionService.strandedWipError(order);
     }
@@ -2222,7 +2369,7 @@ async completeProduction(
         const data = snap.data() as {
           status?: string; shortClosed?: boolean;
           quantity?: number; producedQuantity?: number; scrappedQuantity?: number;
-          totalProductionCost?: number; totalMaterialCost?: number; materialIssueEntryId?: string;
+          totalProductionCost?: number; totalMaterialCost?: number; scrapMaterialCost?: number; materialIssueEntryId?: string;
         } | undefined;
         if (!data) throw new Error('Production order not found');
         if (data.status !== 'processing' && data.status !== 'partially_completed') {
@@ -2314,9 +2461,18 @@ async completeProduction(
   }
 
   private static hasStrandedWip(order: ConsumptionFootprint): boolean {
+    // Material already expensed as scrap does not sit in WIP: the scrap entry
+    // credits WIP for it. Without subtracting it, an all-scrap completion (which
+    // books material and expenses all of it, producing nothing) still looked
+    // like stranded WIP and permanently blocked short-close.
+    const unexpensedMaterial = Math.max(
+      0,
+      (order.totalMaterialCost ?? 0) - (order.scrapMaterialCost ?? 0),
+    );
     const booked = (order.totalProductionCost ?? 0) > 0
-      || (order.totalMaterialCost ?? 0) > 0
-      || !!order.materialIssueEntryId;
+      || unexpensedMaterial > 0
+      // Legacy order with a posted issue but no cost fields recorded.
+      || (!!order.materialIssueEntryId && (order.totalMaterialCost ?? 0) === 0);
     return booked && (order.producedQuantity ?? 0) <= 0;
   }
 

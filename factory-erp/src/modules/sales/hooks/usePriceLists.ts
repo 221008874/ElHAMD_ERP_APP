@@ -1,16 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { priceListService } from '../../../services/PriceListService';
 import type { PriceListEntryCreate } from '../../../types/firebase/price_lists';
-import { useToast } from '../../../components/feedback/toast/Toast';
-import { toUserMessage } from '../../../lib/errorMessages';
-
-// Fired fire-and-forget from an inline action button, so the hook surfaces
-// failures itself. useToast no-ops outside the provider.
-function useMutationErrorToast() {
-  const { toast } = useToast();
-  return (e: unknown) =>
-    toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'حدث خطأ غير متوقع' }) });
-}
 
 export function usePriceLists() {
   return useQuery({
@@ -29,10 +19,10 @@ export function useCreatePriceEntry() {
 
 export function useSetPriceActive() {
   const qc = useQueryClient();
-  const onError = useMutationErrorToast();
+  // No onError toast here: the page that fires this owns the message (and it
+  // would otherwise show the same failure twice).
   return useMutation({
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => priceListService.setActive(id, isActive),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['sales', 'priceLists'] }),
-    onError,
   });
 }

@@ -55,6 +55,7 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { registerNumber, toInputDate } from '../../../lib/formNumber';
 import type { SupplierInvoice, SupplierInvoiceStatus, ThreeWayMatchResult } from '../../../types/firebase';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
+import { procurementService } from '../../../services/ProcurementService';
 import { useSelectedReferences } from '../../../hooks/useReferenceOptions';
 import { costCenterService } from '../../../services/CostCenterService';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
@@ -468,6 +469,17 @@ export default function SupplierInvoicesPage() {
   const watchedGRs = form.watch('goodsReceiptIds');
   const watchedCC = form.watch('costCenterId');
 
+  // The PO picker read is capped and search-scoped, so the PO currently held by
+  // the form can sit outside the loaded page. Without this, the SelectField
+  // renders its placeholder while still holding the value and the selection is
+  // silently lost on the next save.
+  const poRowsWithSelected = useSelectedReferences({
+    rows: purchaseOrders,
+    ids: [watchedPO],
+    service: procurementService.purchaseOrders,
+    collection: 'purchaseOrders',
+  });
+
   /**
    * Selecting a purchase order loads the lines it can still be invoiced for.
    *
@@ -543,13 +555,13 @@ export default function SupplierInvoicesPage() {
   // could drift from the query; the only thing left to do is shape the options.
   const poOptions = useMemo(
     () =>
-      purchaseOrders?.map((p) =>
+      poRowsWithSelected?.map((p) =>
         purchaseOrderOption(
           { id: p.id, poNumber: p.poNumber, total: p.total, itemsCount: p.items?.length },
           supplierNameById.get(p.supplierId),
         ),
       ) ?? [],
-    [purchaseOrders, supplierNameById],
+    [poRowsWithSelected, supplierNameById],
   );
   const poOptionsTruncated = purchaseOrderPage?.hasMore ?? false;
   const grOptions = useMemo(() => {

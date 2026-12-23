@@ -88,7 +88,9 @@ const INERT_BY_DESIGN: Record<string, string> = {
   'products:delete': 'products are soft-deleted through products:write',
   'suppliers:delete': 'suppliers are soft-deleted through suppliers:write',
   'maintenance:read': 'maintenance screens gate on assets:read',
-  'reports:read': 'enforced by the /api/reports/export function and the reports:read route, not by Firestore',
+  // `reports:read` used to be here ("enforced by the export function, not by
+  // Firestore"); company_settings now also admits it for the report letterhead,
+  // so it is consulted and the classification was removed.
   'reports:export': 'enforced by the /api/reports/export function, not by Firestore',
 };
 

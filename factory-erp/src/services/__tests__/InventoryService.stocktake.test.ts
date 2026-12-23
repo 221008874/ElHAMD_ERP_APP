@@ -172,6 +172,36 @@ function seedLevels() {
   };
 }
 
+function seedAccounting() {
+  mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
+    default: {
+      id: 'default', autoPostEnabled: true, currency: 'EGP',
+      defaultInventoryAccountId: 'acc-inv',
+      defaultInventoryAdjustmentAccountId: 'acc-adj',
+      createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    },
+  };
+  mockStore.data[COLLECTIONS.ACCOUNTS] = {
+    'acc-inv': {
+      id: 'acc-inv', code: '1140', name: 'Inventory', accountType: 'asset',
+      isGroup: false, allowPosting: true, isActive: true, deletedAt: null,
+      createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    },
+    'acc-adj': {
+      id: 'acc-adj', code: '5900', name: 'Inventory Adjustment', accountType: 'expense',
+      isGroup: false, allowPosting: true, isActive: true, deletedAt: null,
+      createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    },
+  };
+  mockStore.data[COLLECTIONS.FISCAL_PERIODS] = {
+    'fp-1': {
+      id: 'fp-1', name: '2026', status: 'open', granularity: 'year',
+      startDate: new Date('2020-01-01'), endDate: new Date('2099-12-31'),
+      createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    },
+  };
+}
+
 describe('stocktake workflow', () => {
   let service: InventoryService;
   beforeEach(() => {
@@ -204,7 +234,7 @@ describe('stocktake workflow', () => {
 
     // approve must come from a different user (self-approval guard)
     const approver = { ...mockAuthCtx, userId: 'user-2', userEmail: 'u2@t.com' };
-    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approver);
+    vi.mocked(AuthorizationService.requireAllPermissions).mockResolvedValueOnce(approver);
     await service.approveStocktake(take.id);
 
     const approved = await service.stocktakes.getById(take.id);
@@ -217,6 +247,37 @@ describe('stocktake workflow', () => {
     expect(movements).toHaveLength(1);
     expect((movements[0] as any).referenceType).toBe('stocktake');
     expect((movements[0] as any).quantity).toBe(-2);
+  });
+
+  it('posts the inventory value adjustment to the ledger on approve', async () => {
+    mockStore.data[COLLECTIONS.PRODUCTS]!['prod-1']!.costPrice = 12;
+    mockStore.data[COLLECTIONS.PRODUCTS]!['prod-2']!.costPrice = 3;
+    seedAccounting();
+
+    const take = await service.createStocktake({ warehouseId: 'wh-1' });
+    await service.freezeStocktake(take.id);
+    await service.recordStocktakeCounts(take.id, [
+      { productId: 'prod-1', countedQty: 8 },
+      { productId: 'prod-2', countedQty: 6 },
+    ]);
+    const approver = { ...mockAuthCtx, userId: 'user-2', userEmail: 'u2@t.com' };
+    vi.mocked(AuthorizationService.requireAllPermissions).mockResolvedValueOnce(approver);
+
+    await service.approveStocktake(take.id);
+
+    const entries = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, unknown>[];
+    expect(entries).toHaveLength(1);
+    const entry = entries[0]!;
+    expect(entry.status).toBe('posted');
+    expect(entry.sourceDocumentType).toBe('inventory_adjustment');
+    // prod-1: −2 × 12 = −24, prod-2: +1 × 3 = +3 → net −21 (a loss):
+    // Dr Inventory Adjustment 21 / Cr Inventory 21.
+    expect(entry.lines).toEqual([
+      expect.objectContaining({ accountId: 'acc-adj', debit: 21, credit: 0 }),
+      expect.objectContaining({ accountId: 'acc-inv', debit: 0, credit: 21 }),
+    ]);
+    expect(entry.totalDebit).toBe(21);
+    expect(entry.totalCredit).toBe(21);
   });
 
   it('rejects approve by the creator (self-approval)', async () => {
@@ -266,7 +327,7 @@ describe('stocktake workflow', () => {
     level.quantity = 12;
     level.availableQuantity = 12;
     const approver = { ...mockAuthCtx, userId: 'user-2', userEmail: 'u2@t.com' };
-    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approver);
+    vi.mocked(AuthorizationService.requireAllPermissions).mockResolvedValueOnce(approver);
 
     await expect(service.approveStocktake(take.id)).rejects.toThrow(/stock changed after freeze/i);
 
@@ -291,7 +352,7 @@ describe('stocktake workflow', () => {
     await service.freezeStocktake(take.id);
     await service.recordStocktakeCounts(take.id, [{ productId: 'prod-1', countedQty: 2 }]);
     const approver = { ...mockAuthCtx, userId: 'user-2', userEmail: 'u2@t.com' };
-    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approver);
+    vi.mocked(AuthorizationService.requireAllPermissions).mockResolvedValueOnce(approver);
     await expect(service.approveStocktake(take.id)).rejects.toThrow(/below committed/);
     expect((mockStore.data[COLLECTIONS.STOCK_LEVELS]!['lvl-1'] as any).quantity).toBe(10);
   });
@@ -305,7 +366,7 @@ describe('stocktake workflow', () => {
     await service.freezeStocktake(take2.id);
     await service.recordStocktakeCounts(take2.id, [{ productId: 'prod-1', countedQty: 10 }]);
     const approver = { ...mockAuthCtx, userId: 'user-2', userEmail: 'u2@t.com' };
-    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approver);
+    vi.mocked(AuthorizationService.requireAllPermissions).mockResolvedValueOnce(approver);
     await service.approveStocktake(take2.id);
     await expect(service.cancelStocktake(take2.id)).rejects.toThrow(/approved stocktake/);
   });

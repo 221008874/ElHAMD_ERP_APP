@@ -18,6 +18,7 @@ import { priceListService } from './PriceListService';
 import { customersService } from './CustomersService';
 import { REFERENCE_PICKER_MAX_LIMIT } from './referencePicker';
 import { COLLECTIONS } from '../constants/collections';
+import { tryToMillis, type DateLike } from './dateCompatibility';
 import { notifyUsers } from './NotificationFanout';
 import { Permissions } from '../constants/permissions';
 import type { Customer } from '../types/firebase/customers';
@@ -145,6 +146,35 @@ function canonicalizeSalesLine(source: LineItem, incoming: LineItem): LineItem {
     result.unitCost = source.unitCost;
   }
   return result;
+}
+
+/**
+ * The delivery line a return line came from.
+ *
+ * A delivery can repeat a product across lines (a sales order can repeat it),
+ * so matching by product id alone prices every return line from the FIRST one.
+ * Prefer the candidate whose commercial terms the return line was copied from,
+ * and fall back to the first delivered line only when no terms distinguish them.
+ */
+function findDeliverySourceLine(lines: LineItem[], item: LineItem): LineItem | undefined {
+  const candidates = lines.filter((line) => line.productId === item.productId);
+  if (candidates.length <= 1) return candidates[0];
+  const terms = (line: LineItem) => ({
+    unitPrice: line.unitPrice,
+    discountRate: line.discountRate ?? 0,
+    taxRate: line.taxRate ?? 0,
+  });
+  const wanted = terms(item);
+  return (
+    candidates.find((line) => {
+      const t = terms(line);
+      return t.unitPrice === wanted.unitPrice
+        && t.discountRate === wanted.discountRate
+        && t.taxRate === wanted.taxRate;
+    })
+    ?? candidates.find((line) => line.unitPrice === wanted.unitPrice)
+    ?? candidates[0]
+  );
 }
 
 /**
@@ -299,10 +329,8 @@ type QuotationPriceOverride = {
 };
 
 function toDate(value: unknown): Date | null {
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
-  const timestamp = value as { toDate?: () => Date } | null | undefined;
-  const date = timestamp?.toDate?.();
-  return date && !Number.isNaN(date.getTime()) ? date : null;
+  const ms = tryToMillis(value as DateLike);
+  return ms === null ? null : new Date(ms);
 }
 
 function quotationExpiryTime(validUntil: unknown): number {
@@ -506,12 +534,10 @@ export class SalesService {
       }
       const reservation = action.state.reservationSnap.data() as InventoryReservation;
       const reservedNow = InventoryTransactionService.num(action.data.reservedQuantity);
-      const heldNow = InventoryTransactionService.num(action.data.quarantinedQuantity)
-        + InventoryTransactionService.num(action.data.blockedQuantity);
       const reservedQuantity = reservedNow - action.releaseQuantity;
       ctx.update(action.state.stockRef, {
         reservedQuantity,
-        availableQuantity: InventoryTransactionService.num(action.data.quantity) - reservedQuantity - heldNow,
+        availableQuantity: InventoryTransactionService.availableOf({ ...action.data, reservedQuantity }),
       });
       ctx.update(action.state.reservationRef, {
         reservedQuantity: 0,
@@ -685,13 +711,24 @@ export class SalesService {
   } = {}): Promise<PaginatedResult<SalesOrder>> {
     const constraints: QueryConstraint[] = [];
     if (params.status) constraints.push(where('status', '==', params.status));
-    return this.salesOrders.queryPaginated({
+    const page = await this.salesOrders.queryPaginated({
       constraints,
       orderByField: 'createdAt',
       orderDirection: 'desc',
       limitCount: params.pageSize ?? 20,
       cursor: params.cursor,
     });
+    const term = params.search?.trim();
+    if (!term) return page;
+    // Applied to the returned PAGE only (the client SDK cannot do a prefix
+    // search without a composite index) - the parameter used to be accepted and
+    // silently ignored, which made callers believe they had filtered.
+    const lower = term.toLowerCase();
+    return {
+      ...page,
+      data: page.data.filter((order) => order.id === term
+        || [order.soNumber, order.customerId, order.orderedBy, order.status].join(' ').toLowerCase().includes(lower)),
+    };
   }
 
   async getOrdersByCustomer(customerId: string): Promise<SalesOrder[]> {
@@ -705,12 +742,10 @@ export class SalesService {
     items: QuotationItem[],
     asOf = new Date(),
   ): Promise<{ items: QuotationItem[]; overrides: QuotationPriceOverride[] }> {
-    const prices = await Promise.all(
-      items.map((item) => priceListService.getEffectivePrice(customerId, item.productId, asOf)),
-    );
+    const prices = await priceListService.getEffectivePrices(customerId, items.map((item) => item.productId), asOf);
     const overrides: QuotationPriceOverride[] = [];
     const normalized = items.map((item, index) => {
-      const listPrice = prices[index];
+      const listPrice = prices.get(item.productId) ?? null;
       const result: QuotationItem = { ...item };
       if (listPrice == null) {
         delete result.priceListUnitPrice;
@@ -1012,10 +1047,18 @@ export class SalesService {
     });
   }
 
-  /** No over-delivery: cumulative (delivered + incoming) may not exceed ordered. */
+  /**
+   * No over-delivery: every delivery already created (pending, shipped or
+   * completed) plus the incoming one may not exceed the ordered quantity.
+   *
+   * `committed` must include OPEN deliveries, not only completed ones: a
+   * pending delivery has already promised the goods, and counting only
+   * completed ones let two pending deliveries each take the full ordered
+   * quantity.
+   */
   private assertDeliveryWithinOrdered(
     order: SalesOrder,
-    delivered: Map<string, number>,
+    committed: Map<string, number>,
     incoming: Delivery['items'],
   ): void {
     const orderedByProduct = new Map<string, number>();
@@ -1030,13 +1073,35 @@ export class SalesService {
         throw new Error(`Product ${item.productName ?? item.productId} is not on sales order ${order.soNumber}`);
       }
       const orderedQty = orderedByProduct.get(item.productId) ?? 0;
-      const cumulative = (delivered.get(item.productId) ?? 0) + item.quantity;
+      const cumulative = (committed.get(item.productId) ?? 0) + item.quantity;
       if (cumulative - orderedQty > 1e-9) {
         throw new Error(
-          `Over-delivery blocked for ${item.productName ?? item.productId}: ordered ${orderedQty}, already delivered ${delivered.get(item.productId) ?? 0}, incoming ${item.quantity}`,
+          `Over-delivery blocked for ${item.productName ?? item.productId}: ordered ${orderedQty}, already committed ${committed.get(item.productId) ?? 0}, incoming ${item.quantity}`,
         );
       }
     }
+  }
+
+  /**
+   * Every non-cancelled delivery of an order.
+   *
+   * The deliveries are re-read inside the creating transaction so one that was
+   * completed or edited in between is counted with its fresh quantities. A
+   * delivery CREATED concurrently is still invisible (the client SDK cannot run
+   * a query inside a transaction); the deterministic over-delivery cases are
+   * closed here, the simultaneous-create race is documented as residual.
+   */
+  private async readCommittedDeliveryIds(salesOrderId: string): Promise<string[]> {
+    const snap = await getDocs(
+      query(collection(db, COLLECTIONS.DELIVERIES), where('salesOrderId', '==', salesOrderId)),
+    );
+    return snap.docs
+      // Defensive against a historic document: the delivery lifecycle never
+      // produces 'cancelled' (firestore.rules allows pending/shipped/completed
+      // only), but an old or hand-written row that carries it must not be
+      // counted as committed stock.
+      .filter((d) => String((d.data() as Delivery).status) !== 'cancelled')
+      .map((d) => d.id);
   }
 
   async createDelivery(data: DeliveryCreate, opts: { creditOverrideReason?: string } = {}): Promise<Delivery> {
@@ -1049,7 +1114,6 @@ export class SalesService {
     if (!salesOrderId) {
       throw new Error('Delivery requires a linked sales order');
     }
-    const delivered = await this.getDeliveredByProduct(salesOrderId);
     const creditOverrideReason = opts.creditOverrideReason?.trim() || undefined;
 
     const deliveryNumber = await documentNumberService.next('DEL');
@@ -1061,6 +1125,7 @@ export class SalesService {
       if (!order) {
         throw new Error('Sales order not found');
       }
+      const committedDeliveryIds = await this.readCommittedDeliveryIds(salesOrderId);
       creditReservation = await customerInvoiceService.reserveCustomerCredit(order.customerId, order.total, {
         excludeOrderId: order.id,
         overrideReason: creditOverrideReason,
@@ -1111,10 +1176,23 @@ export class SalesService {
           if (freshOrder.status !== 'approved' && freshOrder.status !== 'partially_delivered') {
             throw new Error('Deliveries can only be created against an approved sales order');
           }
-          this.assertDeliveryWithinOrdered(freshOrder, delivered, data.items);
+          const committed = new Map<string, number>();
+          const committedSnaps = await Promise.all(
+            committedDeliveryIds.map((deliveryId) => ctx.get(ctx.docRef(COLLECTIONS.DELIVERIES, deliveryId))),
+          );
+          for (const committedSnap of committedSnaps) {
+            const committedData = committedSnap.data() as Delivery | undefined;
+            // See readCommittedDeliveryIds: 'cancelled' is outside the delivery
+            // lifecycle but tolerated for a historic document.
+            if (!committedData || String(committedData.status) === 'cancelled') continue;
+            for (const item of committedData.items ?? []) {
+              committed.set(item.productId, (committed.get(item.productId) ?? 0) + item.quantity);
+            }
+          }
+          this.assertDeliveryWithinOrdered(freshOrder, committed, data.items);
 
           const deliveryItems = await Promise.all(data.items.map(async (item) => {
-            const sourceLine = freshOrder.items.find((orderItem) => orderItem.productId === item.productId);
+            const sourceLine = findDeliverySourceLine(freshOrder.items, item);
             if (!sourceLine) {
               throw new Error(`Product ${item.productName ?? item.productId} is not on sales order ${freshOrder.soNumber}`);
             }
@@ -1365,8 +1443,6 @@ export class SalesService {
         }
 
         for (const update of stockUpdates) {
-          const heldNow = InventoryTransactionService.num(update.stockData.quarantinedQuantity)
-            + InventoryTransactionService.num(update.stockData.blockedQuantity);
           ctx.set(update.reservationRef, {
             id: update.state.line.reservationId,
             salesOrderId: id,
@@ -1382,9 +1458,10 @@ export class SalesService {
           });
           ctx.update(update.state.stockRef, {
             reservedQuantity: update.reservedQuantity,
-            availableQuantity: InventoryTransactionService.num(update.stockData.quantity)
-              - update.reservedQuantity
-              - heldNow,
+            availableQuantity: InventoryTransactionService.availableOf({
+              ...update.stockData,
+              reservedQuantity: update.reservedQuantity,
+            }),
           });
         }
 
@@ -1943,13 +2020,15 @@ export class SalesService {
           }
           const quantityNow = InventoryTransactionService.num(stockData.quantity);
           const reservedNow = InventoryTransactionService.num(stockData.reservedQuantity);
-          const heldNow = InventoryTransactionService.num(stockData.quarantinedQuantity)
-            + InventoryTransactionService.num(stockData.blockedQuantity);
           const reservedQuantity = reservedNow - ownedRelease;
           ctx.update(state.stockRef, {
             quantity: quantityNow - state.line.quantity,
             reservedQuantity,
-            availableQuantity: (quantityNow - state.line.quantity) - reservedQuantity - heldNow,
+            availableQuantity: InventoryTransactionService.availableOf({
+              ...stockData,
+              quantity: quantityNow - state.line.quantity,
+              reservedQuantity,
+            }),
           });
         }
 
@@ -2031,7 +2110,22 @@ export class SalesService {
           for (const line of (soData as SalesOrder).items ?? []) {
             orderedByProduct.set(line.productId, (orderedByProduct.get(line.productId) ?? 0) + line.quantity);
           }
-          const cumulative = new Map(priorDelivered);
+          // Cumulative delivered per product is PERSISTED on the order and
+          // updated inside this transaction, so two deliveries completing at
+          // the same time serialize on the order document instead of each
+          // missing the other (which left a fully delivered order stuck at
+          // `partially_delivered`). Legacy orders without the map are seeded
+          // from completed deliveries; the first write creates it, and any
+          // concurrent completion then merges with the persisted value on retry.
+          const cumulative = new Map<string, number>();
+          const persisted = (soData as SalesOrder).deliveredByProduct;
+          if (persisted) {
+            for (const [productId, quantity] of Object.entries(persisted)) {
+              cumulative.set(productId, Number(quantity) || 0);
+            }
+          } else {
+            for (const [productId, quantity] of priorDelivered) cumulative.set(productId, quantity);
+          }
           for (const item of delivery.items) {
             cumulative.set(item.productId, (cumulative.get(item.productId) ?? 0) + item.quantity);
           }
@@ -2040,6 +2134,7 @@ export class SalesService {
           );
           ctx.update(soRef, {
             status: allDelivered ? 'completed' : 'partially_delivered',
+            deliveredByProduct: Object.fromEntries(cumulative),
             ...(allDelivered ? {
               completedBy: ctx.userId,
               completedAt: serverTimestamp(),
@@ -2585,11 +2680,39 @@ export class SalesService {
    * written here — decrement happens once at delivery completion, so a
    * pick can never double-decrement.
    */
+  /**
+   * Which pick line a pick applies to.
+   *
+   * A pick list can carry the SAME product on several lines (a sales order or
+   * delivery may repeat a product line). Updating every line with that product
+   * would record one physical pick against all of them, so line identity is
+   * explicit: callers pass `lineIndex`, and without one a product that appears
+   * more than once is refused rather than guessed.
+   */
+  private resolvePickLineIndex(lines: PickListLine[], productId: string, lineIndex?: number): number {
+    const matches = lines
+      .map((line, index) => ({ line, index }))
+      .filter(({ line }) => line.productId === productId);
+    if (matches.length === 0) throw new Error(`Product ${productId} is not on pick list`);
+    if (lineIndex != null) {
+      if (!matches.some(({ index }) => index === lineIndex)) {
+        throw new Error(`Pick line ${lineIndex + 1} does not contain product ${productId}`);
+      }
+      return lineIndex;
+    }
+    if (matches.length > 1) {
+      throw new Error(
+        `Product ${productId} appears on ${matches.length} pick lines; a line index is required to pick it`,
+      );
+    }
+    return matches[0]!.index;
+  }
+
   async pickLine(
     pickId: string,
     productId: string,
     quantity: number,
-    opts: { binId?: string; lotId?: string; serialNumberId?: string } = {},
+    opts: { lineIndex?: number; binId?: string; lotId?: string; serialNumberId?: string } = {},
   ): Promise<void> {
     if (!(quantity > 0)) throw new Error('Pick quantity must be positive');
     const pick = await this.pickLists.getById(pickId);
@@ -2599,8 +2722,8 @@ export class SalesService {
     }
     await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
 
-    const currentLine = pick.lines.find((line) => line.productId === productId);
-    if (!currentLine) throw new Error(`Product ${productId} is not on pick list`);
+    const targetIndex = this.resolvePickLineIndex(pick.lines, productId, opts.lineIndex);
+    const currentLine = pick.lines[targetIndex]!;
     const lotId = opts.lotId ?? currentLine.lotId;
     const serialNumberId = opts.serialNumberId
       ?? (currentLine.serialNumberIds?.length === 1 ? currentLine.serialNumberIds[0] : undefined);
@@ -2625,6 +2748,7 @@ export class SalesService {
         if (data.status !== 'draft' && data.status !== 'picking') {
           throw new Error('Only draft or picking lists can be picked');
         }
+        const freshIndex = this.resolvePickLineIndex(data.lines, productId, opts.lineIndex);
         const levelSnap = await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId));
         const lotSnap = lotId ? await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LOTS, lotId)) : null;
         const serialSnap = serialNumberId ? await ctx.get(ctx.docRef(COLLECTIONS.SERIAL_NUMBERS, serialNumberId)) : null;
@@ -2644,14 +2768,11 @@ export class SalesService {
           throw new Error(`Selected serial ${serialNumberId} is not available for ${productId}`);
         }
 
-        const lines = data.lines.map((line) => {
-          if (line.productId !== productId) return line;
+        const lines = data.lines.map((line, index) => {
+          if (index !== freshIndex) return line;
           const picked = (line.pickedQty ?? 0) + quantity;
           if (picked - line.requiredQty > 1e-9) {
             throw new Error(`Pick exceeds required quantity for ${line.productName ?? productId}: required ${line.requiredQty}, already picked ${line.pickedQty ?? 0}`);
-          }
-          if (picked - onHand > 1e-9) {
-            throw new Error(`Pick exceeds on-hand stock for ${line.productName ?? productId}: on hand ${onHand}`);
           }
           const lotAllocationMap = new Map(
             getLineLotAllocations(line).map((allocation) => [allocation.lotId, allocation.quantity]),
@@ -2684,8 +2805,13 @@ export class SalesService {
             ...(serialNumberIds ? { serialNumberIds } : {}),
           };
         });
-        if (!data.lines.some((l) => l.productId === productId)) {
-          throw new Error(`Product ${productId} is not on pick list`);
+        // Aggregate across every line of this product: two lines of the same
+        // product can each be within on-hand while together exceeding it.
+        const pickedTotal = lines
+          .filter((line) => line.productId === productId)
+          .reduce((sum, line) => sum + (line.pickedQty ?? 0), 0);
+        if (pickedTotal - onHand > 1e-9) {
+          throw new Error(`Pick exceeds on-hand stock for ${productId}: on hand ${onHand}, picked total ${pickedTotal}`);
         }
         ctx.update(ref, { lines, status: 'picking', updatedAt: serverTimestamp() });
         ctx.addAuditEntry('PICK_LINE', COLLECTIONS.PICK_LISTS, pickId, {
@@ -2777,7 +2903,7 @@ export class SalesService {
     await AuthorizationService.requireAllPermissions([Permissions.SALES_WRITE, Permissions.INVENTORY_WRITE]);
 
     const returnItems = data.items.map((item) => {
-      const sourceLine = delivery.items.find((deliveryItem) => deliveryItem.productId === item.productId);
+      const sourceLine = findDeliverySourceLine(delivery.items, item);
       if (!sourceLine) throw new Error(`Product ${item.productName ?? item.productId} was not delivered on ${delivery.deliveryNumber}`);
       const returnItem = canonicalizeSalesLine(sourceLine, item);
       delete returnItem.lotAllocations;
@@ -2906,7 +3032,7 @@ export class SalesService {
     });
   }
 
-  async postSalesReturn(id: string): Promise<void> {
+  async postSalesReturn(id: string): Promise<{ unappliedCredit: number }> {
     const ret = await this.salesReturns.getById(id);
     if (!ret) throw new Error('Sales return not found');
     if (ret.status !== 'draft') throw new Error('Only draft sales returns can be posted');
@@ -2965,7 +3091,7 @@ export class SalesService {
     const period = await fiscalPeriodService.requireOpenPeriod(entryDate);
     const linkedOrderForReturn = delivery.salesOrderId ? await this.salesOrders.getById(delivery.salesOrderId) : null;
     const returnAccountingItems = ret.items.map((item) => {
-      const sourceLine = delivery.items.find((deliveryItem) => deliveryItem.productId === item.productId) ?? item;
+      const sourceLine = findDeliverySourceLine(delivery.items, item) ?? item;
       return {
         ...canonicalizeSalesLine(sourceLine, item),
         unitCost: deliveryUnitCost(sourceLine, productCosts.get(item.productId)),
@@ -3024,7 +3150,7 @@ export class SalesService {
     const lotIds = [...new Set(initialOwnership.items.flatMap((item) => item.lotAllocations.map((allocation) => allocation.lotId)))];
     const serialNumberIds = [...new Set(initialOwnership.items.flatMap((item) => item.serialNumberIds))];
 
-    await runBusinessTransaction({
+    return runBusinessTransaction({
       operation: async (ctx) => {
         const retRef = ctx.docRef(COLLECTIONS.SALES_RETURNS, id);
         const delRef = ctx.docRef(COLLECTIONS.DELIVERIES, ret.deliveryId);
@@ -3062,6 +3188,13 @@ export class SalesService {
           balance: number;
           status: 'posted' | 'partially_paid' | 'paid';
         }> = [];
+        // The journal credits AR by the whole return credit, so the subledger
+        // relief is allocated across the delivery's invoices until it is used
+        // up. Whatever the invoices cannot absorb (an invoice already paid, or
+        // no invoice at all) is NOT dropped: it is persisted on the return as
+        // `unappliedCredit` so the GL credit has a visible subledger counterpart
+        // to settle by refund or credit note.
+        let remainingCredit = returnCreditAmount;
         for (const { ref, snap } of invoiceReads) {
           const freshInvoice = snap.data() as CustomerInvoice | undefined;
           if (!freshInvoice) throw new Error('Linked customer invoice not found');
@@ -3071,8 +3204,9 @@ export class SalesService {
           if (freshInvoice.status !== 'posted' && freshInvoice.status !== 'partially_paid') continue;
           const outstanding = Math.max(0, freshInvoice.balance);
           if (outstanding <= 0.005) continue;
-          const reduction = Math.min(outstanding, returnCreditAmount);
+          const reduction = round2(Math.min(outstanding, remainingCredit));
           if (reduction <= 0) continue;
+          remainingCredit = round2(remainingCredit - reduction);
           // A return credit is relief AGAINST the receivable, so it is recorded
           // as credit-note-style `paidAmount` rather than as a bare `balance`
           // decrement. `balance` alone is not durable: every other AR writer
@@ -3091,6 +3225,7 @@ export class SalesService {
               : 'posted';
           invoiceUpdates.push({ ref, paidAmount, balance, status });
         }
+        const unappliedCredit = round2(Math.max(0, remainingCredit));
 
         const stockReads = await Promise.all(
           preFetched.map(async (item) => {
@@ -3159,7 +3294,12 @@ export class SalesService {
           if (!Number.isFinite(quantity) || quantity < 0 || reservedQuantity < 0) throw new Error(`Returned lot ${lot.lotNumber} has invalid quantities`);
           const newQuantity = quantity + quantityToRestore;
           const nextQuarantined = quarantinedQuantity + quantityToRestore;
-          const availableQuantity = newQuantity - reservedQuantity - nextQuarantined;
+          const availableQuantity = InventoryTransactionService.availableOf({
+            ...lot,
+            quantity: newQuantity,
+            reservedQuantity,
+            quarantinedQuantity: nextQuarantined,
+          });
           if (availableQuantity < -1e-9) throw new Error(`Returned lot ${lot.lotNumber} has insufficient quantity`);
           ctx.update(ref, {
             quantity: newQuantity,
@@ -3238,18 +3378,36 @@ export class SalesService {
           });
         }
 
-        ctx.update(retRef, { status: 'posted', postedAt: Timestamp.now(), postedEntryId: jeRef.id, updatedAt: serverTimestamp() });
+        ctx.update(retRef, {
+          status: 'posted',
+          postedAt: Timestamp.now(),
+          postedEntryId: jeRef.id,
+          updatedAt: serverTimestamp(),
+          // Kept only when non-zero: the customer is owed this amount and no
+          // open invoice could absorb it, so it must stay visible for a refund
+          // or a credit note instead of disappearing with the posted return.
+          ...(unappliedCredit > 0.005 ? { unappliedCredit } : {}),
+        });
         ctx.addAuditEntry('SALES_RETURN_POSTED', COLLECTIONS.SALES_RETURNS, id, {
           returnNumber: freshReturn.returnNumber,
           deliveryId: freshReturn.deliveryId,
           items: freshReturn.items,
+          returnCreditAmount,
+          unappliedCredit,
         });
+        return { unappliedCredit, returnCreditAmount };
       },
       audit: {
         action: 'SALES_RETURN_POSTED',
         resource: COLLECTIONS.SALES_RETURNS,
         resourceId: id,
-        metadata: { returnNumber: ret.returnNumber, deliveryId: ret.deliveryId, items: ret.items },
+        metadata: (postedReturn) => ({
+          returnNumber: ret.returnNumber,
+          deliveryId: ret.deliveryId,
+          items: ret.items,
+          returnCreditAmount: postedReturn.returnCreditAmount,
+          unappliedCredit: postedReturn.unappliedCredit,
+        }),
       },
     });
   }

@@ -44,6 +44,15 @@ vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 vi.mock('../InventoryTransactionService', () => ({
   InventoryTransactionService: {
     num: (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0),
+    // The service recomputes availability from the balance's components; the
+    // mock must expose the same helper or every write path throws.
+    availableOf: (data: {
+      quantity?: unknown; reservedQuantity?: unknown; quarantinedQuantity?: unknown; blockedQuantity?: unknown;
+    }) =>
+      (typeof data.quantity === 'number' && Number.isFinite(data.quantity) ? data.quantity : 0)
+      - (typeof data.reservedQuantity === 'number' && Number.isFinite(data.reservedQuantity) ? data.reservedQuantity : 0)
+      - (typeof data.quarantinedQuantity === 'number' && Number.isFinite(data.quarantinedQuantity) ? data.quarantinedQuantity : 0)
+      - (typeof data.blockedQuantity === 'number' && Number.isFinite(data.blockedQuantity) ? data.blockedQuantity : 0),
   },
 }));
 
@@ -119,9 +128,10 @@ describe('ownedReservedQuantity', () => {
     expect(ProductionReservationService.ownedReservedQuantity({ stock: { reservedQuantity: 0 } })).toBe(0);
   });
 
-  it('refuses an unowned hold (counter set, no reservation)', () => {
-    expect(() => ProductionReservationService.ownedReservedQuantity({ stock: { reservedQuantity: 4 } }))
-      .toThrow(/no material reservation but its stock level reports 4 reserved/);
+  it('owns nothing when the order has no ledger entry, even if the shared counter is set', () => {
+    // The stock counter is shared with sales reservations and other production
+    // orders, so it is NOT evidence that THIS order holds anything.
+    expect(ProductionReservationService.ownedReservedQuantity({ stock: { reservedQuantity: 4 } })).toBe(0);
   });
 
   it('returns 0 for a terminal reservation whose counter is clear', () => {
@@ -133,9 +143,17 @@ describe('ownedReservedQuantity', () => {
 
   it('refuses a terminal reservation that still holds stock (corruption)', () => {
     expect(() => ProductionReservationService.ownedReservedQuantity({
-      reservation: { status: 'consumed' } as Reservation,
+      reservation: { status: 'consumed', reservedQuantity: 2 } as Reservation,
       stock: { reservedQuantity: 2 },
-    })).toThrow(/Material reservation is consumed but its stock level still shows 2 reserved/);
+    })).toThrow(/Material reservation is consumed but still holds 2 reserved/);
+  });
+
+  it('ignores another reservation\'s hold on the same stock level', () => {
+    // 5 held by this order, 3 by another order on the same level.
+    expect(ProductionReservationService.ownedReservedQuantity({
+      reservation: { status: 'active', reservedQuantity: 5 } as Reservation,
+      stock: { reservedQuantity: 8 },
+    })).toBe(5);
   });
 
   it('refuses a negative counter', () => {
@@ -266,5 +284,28 @@ describe('consume (write phase)', () => {
       ctx, [line('p1', 5)], states([['p1', { stock: { reservedQuantity: 0 } }]]), () => 2,
     );
     expect(covered.get('p1')).toBe(0);
+  });
+
+  it('draws only this order\'s share when another reservation holds the same stock level', () => {
+    const { ctx, updates } = fakeCtx();
+    const covered = ProductionReservationService.getInstance().consume(
+      ctx, [line('p1', 5)], states([['p1', { reservation, stock: { reservedQuantity: 8 } }]]), () => 2,
+    );
+    expect(covered.get('p1')).toBe(2);
+    // 5 owned − 2 drawn = 3. The other order's 3 reserved units stay untouched
+    // (the counter is 8, not this order's 5).
+    expect(updates[0]![1]).toMatchObject({ reservedQuantity: 3, consumedQuantity: 2, status: 'active' });
+  });
+
+  it('posts nothing against an already-consumed reservation (falls back to available stock)', () => {
+    const { ctx, updates } = fakeCtx();
+    const covered = ProductionReservationService.getInstance().consume(
+      ctx,
+      [line('p1', 5)],
+      states([['p1', { reservation: { status: 'consumed', reservedQuantity: 0 } as Reservation, stock: { reservedQuantity: 3 } }]]),
+      () => 2,
+    );
+    expect(covered.get('p1')).toBe(0);
+    expect(updates).toEqual([]);
   });
 });

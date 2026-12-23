@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Search, UserPlus, Trash2 } from 'lucide-react';
 import { useAuthStore } from '../../../stores/authStore';
+import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
@@ -46,8 +47,12 @@ const STATUS_CHIP: Record<LeadStatus, string> = {
  */
 export default function CrmLeadsPage() {
   const { toast } = useToast();
-  const user = useAuthStore((s) => s.user);
+  const { user, hasPermission } = useAuthStore();
   const queryClient = useQueryClient();
+  // Same capabilities the services enforce: sales:write for the funnel, and
+  // customers:write additionally for the conversion (it creates a customer).
+  const canWrite = hasPermission('sales:write');
+  const canConvert = canWrite && hasPermission('customers:write');
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<LeadStatus | ''>('');
@@ -59,12 +64,22 @@ export default function CrmLeadsPage() {
 
   const actor = { userId: user?.id ?? '', userEmail: user?.email ?? '' };
 
+  const debouncedSearch = useDebouncedValue(search, 300);
   const leadsQuery = useQuery({
-    queryKey: ['crm-leads', statusFilter],
-    queryFn: () => crmLeadService.listLeads({ status: statusFilter || undefined, limit: 100 }),
+    queryKey: ['crm-leads', statusFilter, debouncedSearch],
+    // The filter is passed to the service so it searches the whole bounded
+    // collection, not just the first page; the local filter below keeps typing
+    // responsive while the debounced read is in flight.
+    queryFn: () => crmLeadService.listLeads({ status: statusFilter || undefined, search: debouncedSearch || undefined, limit: 100 }),
   });
 
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['crm-leads'] });
+
+  // Converting creates a customer, so every customer picker/list must refetch
+  // too - otherwise the new customer is missing from them until a reload.
+  const invalidateCustomers = () => void queryClient.invalidateQueries({
+    predicate: (q) => String(q.queryKey[0] ?? '').toLowerCase().includes('customer'),
+  });
 
   const createMutation = useMutation({
     mutationFn: () => crmLeadService.createLead({
@@ -98,6 +113,7 @@ export default function CrmLeadsPage() {
       setConvertLead(null);
       setAddress({ line1: '', city: '', country: 'مصر' });
       invalidate();
+      invalidateCustomers();
     },
     onError: (err) => toast({ title: 'تعذّر التحويل', description: toUserMessage(err), type: 'error' }),
   });
@@ -125,14 +141,16 @@ export default function CrmLeadsPage() {
             تتبّع العملاء المحتملين من أول اتصال حتى التحويل إلى عميل.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setFormOpen(true)}
-          className="inline-flex min-h-[44px] items-center gap-gutter-xs rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-md text-light-on-primary transition-colors hover:bg-light-primary-container dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container"
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          عميل محتمل جديد
-        </button>
+        {canWrite && (
+          <button
+            type="button"
+            onClick={() => setFormOpen(true)}
+            className="inline-flex min-h-[44px] items-center gap-gutter-xs rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-md text-light-on-primary transition-colors hover:bg-light-primary-container dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            عميل محتمل جديد
+          </button>
+        )}
       </header>
 
       <section className="flex flex-wrap items-center gap-2">
@@ -180,7 +198,21 @@ export default function CrmLeadsPage() {
             {leadsQuery.isLoading && (
               <tr><td colSpan={6} className="px-3 py-8 text-center text-light-on-surface-variant dark:text-dark-on-surface-variant">جارٍ التحميل…</td></tr>
             )}
-            {!leadsQuery.isLoading && leads.length === 0 && (
+            {leadsQuery.isError && (
+              <tr>
+                <td colSpan={6} className="px-3 py-8 text-center">
+                  <p className="text-light-error dark:text-dark-error">تعذّر تحميل العملاء المحتملين.</p>
+                  <button
+                    type="button"
+                    onClick={() => void leadsQuery.refetch()}
+                    className="mt-2 rounded-warm border border-light-outline-variant px-3 py-1.5 font-warm-label text-warm-label-sm hover:bg-light-surface-container dark:border-dark-outline-variant dark:hover:bg-dark-surface-container-high"
+                  >
+                    إعادة المحاولة
+                  </button>
+                </td>
+              </tr>
+            )}
+            {!leadsQuery.isLoading && !leadsQuery.isError && leads.length === 0 && (
               <tr><td colSpan={6} className="px-3 py-8 text-center text-light-on-surface-variant dark:text-dark-on-surface-variant">لا توجد نتائج.</td></tr>
             )}
             {leads.map((lead) => (
@@ -198,7 +230,7 @@ export default function CrmLeadsPage() {
                 </td>
                 <td className="px-3 py-2">
                   <div className="flex flex-wrap items-center gap-1">
-                    {(LEAD_TRANSITIONS[lead.status] ?? [])
+                    {canWrite && (LEAD_TRANSITIONS[lead.status] ?? [])
                       .filter((next) => next !== 'won')
                       .map((next) => (
                         <button
@@ -211,7 +243,7 @@ export default function CrmLeadsPage() {
                           {LEAD_STATUS_LABELS[next]}
                         </button>
                       ))}
-                    {(lead.status === 'qualified' || lead.status === 'proposal') && !lead.customerId && (
+                    {canConvert && (lead.status === 'qualified' || lead.status === 'proposal') && !lead.customerId && (
                       <button
                         type="button"
                         onClick={() => setConvertLead(lead)}
@@ -226,14 +258,16 @@ export default function CrmLeadsPage() {
                         عميل: {lead.customerName ?? lead.customerId}
                       </span>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(lead)}
-                      aria-label={`حذف ${lead.name}`}
-                      className="rounded-warm p-1 text-light-error transition-colors hover:bg-light-error-container dark:text-dark-error dark:hover:bg-dark-error-container"
-                    >
-                      <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    </button>
+                    {canWrite && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(lead)}
+                        aria-label={`حذف ${lead.name}`}
+                        className="rounded-warm p-1 text-light-error transition-colors hover:bg-light-error-container dark:text-dark-error dark:hover:bg-dark-error-container"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>

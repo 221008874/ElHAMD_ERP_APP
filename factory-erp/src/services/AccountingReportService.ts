@@ -25,9 +25,40 @@ import type {
 } from '../types/firebase/accounting_reports';
 
 type ReportAccount = Omit<
-  Pick<Account, 'id' | 'code' | 'name' | 'isGroup' | 'allowPosting' | 'category' | 'cashFlowCategory' | 'isInventory'>,
+  Pick<Account, 'id' | 'code' | 'name' | 'isGroup' | 'allowPosting' | 'category' | 'cashFlowCategory' | 'isInventory' | 'parentId'>,
   'accountType'
 > & { accountType: Account['accountType'] | '' };
+
+/**
+ * The cash/bank account ids: the configured accounts plus every posting
+ * descendant reachable through `parentId`.
+ *
+ * A cash account may be a group (e.g. "Cash" with a "Petty cash" child), and a
+ * journal line posts to the leaf, so the configured id alone is not enough to
+ * recognise the cash leg. Returns an empty set when neither account is
+ * configured -- the caller then has no basis for a cash measure.
+ */
+function cashAccountIds(
+  settings: { defaultCashAccountId?: string; defaultBankAccountId?: string } | null | undefined,
+  accounts: readonly ReportAccount[],
+): Set<string> {
+  const ids = new Set<string>(
+    [settings?.defaultCashAccountId, settings?.defaultBankAccountId]
+      .filter((id): id is string => typeof id === 'string' && id.trim() !== ''),
+  );
+  if (ids.size === 0) return ids;
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const account of accounts) {
+      if (account.parentId && ids.has(account.parentId) && !ids.has(account.id)) {
+        ids.add(account.id);
+        grew = true;
+      }
+    }
+  }
+  return ids;
+}
 
 class AccountingReportService {
   private static instance: AccountingReportService;
@@ -77,14 +108,33 @@ class AccountingReportService {
   static readonly GL_ROW_LIMIT = 2000;
 
   async getGeneralLedger(from: Date, to: Date, costCenterId?: string): Promise<{ rows: GeneralLedgerRow[]; truncated: boolean }> {
-    const entries = await journalService.getAllPostedEntriesByDateRange(from, to);
+    // Read from the beginning of the ledger so each account's running balance
+    // starts at its OPENING balance, not at zero for the selected window. The
+    // previous implementation read only [from, to] and showed a "balance" that
+    // ignored everything posted before `from` -- a mid-year GL was simply wrong.
+    // Total read volume is the same as before (all history up to `to`), just
+    // shifted: rows outside the window are consumed for the balance and not
+    // emitted.
+    const entries = await journalService.getAllPostedEntriesByDateRange(new Date(0), to);
     const accounts = await this.getReportAccounts(entries);
     const accountMap = new Map<string, ReportAccount>();
     for (const a of accounts) accountMap.set(a.id, a);
 
     const rows: GeneralLedgerRow[] = [];
+    const runningBalances = new Map<string, number>();
     for (const entry of entries) {
+      const entryDate = entry.entryDate.toDate();
+      // Entries arrive oldest-first; anything after `to` cannot affect the
+      // window and is not part of the requested ledger.
+      if (entryDate.getTime() > to.getTime()) break;
+      const inRange = entryDate.getTime() >= from.getTime();
       for (const line of entry.lines) {
+        // The running balance is the ACCOUNT's true balance, so it accumulates
+        // every line -- including ones hidden by the cost-centre filter.
+        const prev = runningBalances.get(line.accountId) ?? 0;
+        const next = prev + line.debit - line.credit;
+        runningBalances.set(line.accountId, next);
+        if (!inRange) continue;
         if (!this.lineMatchesCostCenter(line, costCenterId)) continue;
         rows.push({
           accountId: line.accountId,
@@ -93,27 +143,19 @@ class AccountingReportService {
           accountType: accountMap.get(line.accountId)?.accountType ?? '',
           entryId: entry.id,
           entryNumber: entry.entryNumber,
-          entryDate: entry.entryDate.toDate(),
+          entryDate,
           description: line.description ?? entry.description,
           sourceModule: entry.sourceModule,
           sourceDocumentId: entry.sourceDocumentId,
           sourceDocumentType: entry.sourceDocumentType,
           debit: line.debit,
           credit: line.credit,
-          balance: 0,
+          balance: Math.round(next * 100) / 100,
         });
       }
     }
     rows.sort((a, b) => a.accountCode.localeCompare(b.accountCode) || a.entryDate.getTime() - b.entryDate.getTime());
 
-    // running balance per account
-    const runningBalances = new Map<string, number>();
-    for (const row of rows) {
-      const prev = runningBalances.get(row.accountId) ?? 0;
-      const next = prev + row.debit - row.credit;
-      row.balance = Math.round(next * 100) / 100;
-      runningBalances.set(row.accountId, next);
-    }
     const truncated = rows.length > AccountingReportService.GL_ROW_LIMIT;
     return { rows: truncated ? rows.slice(0, AccountingReportService.GL_ROW_LIMIT) : rows, truncated };
   }
@@ -162,18 +204,52 @@ class AccountingReportService {
   }
 
   // ────────── Income Statement ──────────
+  /**
+   * Which income-statement section an account belongs to, or null when it is
+   * not a profit-and-loss account.
+   *
+   * ONE classification per account, deliberately: the sections used to be
+   * independent filters (`accountType === 'revenue'` for revenue, `category ===
+   * 'other_income'` for other income, ...), so a revenue account tagged
+   * `other_income` appeared in BOTH and its amount was counted twice in net
+   * income. Explicit `other_*` metadata wins over the fundamental type; an
+   * expense with no explicit category is an operating expense (the same
+   * fallback `resolveCategory` already applies).
+   */
+  private incomeStatementSection(
+    acc: ReportAccount,
+  ): 'revenue' | 'cogs' | 'operating_expense' | 'other_income' | 'other_expense' | null {
+    const category = this.resolveCategory(acc);
+    if (category === 'other_income') return 'other_income';
+    if (category === 'other_expense') return 'other_expense';
+    if (acc.accountType === 'revenue') return 'revenue';
+    if (acc.accountType === 'expense') {
+      return category === 'cogs' ? 'cogs' : 'operating_expense';
+    }
+    return null;
+  }
+
   async getIncomeStatement(from: Date, to: Date, costCenterId?: string): Promise<IncomeStatementData> {
     const entries = await journalService.getAllPostedEntriesByDateRange(from, to);
     const accounts = await this.getReportAccounts(entries);
 
-    const revenueAccounts = accounts.filter((a) => a.accountType === 'revenue' && a.allowPosting);
-    const cogsAccounts = accounts.filter((a) => this.resolveCategory(a) === 'cogs' && a.allowPosting);
-    const operatingExpenseAccounts = accounts.filter(
-      (a) => a.allowPosting
-        && this.resolveCategory(a) === 'operating_expense',
-    );
-    const otherIncomeAccounts = accounts.filter((a) => this.resolveCategory(a) === 'other_income' && a.allowPosting);
-    const otherExpenseAccounts = accounts.filter((a) => this.resolveCategory(a) === 'other_expense' && a.allowPosting);
+    const bySection = {
+      revenue: [] as ReportAccount[],
+      cogs: [] as ReportAccount[],
+      operating_expense: [] as ReportAccount[],
+      other_income: [] as ReportAccount[],
+      other_expense: [] as ReportAccount[],
+    };
+    for (const account of accounts) {
+      if (!account.allowPosting) continue;
+      const section = this.incomeStatementSection(account);
+      if (section) bySection[section].push(account);
+    }
+    const revenueAccounts = bySection.revenue;
+    const cogsAccounts = bySection.cogs;
+    const operatingExpenseAccounts = bySection.operating_expense;
+    const otherIncomeAccounts = bySection.other_income;
+    const otherExpenseAccounts = bySection.other_expense;
 
     const debitMap = new Map<string, number>();
     const creditMap = new Map<string, number>();
@@ -358,11 +434,138 @@ class AccountingReportService {
   }
 
   // ────────── Cash Flow ──────────
+  /**
+   * Cash-flow statement derived from ACTUAL cash movements (direct method).
+   *
+   * The previous implementation classified every journal line by its
+   * account's `cashFlowCategory`, which is not a cash measure: a credit sale
+   * credited revenue (operating inflow) and its later collection credited AR
+   * (operating inflow AGAIN), while paying a supplier debited AP -- an account
+   * with no cash-flow tag -- and disappeared entirely. `netCashChange` was
+   * therefore not the change in cash.
+   *
+   * Now each posted entry that touches a cash/bank account is attributed to
+   * the counterpart lines that actually moved the cash: a counterpart credit
+   * is an inflow, a counterpart debit an outflow, classified by the
+   * counterpart account (explicit `cashFlowCategory` first, then its statement
+   * category). Cash-to-cash transfers (bank <-> cash) net to zero and are
+   * skipped, and `netCashChange` reconciles to the cash movement by
+   * construction.
+   *
+   * Cash accounts are the configured cash and bank accounts (Accounting
+   * Settings) plus their posting descendants. When neither is configured there
+   * is no way to know which asset is cash, so the previous classification
+   * summary is returned as a documented fallback rather than a blank report.
+   */
   async getCashFlow(from: Date, to: Date): Promise<CashFlowData> {
     const entries = await journalService.getAllPostedEntriesByDateRange(from, to);
     const accounts = await this.getReportAccounts(entries);
+    const settings = await accountingSettingsService.getSettings();
+    const cashIds = cashAccountIds(settings, accounts);
+    if (cashIds.size === 0) return this.classifiedCashFlowSummary(entries, accounts, from, to);
 
-    // debitMap/creditMap for the period
+    const accountMap = new Map<string, ReportAccount>();
+    for (const a of accounts) accountMap.set(a.id, a);
+
+    type FlowLine = { accountId: string; accountCode: string; accountName: string; amount: number };
+    const sections = {
+      operating: { inflows: new Map<string, FlowLine>(), outflows: new Map<string, FlowLine>() },
+      investing: { inflows: new Map<string, FlowLine>(), outflows: new Map<string, FlowLine>() },
+      financing: { inflows: new Map<string, FlowLine>(), outflows: new Map<string, FlowLine>() },
+    };
+    const round = (v: number) => Math.round(v * 100) / 100;
+    const addLine = (bucket: Map<string, FlowLine>, line: { accountId: string; accountCode: string; accountName: string }, amount: number) => {
+      const current = bucket.get(line.accountId);
+      if (current) {
+        current.amount = round(current.amount + amount);
+      } else {
+        bucket.set(line.accountId, {
+          accountId: line.accountId,
+          accountCode: line.accountCode,
+          accountName: line.accountName,
+          amount: round(amount),
+        });
+      }
+    };
+
+    for (const entry of entries) {
+      // Split the entry into its cash leg and the counterparts that caused it.
+      let cashDelta = 0;
+      const counterparts: JournalEntry['lines'] = [];
+      for (const line of entry.lines) {
+        if (cashIds.has(line.accountId)) cashDelta += line.debit - line.credit;
+        else counterparts.push(line);
+      }
+      // No cash touched (including cash -> bank transfers, whose cash legs
+      // cancel): not part of this statement.
+      if (Math.abs(cashDelta) < 0.005) continue;
+
+      for (const line of counterparts) {
+        const delta = line.debit - line.credit;
+        if (Math.abs(delta) < 0.005) continue;
+        const account = accountMap.get(line.accountId);
+        const section = this.cashFlowSection(account);
+        const bucket = delta < 0 ? sections[section].inflows : sections[section].outflows;
+        addLine(bucket, line, Math.abs(delta));
+      }
+    }
+
+    const asRows = (bucket: Map<string, FlowLine>) =>
+      [...bucket.values()]
+        .filter((l) => Math.abs(l.amount) > 0.005)
+        .sort((a, b) => a.accountCode.localeCompare(b.accountCode));
+    const sum = (rows: FlowLine[]) => round(rows.reduce((s, l) => s + l.amount, 0));
+
+    const operatingInflows = asRows(sections.operating.inflows);
+    const operatingOutflows = asRows(sections.operating.outflows);
+    const investingInflows = asRows(sections.investing.inflows);
+    const investingOutflows = asRows(sections.investing.outflows);
+    const financingInflows = asRows(sections.financing.inflows);
+    const financingOutflows = asRows(sections.financing.outflows);
+
+    const totalOperatingInflows = sum(operatingInflows);
+    const totalOperatingOutflows = sum(operatingOutflows);
+    const totalInvestingInflows = sum(investingInflows);
+    const totalInvestingOutflows = sum(investingOutflows);
+    const totalFinancingInflows = sum(financingInflows);
+    const totalFinancingOutflows = sum(financingOutflows);
+
+    return {
+      period: { from, to },
+      operatingInflows, totalOperatingInflows,
+      operatingOutflows, totalOperatingOutflows,
+      netOperatingCashFlow: round(totalOperatingInflows - totalOperatingOutflows),
+      investingInflows, totalInvestingInflows,
+      investingOutflows, totalInvestingOutflows,
+      netInvestingCashFlow: round(totalInvestingInflows - totalInvestingOutflows),
+      financingInflows, totalFinancingInflows,
+      financingOutflows, totalFinancingOutflows,
+      netFinancingCashFlow: round(totalFinancingInflows - totalFinancingOutflows),
+      netCashChange: round(
+        (totalOperatingInflows - totalOperatingOutflows)
+        + (totalInvestingInflows - totalInvestingOutflows)
+        + (totalFinancingInflows - totalFinancingOutflows),
+      ),
+    };
+  }
+
+  /** Section a counterpart account belongs to, for cash-flow attribution. */
+  private cashFlowSection(account: ReportAccount | undefined): 'operating' | 'investing' | 'financing' {
+    if (!account) return 'operating';
+    if (account.cashFlowCategory) return account.cashFlowCategory;
+    const category = this.resolveCategory(account);
+    if (category === 'non_current_asset' || category === 'accum_depreciation') return 'investing';
+    if (category === 'non_current_liability' || category === 'equity') return 'financing';
+    return 'operating';
+  }
+
+  /**
+   * The legacy account-classification summary, kept ONLY for charts with no
+   * configured cash/bank account (see `getCashFlow`). It sums tagged account
+   * movements and does not measure cash; it is a compatibility fallback so an
+   * unconfigured company still gets a report instead of an error.
+   */
+  private async classifiedCashFlowSummary(entries: JournalEntry[], accounts: ReportAccount[], from: Date, to: Date): Promise<CashFlowData> {
     const debitMap = new Map<string, number>();
     const creditMap = new Map<string, number>();
     for (const entry of entries) {
@@ -554,6 +757,8 @@ class AccountingReportService {
         id: string; invoiceNumber: string; currency: string;
         balance: number; status: string; exchangeRate?: number;
         revaluedBaseAmount?: number;
+        /** Balance the stored uplift was computed for (see getFxExposure). */
+        revaluedBalance?: number;
         customerId?: string; customerName?: string; supplierId?: string; supplierName?: string;
       },
     ) => {
@@ -569,7 +774,15 @@ class AccountingReportService {
       // revaluation incremental: the original transaction is translated once, at
       // posting, and each run only books the difference since the last run.
       const revaluedBase = Math.round((inv.revaluedBaseAmount ?? 0) * 100) / 100;
-      const carryingBase = Math.round((bookedBase + revaluedBase) * 100) / 100;
+      // The uplift was computed for the balance at revaluation time. Once the
+      // invoice is partly settled that balance shrinks, so the uplift is scaled
+      // with it -- otherwise the carrying value keeps crediting an uplift on
+      // units that no longer exist and the next run books a phantom difference.
+      const revaluedBalance = inv.revaluedBalance;
+      const carryingUplift = revaluedBalance !== undefined && revaluedBalance > 0 && inv.balance < revaluedBalance
+        ? Math.round(revaluedBase * (inv.balance / revaluedBalance) * 100) / 100
+        : revaluedBase;
+      const carryingBase = Math.round((bookedBase + carryingUplift) * 100) / 100;
       const currentBase = currentRate == null ? null : Math.round(inv.balance * currentRate * 100) / 100;
       rows.push({
         kind,
@@ -617,8 +830,6 @@ class AccountingReportService {
         accountId: a.id,
         accountCode: a.code,
         accountName: a.name,
-        quantity: 0,
-        unitCost: 0,
         totalValue: Math.abs(totalValue),
       };
     }).filter((r) => Math.abs(r.totalValue) > 0.005);

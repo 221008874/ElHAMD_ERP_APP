@@ -81,7 +81,22 @@ export function useSuppliers() {
 export function useGoodsReceipts() {
   return useQuery({
     queryKey: ['goodsReceipts', 'posted'],
-    queryFn: () => procurementService.goodsReceipts.query({ constraints: [], orderByField: 'createdAt', orderDirection: 'desc' }),
+    queryFn: async () => {
+      // Only POSTED receipts can be linked to an invoice (the integrity
+      // boundary refuses anything else), so the filter is pushed server-side
+      // instead of downloading the whole collection and filtering in the
+      // browser. Single equality -> automatic index, no composite needed.
+      const rows = await procurementService.goodsReceipts.query({
+        constraints: [where('status', '==', 'posted')],
+      });
+      // Newest first for the picker, without an orderBy (which would be a
+      // second field and therefore require a composite index).
+      return rows.sort((a, b) => {
+        const am = (a.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? 0;
+        const bm = (b.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? 0;
+        return bm - am;
+      });
+    },
   });
 }
 

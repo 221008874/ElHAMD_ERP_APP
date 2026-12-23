@@ -20,6 +20,7 @@ import type { ProductionOrder } from '../../../types/firebase/production_orders'
 // report rendered Arabic-Indic.
 import { fmtCurrency, fmtNum } from '../../../lib/arLocale';
 import { toUserMessage } from '../../../lib/errorMessages';
+import { toDateInputValue } from '../../../services/dateCompatibility';
 
 type ReportTab = 'overview' | 'stock' | 'production' | 'quality' | 'procurement' | 'accounting';
 
@@ -294,7 +295,9 @@ function StockTab({ canExport }: { canExport: boolean }) {
                    minimumStockLevel: l.minimumStockLevel,
                    batchNumber: l.batchNumber ?? '',
                    lotNumber: l.lotNumber ?? '',
-                   expiryDate: l.expiryDate ?? '',
+                   // Stored dates come back as Firestore Timestamps: format
+                   // through the shared codec instead of exporting the object.
+                   expiryDate: toDateInputValue(l.expiryDate),
                  })),
                 [
                   { key: 'product', label: 'المنتج' },

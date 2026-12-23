@@ -250,6 +250,18 @@ describe('partial delivery + backorder + short-close + ship', () => {
     expect((await service.getSalesOrderBackorder('so-1'))[0]!.remainingQty).toBe(0);
   });
 
+  it('counts open (pending) deliveries in the over-delivery guard', async () => {
+    seedOrder('approved');
+    await service.createDelivery({
+      salesOrderId: 'so-1', customerId: 'cust-1', items: [delLine(6)], deliveredBy: 'user-1', warehouseId: 'wh-1',
+    });
+    // The first delivery is still pending (nothing completed yet) but it has
+    // already promised 6 of the 10 ordered units.
+    await expect(service.createDelivery({
+      salesOrderId: 'so-1', customerId: 'cust-1', items: [delLine(6)], deliveredBy: 'user-1', warehouseId: 'wh-1',
+    })).rejects.toThrow(/Over-delivery blocked/);
+  });
+
   it('blocks over-delivery at creation', async () => {
     seedOrder('approved');
     await expect(service.createDelivery({

@@ -16,6 +16,7 @@ import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { usePostingGate } from '../../../hooks/usePostingGate';
 import { useAuthStore } from '../../../stores/authStore';
+import { toInputDate } from '../../../lib/formNumber';
 // C15: one numeral system for the whole module — see CustomerInvoicesPage.
 import { fmtCurrency } from '../../../lib/arLocale';
 import { toUserMessage } from '../../../lib/errorMessages';
@@ -94,6 +95,9 @@ export default function CreditNotesPage() {
   const [invoiceId, setInvoiceId] = useState('');
   const [amount, setAmount] = useState<number>(0);
   const [taxAmount, setTaxAmount] = useState<number>(0);
+  const [creditDate, setCreditDate] = useState<string>(() => toInputDate(new Date()));
+  const [currency, setCurrency] = useState<string>('');
+  const [exchangeRate, setExchangeRate] = useState<string>('');
   const [reason, setReason] = useState('');
   const [notesText, setNotesText] = useState('');
   const [cancelId, setCancelId] = useState<string | null>(null);
@@ -131,12 +135,18 @@ export default function CreditNotesPage() {
         invoiceId: invoiceId || undefined,
         amount,
         taxAmount: taxAmount || undefined,
+        // The note's own economic date and denomination. Without them it posted
+        // on today's date, in base currency, even against a foreign invoice.
+        creditDate: creditDate ? new Date(`${creditDate}T00:00:00`) : undefined,
+        currency: currency.trim() || undefined,
+        exchangeRate: exchangeRate.trim() ? Number(exchangeRate) : undefined,
         reason: reason.trim(),
         notes: notesText || undefined,
       });
       toast({ type: 'success', title: 'تم الإنشاء', description: 'تم إنشاء الإشعار الدائن.' });
       setFormOpen(false);
       setCounterpartyId(''); setInvoiceId(''); setAmount(0); setTaxAmount(0); setReason(''); setNotesText('');
+      setCreditDate(toInputDate(new Date())); setCurrency(''); setExchangeRate('');
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الإنشاء' }) });
     }
@@ -332,8 +342,26 @@ export default function CreditNotesPage() {
           </div>
           <SelectField label="الطرف المقابل" options={counterpartyOptions} value={counterpartyId} onChange={(e) => { setCounterpartyId(e.target.value); setInvoiceId(''); }} placeholder="اختر..." />
           <div className="sm:col-span-2">
-            <SelectField label="الفاتورة المرتبطة (اختياري)" options={invoiceOptions} value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} placeholder="بدون فاتورة مرتبطة" />
+            <SelectField
+              label="الفاتورة المرتبطة (اختياري)"
+              options={invoiceOptions}
+              value={invoiceId}
+              onChange={(e) => {
+                const value = e.target.value;
+                setInvoiceId(value);
+                // Adopt the invoice's denomination so the credit reduces a
+                // balance measured in the SAME unit.
+                const inv = (direction === 'ap' ? supplierInvoices?.data : customerInvoices?.data)
+                  ?.find((i) => i.id === value) as { currency?: string; exchangeRate?: number } | undefined;
+                if (inv?.currency) setCurrency(inv.currency);
+                if (inv?.exchangeRate != null) setExchangeRate(String(inv.exchangeRate));
+              }}
+              placeholder="بدون فاتورة مرتبطة"
+            />
           </div>
+          <TextField label="تاريخ الإشعار" type="date" value={creditDate} onChange={(e) => setCreditDate(e.target.value)} />
+          <TextField label="العملة" value={currency} onChange={(e) => setCurrency(e.target.value)} placeholder="عملة الشركة" />
+          <TextField label="سعر الصرف" type="number" value={exchangeRate} onChange={(e) => setExchangeRate(e.target.value)} placeholder="1" hint="مطلوب فقط لعملة أجنبية" />
           <TextField label="المبلغ الأساسي" type="number" value={String(amount)} onChange={(e) => setAmount(parseFloat(e.target.value) || 0)} />
           <TextField label="الضريبة" type="number" value={String(taxAmount)} onChange={(e) => setTaxAmount(parseFloat(e.target.value) || 0)} />
           <div className="flex flex-wrap items-center justify-between gap-gutter-sm rounded-warm border border-light-secondary/40 bg-light-secondary-container/40 px-gutter-md py-2 dark:bg-dark-secondary-container/30 sm:col-span-2">

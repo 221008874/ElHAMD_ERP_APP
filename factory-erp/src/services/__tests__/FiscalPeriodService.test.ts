@@ -41,6 +41,7 @@ vi.mock('../JournalService', () => {
   const journalEntries: Record<string, Record<string, unknown>> = {};
   return {
     journalService: {
+      getById: vi.fn().mockResolvedValue(null),
       getPostedEntriesByDateRange: vi.fn().mockResolvedValue({ data: [], hasMore: false }),
       getPostedEntriesByDateRangeSimple: vi.fn().mockResolvedValue([]),
       getEntriesBySource: vi.fn().mockImplementation(async (sourceDocumentId: string) =>
@@ -174,6 +175,7 @@ vi.mock('firebase/firestore', () => {
     orderBy: vi.fn((_field: string, _dir?: string) => ({})),
     limit: vi.fn((_n: number) => ({})),
     startAfter: vi.fn((_cursor: unknown) => ({})),
+    deleteField: vi.fn(() => ({ _methodName: 'deleteField' })),
     serverTimestamp: vi.fn(() => mockTimestamp),
     Timestamp: {
       now: vi.fn(() => mockTimestamp),
@@ -213,7 +215,13 @@ vi.mock('firebase/firestore', () => {
         update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
           txOps.push(() => {
             if (!mockStore.data[ref.col]?.[ref.id]) return;
-            mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+            const target = mockStore.data[ref.col]![ref.id]!;
+            for (const [k, v] of Object.entries(data)) {
+              // Real Firestore removes a key written with deleteField().
+              if (v && typeof v === 'object' && (v as { _methodName?: string })._methodName === 'deleteField') delete target[k];
+              else target[k] = v;
+            }
+            target.updatedAt = mockTimestamp;
           });
         },
         delete: (ref: { col: string; id: string }) => {
@@ -298,8 +306,25 @@ function getPeriod(id = 'p1') {
   return mockStore.data[COLLECTIONS.FISCAL_PERIODS]![id];
 }
 
-function getClosingEntries() {
-  const col = mockStore.data[COLLECTIONS.JOURNAL_ENTRIES];
+function seedBalance(accountId: string, periodId: string, periodDebit: number, periodCredit: number) {
+  const col = COLLECTIONS.ACCOUNT_BALANCES;
+  if (!mockStore.data[col]) mockStore.data[col] = {};
+  mockStore.data[col][`${accountId}_${periodId}`] = {
+    id: `${accountId}_${periodId}`,
+    accountId,
+    periodId,
+    openingDebit: 0,
+    openingCredit: 0,
+    periodDebit,
+    periodCredit,
+    closingDebit: periodDebit,
+    closingCredit: periodCredit,
+    netBalance: periodDebit - periodCredit,
+    balanceSide: periodDebit - periodCredit >= 0 ? 'debit' : 'credit',
+  };
+}
+
+function getClosingEntries() {  const col = mockStore.data[COLLECTIONS.JOURNAL_ENTRIES];
   return col
     ? Object.values(col).filter((e) => e.sourceDocumentType === 'period_closing')
     : [];
@@ -507,12 +532,29 @@ describe('FiscalPeriodService', () => {
 
     it('refuses to reopen a period with a posted closing entry (stranded closing entry)', async () => {
       seedPeriod('p1', { status: 'closed', closingEntryId: 'je-77' });
+      vi.mocked(journalService.getById).mockResolvedValue({ id: 'je-77', status: 'posted' } as any);
 
       await expect(service.reopenPeriod('p1', 'user-1', 'user@test.com'))
         .rejects.toThrow('قيد إقفال منشور');
 
       expect(getPeriod().status).toBe('closed');
       expect(getAudits('FISCAL_PERIOD_REOPENED').length).toBe(0);
+    });
+
+    it('reopens a period whose closing entry was REVERSED, clearing the closing link', async () => {
+      // The error message tells the user to reverse the closing entry first;
+      // doing exactly that used to change nothing because the reopen guard
+      // looked at `closingEntryId` alone.
+      seedPeriod('p1', { status: 'closed', closingEntryId: 'je-77' });
+      vi.mocked(journalService.getById).mockResolvedValue({ id: 'je-77', status: 'reversed' } as any);
+
+      await service.reopenPeriod('p1', 'user-1', 'user@test.com');
+
+      const period = getPeriod();
+      expect(period.status).toBe('open');
+      // Cleared, so a future reopen is not blocked by the reversed entry.
+      expect(period.closingEntryId).toBeUndefined();
+      expect(getAudits('FISCAL_PERIOD_REOPENED').length).toBeGreaterThan(0);
     });
 
     it('refuses to reopen when a posted period_closing entry exists but the period lost its closingEntryId', async () => {
@@ -771,8 +813,39 @@ describe('FiscalPeriodService', () => {
       expect(getClosingEntries().length).toBe(0);
     });
 
-    it('closes a period with no revenue/expense activity without creating a closing entry', async () => {
+    it('aborts when a posting landed during the close (balance cache disagrees with the journals)', async () => {
+      // The closing lines come from a query taken before the transaction; the
+      // balance cache is written by every posting in ITS OWN transaction, so a
+      // disagreement means the period moved after the lines were computed.
       seedPeriod('p1');
+      seedRetainedEarnings();
+      setupNetIncome(1000, 600);
+      seedBalance('rev-1', 'p1', 0, 1200); // 200 more revenue than the lines know about
+      seedBalance('exp-1', 'p1', 600, 0);
+
+      await expect(service.closePeriod('p1', 'user-1', 'user@test.com'))
+        .rejects.toThrow(/تغيّرت حركة الفترة/);
+
+      expect(getPeriod().status).toBe('open');
+      expect(getPeriod().closingEntryId).toBeUndefined();
+      expect(getClosingEntries().length).toBe(0);
+    });
+
+    it('closes when the balance cache agrees with the journal-derived movements', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings();
+      setupNetIncome(1000, 600);
+      seedBalance('rev-1', 'p1', 0, 1000);
+      seedBalance('exp-1', 'p1', 600, 0);
+
+      const entryId = await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      expect(entryId).toBeTruthy();
+      expect(getPeriod().status).toBe('closed');
+      expect(getClosingEntries().length).toBe(1);
+    });
+
+    it('closes a period with no revenue/expense activity without creating a closing entry', async () => {      seedPeriod('p1');
       seedRetainedEarnings();
       seedPostedEntries([]);
 

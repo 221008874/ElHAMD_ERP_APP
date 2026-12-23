@@ -245,7 +245,11 @@ export default function StockAdjustmentsPage() {
 
   const pageSize = 20;
   const { user, hasPermission } = useAuthStore();
-  const canWrite = hasPermission('inventory:write');
+  const canWrite = hasPermission('inventory:write')
+    // A stock adjustment posts a journal entry, so the form is only offered to
+    // someone who can actually post it (the service enforces the same set).
+    && hasPermission('accounting:write')
+    && hasPermission('accounting:post');
 
   const { data: listData, isLoading, error, refetch } = useMovementList({
     cursor: page > 0 ? pageCursors[page - 1] : undefined,

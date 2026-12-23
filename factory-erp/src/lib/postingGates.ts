@@ -22,6 +22,7 @@ export const ACCOUNT_FIELD_LABELS: Record<string, string> = {
   defaultVatReceivableAccountId: 'حساب ضريبة المدخلات (مستردة)',
   defaultVatPayableAccountId: 'حساب ضريبة المخرجات (مستحقة)',
   defaultInventoryAccountId: 'حساب المخزون',
+  defaultInventoryAdjustmentAccountId: 'حساب تسوية المخزون',
   defaultRetainedEarningsAccountId: 'حساب الأرباح المحتجزة',
   defaultRevenueAccountId: 'حساب الإيرادات (المبيعات)',
   defaultCostOfGoodsSoldAccountId: 'حساب تكلفة البضاعة المباعة',
@@ -52,7 +53,8 @@ export type PostingFlowKey =
   | 'payment'
   | 'creditNoteAp'
   | 'creditNoteAr'
-  | 'payrollRun';
+  | 'payrollRun'
+  | 'inventoryAdjustment';
 
 export interface FlowRequirement {
   /** Settings fields that must hold an existing account id. */
@@ -87,6 +89,7 @@ export const FLOW_REQUIREMENTS: Record<PostingFlowKey, FlowRequirement> = {
     vatField: 'defaultVatPayableAccountId',
   },
   payment: { fields: [] },
+  inventoryAdjustment: { fields: ['defaultInventoryAccountId', 'defaultInventoryAdjustmentAccountId'] },
   creditNoteAp: {
     fields: ['defaultPayablesAccountId', 'defaultInventoryAccountId'],
     vatField: 'defaultVatReceivableAccountId',

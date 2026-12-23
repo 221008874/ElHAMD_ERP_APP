@@ -1,11 +1,11 @@
-import { serverTimestamp, where, deleteField } from 'firebase/firestore';
+import { serverTimestamp, where, deleteField, doc } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import { AuthorizationService } from './AuthorizationService';
 import { journalService } from './JournalService';
 import { accountBalanceService } from './AccountBalanceService';
-import { runBusinessTransaction } from './TransactionContext';
+import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
 import type {
   Account,
   AccountCreate,
@@ -105,6 +105,7 @@ const SETTING_ACCOUNT_TYPES: Record<string, readonly AccountType[]> = {
   defaultVatReceivableAccountId: ['asset'],
   defaultVatPayableAccountId: ['liability'],
   defaultInventoryAccountId: ['asset'],
+  defaultInventoryAdjustmentAccountId: ['expense'],
   defaultRetainedEarningsAccountId: ['equity'],
   defaultRevenueAccountId: ['revenue'],
   defaultCostOfGoodsSoldAccountId: ['expense'],
@@ -511,6 +512,11 @@ export class AccountingService extends BaseEntityService<Account> {
    * Seeds the default Chart of Accounts (five classes + example posting
    * accounts) when the chart is empty. Level-by-level creation keeps the
    * parent links correct.
+   *
+   * ONE atomic batch: the previous implementation wrote 40 separate audited
+   * transactions, so a failure halfway left a partial chart -- and the
+   * "chart already has accounts" guard then made a retry impossible. Either
+   * the whole default chart lands or nothing does.
    */
   async seedDefaultChart(userId: string, userEmail: string): Promise<Account[]> {
     // PHASE 4: seeding writes 40 account documents, so it is the highest-impact
@@ -520,34 +526,47 @@ export class AccountingService extends BaseEntityService<Account> {
     const chart = await this.getChart();
     if (chart.length > 0) throw new Error('دليل الحسابات يحتوي بالفعل على حسابات');
 
-    const byCode = new Map<string, Account>();
-    const created: Account[] = [];
     const ordered = [...DEFAULT_CHART].sort((a, b) => a.level - b.level);
 
-    for (const def of ordered) {
-      const parent = def.parentCode ? byCode.get(def.parentCode) : undefined;
-      const payload: Record<string, unknown> = {
-        code: def.code,
-        name: def.name,
-        parentId: parent?.id ?? null,
-        parentCode: parent?.code ?? null,
-        parentName: parent?.name ?? null,
-        accountType: def.accountType,
-        level: def.level,
-        isGroup: def.isGroup,
-        allowPosting: def.allowPosting,
-        isActive: true,
-        deletedAt: null,
-        description: def.description ?? null,
-        category: def.category ?? null,
-        cashFlowCategory: def.cashFlowCategory ?? null,
-        isInventory: def.isInventory ?? null,
-      };
-      const acc = await this.createWithAudit(payload, userId, userEmail);
-      byCode.set(acc.code, acc);
-      created.push(acc);
-    }
-    return created;
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const byCode = new Map<string, { id: string; code: string; name: string }>();
+        const created: Account[] = [];
+        for (const def of ordered) {
+          const parent = def.parentCode ? byCode.get(def.parentCode) : undefined;
+          const ref = doc(ctx.collectionRef(COLLECTIONS.ACCOUNTS));
+          const payload: Record<string, unknown> = {
+            code: def.code,
+            name: def.name,
+            parentId: parent?.id ?? null,
+            parentCode: parent?.code ?? null,
+            parentName: parent?.name ?? null,
+            accountType: def.accountType,
+            level: def.level,
+            isGroup: def.isGroup,
+            allowPosting: def.allowPosting,
+            isActive: true,
+            deletedAt: null,
+            description: def.description ?? null,
+            category: def.category ?? null,
+            cashFlowCategory: def.cashFlowCategory ?? null,
+            isInventory: def.isInventory ?? null,
+          };
+          ctx.set(ref, payload);
+          byCode.set(def.code, { id: ref.id, code: def.code, name: def.name });
+          created.push({ id: ref.id, ...payload } as unknown as Account);
+        }
+        return created;
+      },
+      audit: {
+        action: 'create',
+        resource: COLLECTIONS.ACCOUNTS,
+        resourceId: 'default-chart',
+        metadata: { action: 'SEED_DEFAULT_CHART', accounts: ordered.length },
+        userId,
+        userEmail,
+      },
+    });
   }
 }
 
@@ -571,6 +590,50 @@ export class AccountingSettingsService extends BaseService<AccountingSettings> {
 
   async saveSettings(data: AccountingSettingsUpdate): Promise<AccountingSettings> {
     const auth = await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
+
+    // Service-boundary validation. The settings page's zod schema and the
+    // firestore.rules check some of this, but the SERVICE is the boundary every
+    // caller goes through (scripts, imports, future transports) -- and a bad
+    // value here changes the behaviour of the whole ledger: a currency of '',
+    // a fiscal month of 99 (fiscalYear.ts clamps it silently to January, so
+    // the company's year would change without any error), or a 500% insurance
+    // rate that inflates every payroll entry.
+    const invalidValues: string[] = [];
+    if (data.currency !== undefined
+      && (typeof data.currency !== 'string' || data.currency.trim() === '' || data.currency.trim().length > 5)) {
+      invalidValues.push('رمز العملة غير صالح (مطلوب 1-5 أحرف)');
+    }
+    if (data.fiscalYearStartMonth !== undefined
+      && (!Number.isInteger(data.fiscalYearStartMonth)
+        || data.fiscalYearStartMonth < 1
+        || data.fiscalYearStartMonth > 12)) {
+      invalidValues.push('بداية السنة المالية يجب أن تكون شهراً بين 1 و12');
+    }
+    if (data.autoPostEnabled !== undefined && typeof data.autoPostEnabled !== 'boolean') {
+      invalidValues.push('خيار الترحيل التلقائي غير صالح');
+    }
+    for (const [field, label] of [
+      ['payrollSocialInsuranceEmployeeRate', 'نسبة اشتراك الموظف'],
+      ['payrollSocialInsuranceEmployerRate', 'نسبة اشتراك صاحب العمل'],
+    ] as const) {
+      const value = data[field];
+      if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100)) {
+        invalidValues.push(`${label} يجب أن تكون نسبة بين 0 و100`);
+      }
+    }
+    if (data.payrollOvertimeMultiplier !== undefined
+      && (typeof data.payrollOvertimeMultiplier !== 'number'
+        || !Number.isFinite(data.payrollOvertimeMultiplier)
+        || data.payrollOvertimeMultiplier < 0)) {
+      invalidValues.push('معامل العمل الإضافي غير صالح');
+    }
+    if (data.payrollDeductAbsence !== undefined && typeof data.payrollDeductAbsence !== 'boolean') {
+      invalidValues.push('خيار خصم الغياب غير صالح');
+    }
+    if (invalidValues.length > 0) {
+      throw new Error(invalidValues.join('\n'));
+    }
+
     const raw: Record<string, unknown> = {
       ...data,
       updatedBy: data.updatedBy ?? auth.userId,
@@ -616,8 +679,16 @@ export class AccountingSettingsService extends BaseService<AccountingSettings> {
         const settingsRef = ctx.docRef(COLLECTIONS.ACCOUNTING_SETTINGS, ACCOUNTING_SETTINGS_ID);
         const snapshot = await ctx.get(settingsRef);
         const before = snapshot.data() as Record<string, unknown> | undefined;
+        // The REAL sentinel returned by firebase/firestore's deleteField() is a
+        // FieldValue whose only own property is `_methodName: 'deleteField'`.
+        // An earlier check looked for `_isDeleteFieldSentinel`, a property the
+        // SDK never sets (only the unit-test mock did), so every save that
+        // cleared a mapping treated the sentinel as a plain value and refused it
+        // as "invalid" -- making it impossible to clear any account mapping.
         const isDeleteSentinel = (v: unknown): boolean =>
-          typeof v === 'object' && v !== null && '_isDeleteFieldSentinel' in (v as object);
+          typeof v === 'object'
+          && v !== null
+          && (v as { _methodName?: unknown })._methodName === 'deleteField';
         const effectiveBefore = before ?? {};
         // Self-heal legacy data: a singleton written before these rules (or by
         // a direct console edit) can carry an explicit `null` on a mapping.

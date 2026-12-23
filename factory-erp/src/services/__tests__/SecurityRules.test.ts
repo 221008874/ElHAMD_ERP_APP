@@ -3145,6 +3145,14 @@ function roleUpdateMeta(uid: string) {
         updatedAt: serverTimestamp(),
       }));
     });
+
+    it('lets a posting module writer READ the settings it must resolve', async () => {
+      // `sales-writer-role` has sales:write but no accounting permission; every
+      // delivery posting resolves its GL legs from this singleton inside the
+      // client transaction, so the read itself must be allowed.
+      const salesDb = testEnv.authenticatedContext('sales-only', { roleId: 'sales-writer-role' }).firestore();
+      await assertSucceeds(getDoc(doc(salesDb, 'accounting_settings', 'default')));
+    });
   });
 
   // customer_invoices: once recognised, the billed amount and detail are frozen
@@ -3443,6 +3451,15 @@ function roleUpdateMeta(uid: string) {
     const clerkDb = testEnv.authenticatedContext('boundary-clerk', { roleId: 'inventory-clerk-role' }).firestore();
     await assertFails(setDoc(doc(clerkDb, 'settings', 'other'), { companyName: 'X' }));
     await assertFails(updateDoc(doc(clerkDb, 'settings', 'general'), { currency: 'USD' }));
+  });
+
+  it('refuses malformed policy values written directly', async () => {
+    // These fields steer every stock service, so a direct write may not turn
+    // them into shapes the consumers cannot interpret.
+    await assertFails(setDoc(doc(adminDb(), 'settings', 'general'), { allowNegativeStock: 'yes' }));
+    await assertFails(setDoc(doc(adminDb(), 'settings', 'general'), { expiryAlertDays: 999 }));
+    await assertFails(setDoc(doc(adminDb(), 'settings', 'general'), { cycleCountDays: { A: 0 } }));
+    await assertFails(setDoc(doc(adminDb(), 'settings', 'general'), { cycleCountDays: { D: 30 } }));
   });
 });
 

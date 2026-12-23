@@ -244,6 +244,7 @@ export default function ProductionOrdersPage() {
   const [completeRework, setCompleteRework] = useState<string>('');
   const [completeReworkNotes, setCompleteReworkNotes] = useState<string>('');
   const [cancelId, setCancelId] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState<string>('');
   const [shortCloseId, setShortCloseId] = useState<string | null>(null);
   const [shortCloseReason, setShortCloseReason] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
@@ -353,6 +354,7 @@ export default function ProductionOrdersPage() {
           quantity: data.quantity,
           startDate: data.startDate ? new Date(data.startDate) : undefined,
           assignedTo: data.assignedTo || undefined,
+          assignedToName: data.assignedToName || undefined,
           notes: data.notes,
         },
         userId: user.id,
@@ -394,8 +396,12 @@ export default function ProductionOrdersPage() {
     // dialog disables its confirm button on the same condition, so this is the
     // belt to that braces.
     if (!completeId) return;
-    if (!(completeQty > 0)) {
-      toast({ type: 'error', title: 'خطأ', description: 'أدخل الكمية الفعلية المنتجة — يجب أن تكون أكبر من صفر.' });
+    const scrapQuantity = Number(completeScrap) || 0;
+    const reworkQuantity = Number(completeRework) || 0;
+    // An all-scrap batch is a real completion: no good output, but the consumed
+    // material must still be recorded and expensed.
+    if (!(completeQty > 0) && scrapQuantity === 0) {
+      toast({ type: 'error', title: 'خطأ', description: 'أدخل الكمية الفعلية المنتجة أو كمية الهالك — يجب أن تكون إحداهما أكبر من صفر.' });
       return;
     }
     if (!completeWarehouse) {
@@ -406,8 +412,6 @@ export default function ProductionOrdersPage() {
       toast({ type: 'error', title: 'خطأ', description: 'تعذّر تحديد المستخدم الحالي. أعد تحميل الصفحة.' });
       return;
     }
-    const scrapQuantity = Number(completeScrap) || 0;
-    const reworkQuantity = Number(completeRework) || 0;
     if (scrapQuantity < 0 || reworkQuantity < 0) {
       toast({ type: 'error', title: 'خطأ', description: 'كميات الهالك وإعادة التشغيل لا يمكن أن تكون سالبة.' });
       return;
@@ -455,8 +459,9 @@ export default function ProductionOrdersPage() {
   const handleCancel = async () => {
     if (!user || !cancelId) return;
     try {
-      await cancelMutation.mutateAsync({ id: cancelId, userId: user.id, userEmail: user.email });
+      await cancelMutation.mutateAsync({ id: cancelId, reason: cancelReason.trim() || undefined, userId: user.id, userEmail: user.email });
       setCancelId(null);
+      setCancelReason('');
       toast({ type: 'success', title: 'تم الإلغاء', description: `تم إلغاء الأمر ${orderNo(cancelId)}.` });
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إلغاء أمر الإنتاج.' }) });
@@ -677,7 +682,9 @@ export default function ProductionOrdersPage() {
     columnHelper.accessor('assignedTo', {
       header: 'المسؤول',
       cell: (info) => {
-        const v = info.getValue();
+        // Legacy rows stored the display name in `assignedTo` itself; new rows
+        // store the id plus `assignedToName`.
+        const v = info.row.original.assignedToName ?? info.getValue();
         return v
           ? <span className="block max-w-[160px] truncate font-warm-body text-warm-body-sm" title={v}>{v}</span>
           : <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>;
@@ -731,8 +738,17 @@ export default function ProductionOrdersPage() {
               <EyeIcon className="h-4 w-4" />
               تفاصيل
             </button>
-            {row.status === 'pending' && canApprove && row.createdBy !== user?.id && (
-              <button type="button" onClick={(e) => { e.stopPropagation(); setApproveId(row.id); }} className={cn(rowActionBase, rowActionPrimary)}>
+            {row.status === 'pending' && canApprove && (
+              // Kept VISIBLE but disabled for the order's own creator: hiding it
+              // made the missing step indistinguishable from "no permission".
+              // The two-person control stays (service + firestore.rules).
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); if (row.createdBy !== user?.id) setApproveId(row.id); }}
+                disabled={row.createdBy === user?.id}
+                title={row.createdBy === user?.id ? 'لا يمكنك اعتماد أمر أنشأته بنفسك — يلزم معتمد آخر' : undefined}
+                className={cn(rowActionBase, rowActionPrimary, row.createdBy === user?.id && 'cursor-not-allowed opacity-50')}
+              >
                 <CheckIcon className="h-4 w-4" />
                 موافقة
               </button>
@@ -756,7 +772,7 @@ export default function ProductionOrdersPage() {
               </button>
             )}
             {(row.status === 'pending' || row.status === 'approved' || row.status === 'processing' || row.status === 'partially_completed') && canRunInventoryStep && (
-              <button type="button" onClick={(e) => { e.stopPropagation(); setCancelId(row.id); }} className={cn(rowActionBase, rowActionDanger)}>
+              <button type="button" onClick={(e) => { e.stopPropagation(); setCancelId(row.id); setCancelReason(''); }} className={cn(rowActionBase, rowActionDanger)}>
                 <BanIcon className="h-4 w-4" />
                 إلغاء
               </button>
@@ -1125,7 +1141,7 @@ export default function ProductionOrdersPage() {
         description={completeOrder ? `إكمال الأمر ${completeOrder.orderNumber} — المنتج ${productNameById.get(completeOrder.productId) ?? 'غير معروف'}؟` : 'أدخل الكمية الفعلية المنتجة واختر المستودع لاستلام المنتجات النهائية.'}
         onConfirm={handleComplete}
         isLoading={completeMutation.isPending}
-        confirmDisabled={!(completeQty > 0) || !completeWarehouse}
+        confirmDisabled={((!(completeQty > 0) && !(Number(completeScrap) > 0)) || !completeWarehouse)}
       >
         <div className="mb-4 space-y-3 font-warm-body">
           {completeOrder && (
@@ -1268,7 +1284,7 @@ export default function ProductionOrdersPage() {
 
       <ConfirmDialog
         open={!!cancelId}
-        onOpenChange={() => setCancelId(null)}
+        onOpenChange={() => { setCancelId(null); setCancelReason(''); }}
         title="إلغاء أمر الإنتاج"
         description={cancelOrder ? `إلغاء الأمر ${cancelOrder.orderNumber} — المنتج ${productNameById.get(cancelOrder.productId) ?? 'غير معروف'}؟` : 'هل أنت متأكد من إلغاء أمر الإنتاج هذا?'}
         onConfirm={handleCancel}
@@ -1285,6 +1301,14 @@ export default function ProductionOrdersPage() {
             </dd>
           </dl>
         )}
+        {/* Persisted as `cancelReason` on the order and carried into the audit
+            entry, so a later reader can tell WHY an order was abandoned. */}
+        <TextField
+          label="سبب الإلغاء (اختياري)"
+          value={cancelReason}
+          onChange={(e) => setCancelReason(e.target.value)}
+          className={dialogField}
+        />
       </ConfirmDialog>
     </div>
   );

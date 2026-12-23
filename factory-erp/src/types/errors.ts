@@ -12,8 +12,9 @@ export class TransactionError extends Error {
   constructor(
     message: string,
     public readonly operation?: string,
+    options?: { cause?: unknown },
   ) {
-    super(message);
+    super(message, options);
     this.name = 'TransactionError';
   }
 }

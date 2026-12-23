@@ -77,6 +77,12 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
   const [removeIndex, setRemoveIndex] = useState<number | null>(null);
   const items = watch('items');
   const chosenProductId = watch('productId');
+  /**
+   * A BOM's parent product is its identity: `updateBom` has no `productId` in
+   * its payload and `firestore.rules` does not allow changing it, so offering an
+   * editable picker in edit mode would silently drop the change. It is locked.
+   */
+  const isEdit = !!defaultValues?.productId;
 
   // The product picker read is capped, so the held parent product or any held
   // line product can sit off the loaded page; resolve those by id or the field
@@ -345,6 +351,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
           label="المنتج"
           options={productSelectOptions}
           placeholder="اختر المنتج"
+          disabled={isEdit}
           error={errors.productId?.message}
           triggerClassName={warmTrigger}
           {...register('productId')}

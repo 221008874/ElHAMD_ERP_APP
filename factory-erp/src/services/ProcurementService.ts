@@ -1252,7 +1252,11 @@ export class ProcurementService {
           productCode: item.productCode,
           warehouseId: gr.warehouseId,
           unit: item.unit,
-          expiryDate: item.expiryDate ?? current?.expiryDate,
+          // `LineItem.expiryDate` is a stored-date union (written as Date,
+          // read as Timestamp); this trace map is consumed as a Date.
+          expiryDate: item.expiryDate
+            ? (item.expiryDate instanceof Date ? item.expiryDate : item.expiryDate.toDate())
+            : current?.expiryDate,
           quantity: (current?.quantity ?? 0) + item.quantity,
           qualityHoldQuantity: (current?.qualityHoldQuantity ?? 0) + (item.lotNumber && inspectionPlans.get(item.productId) ? item.quantity : 0),
         });
@@ -1267,7 +1271,10 @@ export class ProcurementService {
           productCode: item.productCode,
           warehouseId: gr.warehouseId,
           lotNumber: item.lotNumber,
-          expiryDate: item.expiryDate,
+          // Same stored-date union as above; the map is consumed as a Date.
+          expiryDate: item.expiryDate
+            ? (item.expiryDate instanceof Date ? item.expiryDate : item.expiryDate.toDate())
+            : undefined,
           qualityHoldQuantity: inspectionPlans.get(item.productId) ? 1 : 0,
         });
       }

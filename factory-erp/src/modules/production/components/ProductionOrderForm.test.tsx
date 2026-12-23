@@ -1,5 +1,6 @@
 import { describe, test, expect, vi } from 'vitest';
-import { computeMaterialAvailability, filterBomOptionsForProduct } from './ProductionOrderForm';
+import { computeMaterialAvailability, filterBomOptionsForProduct, resolveStockUnitFactors } from './ProductionOrderForm';
+import type { Product } from '../../../types/firebase/products';
 
 // `./ProductionOrderForm` reaches `src/services/CostCenterService.ts` ->
 // `src/services/BaseService.ts` -> `src/lib/firebase.ts`, which calls
@@ -35,6 +36,45 @@ describe('filterBomOptionsForProduct', () => {
 
   test('shows every option before a product is chosen', () => {
     expect(filterBomOptionsForProduct(bomOptions, boms, '')).toEqual(bomOptions);
+  });
+});
+
+describe('resolveStockUnitFactors', () => {
+  const product = (over: Partial<Product> & { id: string }): Product => ({
+    code: 'P',
+    name: 'P',
+    unit: 'kg',
+    isActive: true,
+    ...over,
+  } as Product);
+
+  test('resolves a canonical metric ratio (gram line, kg-stocked product)', () => {
+    // The completion guard accepts this via UomService, so the preview must too.
+    const factors = resolveStockUnitFactors(
+      [{ productId: 'rm', unit: 'g' }],
+      [product({ id: 'rm', unit: 'kg' })],
+    );
+    expect(factors.get('rm')).toBeCloseTo(0.001, 12);
+  });
+
+  test('a conversion declared on the product master wins', () => {
+    const factors = resolveStockUnitFactors(
+      [{ productId: 'rm', unit: 'box' }],
+      [product({ id: 'rm', unit: 'pcs', uomConversions: [{ fromUnit: 'box', factor: 12 }] })],
+    );
+    expect(factors.get('rm')).toBe(12);
+  });
+
+  test('an unresolvable line is absent (the completion guard still refuses it)', () => {
+    const factors = resolveStockUnitFactors(
+      [{ productId: 'rm', unit: 'box' }],
+      [product({ id: 'rm', unit: 'pcs' })],
+    );
+    expect(factors.has('rm')).toBe(false);
+  });
+
+  test('a line whose product is not loaded is absent', () => {
+    expect(resolveStockUnitFactors([{ productId: 'ghost', unit: 'kg' }], []).size).toBe(0);
   });
 });
 

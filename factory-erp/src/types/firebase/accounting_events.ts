@@ -28,7 +28,8 @@ export type AccountingEventType =
   | 'ASSET_ACQUISITION'
   | 'ASSET_DISPOSAL'
   | 'DEPRECIATION'
-  | 'PAYROLL_RUN';
+  | 'PAYROLL_RUN'
+  | 'INVENTORY_ADJUSTMENT';
 
 /**
  * Accounting Event — emitted by a business module.

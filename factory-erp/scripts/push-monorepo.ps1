@@ -37,9 +37,14 @@ $branch = 'main'
 $prefix = 'factory-erp/'
 
 function Invoke-Git {
-  param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Args)
-  $out = & git -C $repoRoot @Args
-  if ($LASTEXITCODE -ne 0) { throw "git $($Args -join ' ') failed (exit $LASTEXITCODE)" }
+  # No param() block on purpose. An advanced function receives PowerShell's
+  # COMMON parameters, and `-p` is an abbreviation of `-PipelineVariable`:
+  # `git commit-tree $tree -p $parent -m $msg` silently swallowed `-p $parent`
+  # and produced a ROOT commit, which the remote rejects as non-fast-forward.
+  # A simple function forwards every token verbatim.
+  $gitArgs = $args
+  $out = & git -C $repoRoot @gitArgs
+  if ($LASTEXITCODE -ne 0) { throw "git $($gitArgs -join ' ') failed (exit $LASTEXITCODE)" }
   return $out
 }
 

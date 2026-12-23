@@ -37,34 +37,71 @@ export class CrmLeadService extends BaseEntityService<CrmLead> {
     super(COLLECTIONS.CRM_LEADS);
   }
 
+  /** Documents scanned per read while walking pages for a filtered search. */
+  private static readonly FILTER_PAGE_SIZE = 100;
+  /** Hard cap on documents scanned to satisfy a filter. */
+  private static readonly MAX_FILTER_SCAN = 500;
+
   /**
-   * One page of leads, newest first.
+   * Leads, newest first.
    *
-   * The filter is applied in the browser on purpose: a `status` equality plus
-   * `orderBy(createdAt)` needs a composite index that is not deployed, and an
-   * undeployed index fails the WHOLE read (see `docs/FIRESTORE-INDEXES.md`).
-   * Only `deletedAt == null` is a server constraint, which every collection
-   * indexes automatically. The lead count is small by nature.
+   * Only `deletedAt == null` is a server constraint: a `status` equality plus
+   * `orderBy(createdAt)` needs a composite index that is not deployed (an
+   * undeployed index fails the WHOLE read - see docs/FIRESTORE-INDEXES.md), and
+   * substring search cannot be expressed server-side at all.
+   *
+   * Without a filter this is one bounded page (`limit`). WITH a filter it walks
+   * the cursor over a bounded window and returns EVERY match in that window:
+   * filtering a single page (the old behaviour) silently skipped matches on
+   * later pages. The window is capped because the scan is the price of an exact
+   * filter; `hasMore` reports that the collection continues past it, and
+   * `limit` only bounds the unfiltered page.
    */
   async listLeads(params: CrmLeadListParams = {}): Promise<PaginatedResult<CrmLead>> {
     await AuthorizationService.requirePermission(Permissions.SALES_READ);
-    const page = await this.queryPaginated({
-      constraints: [where('deletedAt', '==', null)],
-      limitCount: params.limit ?? 50,
-      cursor: params.cursor,
-    });
     const term = params.search?.trim().toLowerCase();
-    const data = page.data
-      .filter((lead) => !params.status || lead.status === params.status)
-      .filter((lead) => !term
+    const matches = (lead: CrmLead) =>
+      (!params.status || lead.status === params.status)
+      && (!term
         || lead.name.toLowerCase().includes(term)
         || lead.company.toLowerCase().includes(term)
-        || lead.phone.includes(term))
-      .sort((a, b) => {
-        const time = (v: unknown) => (v instanceof Timestamp ? v.toMillis() : v instanceof Date ? v.getTime() : 0);
-        return time(b.createdAt) - time(a.createdAt);
+        || lead.phone.includes(term));
+    const sortNewestFirst = (rows: CrmLead[]) => [...rows].sort((a, b) => {
+      const time = (v: unknown) => (v instanceof Timestamp ? v.toMillis() : v instanceof Date ? v.getTime() : 0);
+      return time(b.createdAt) - time(a.createdAt);
+    });
+
+    if (!params.status && !term) {
+      const page = await this.queryPaginated({
+        constraints: [where('deletedAt', '==', null)],
+        limitCount: params.limit ?? 50,
+        cursor: params.cursor,
       });
-    return { ...page, data };
+      return { ...page, data: sortNewestFirst(page.data) };
+    }
+
+    const found: CrmLead[] = [];
+    let cursor = params.cursor;
+    let scanned = 0;
+    let hasMore = false;
+    let lastCursor: unknown;
+    while (scanned < CrmLeadService.MAX_FILTER_SCAN) {
+      const page = await this.queryPaginated({
+        constraints: [where('deletedAt', '==', null)],
+        limitCount: CrmLeadService.FILTER_PAGE_SIZE,
+        cursor,
+      });
+      scanned += page.data.length;
+      found.push(...page.data.filter(matches));
+      hasMore = page.hasMore;
+      lastCursor = page.lastCursor;
+      if (!page.hasMore || page.data.length === 0) {
+        hasMore = false;
+        break;
+      }
+      cursor = page.lastCursor;
+    }
+    return { data: sortNewestFirst(found), hasMore, lastCursor };
   }
 
   async createLead(data: CrmLeadCreate, actor: LeadActor): Promise<CrmLead> {
@@ -168,14 +205,15 @@ export class CrmLeadService extends BaseEntityService<CrmLead> {
   /**
    * Turn a lead into a customer.
    *
-   * Two services are involved, so the address is an explicit parameter rather
-   * than something invented here: `customers` requires a real address, and a
-   * placeholder would quietly become master data that invoices print.
+   * ATOMIC: the customer write is performed inside the SAME business
+   * transaction as the lead link (`CustomersService.createWithAudit(..., ctx)`),
+   * so a failure cannot leave an orphan customer that blocks a retry on code
+   * uniqueness - either both documents commit or neither does.
    *
-   * The customer is created first; if linking the lead back then fails, the
-   * customer exists and the lead is untouched, and a retry is refused by the
-   * customer's code uniqueness rather than silently creating a duplicate.
-   * `customerId` on the lead is what makes the whole thing idempotent.
+   * The address is an explicit parameter rather than something invented here:
+   * `customers` requires a real address, and a placeholder would quietly become
+   * master data that invoices print. `customerId` on the lead is what makes the
+   * conversion idempotent, and it is re-checked inside the transaction.
    */
   async convertToCustomer(
     id: string,
@@ -195,7 +233,7 @@ export class CrmLeadService extends BaseEntityService<CrmLead> {
     }
 
     const code = `CUST-${lead.phone.replace(/\D/g, '').slice(-8) || id.slice(0, 8).toUpperCase()}`;
-    const customer = await customersService.createWithAudit({
+    const customerData = {
       code,
       name: lead.company || lead.name,
       contactPerson: lead.name,
@@ -207,16 +245,21 @@ export class CrmLeadService extends BaseEntityService<CrmLead> {
         country: address.country.trim(),
       },
       ...(lead.notes ? { notes: lead.notes } : {}),
-    }, actor.userId, actor.userEmail);
-
-    const customerId = (customer as { id: string }).id;
-    const customerName = (customer as { name: string }).name;
+    };
 
     const ref = this.getDocRef(id);
-    await runBusinessTransaction({
+    return runBusinessTransaction({
       operation: async (ctx) => {
         const snap = await ctx.get(ref);
-        if (!snap.exists()) throw new Error('العميل المحتمل غير موجود');
+        const freshLead = snap.data() as CrmLead | undefined;
+        if (!freshLead) throw new Error('العميل المحتمل غير موجود');
+        if (freshLead.customerId) throw new Error('تم تحويل هذا العميل المحتمل مسبقاً');
+        if (!CONVERTIBLE.includes(freshLead.status)) {
+          throw new Error(`لا يمكن التحويل من الحالة ${freshLead.status} — يجب أن يكون مؤهلاً أو في مرحلة العرض`);
+        }
+        const customer = await customersService.createWithAudit(customerData, actor.userId, actor.userEmail, ctx);
+        const customerId = (customer as { id: string }).id;
+        const customerName = (customer as { name: string }).name;
         ctx.update(ref, {
           status: 'won' as LeadStatus,
           customerId,
@@ -225,18 +268,27 @@ export class CrmLeadService extends BaseEntityService<CrmLead> {
           updatedAt: serverTimestamp(),
           updatedBy: ctx.userId,
         });
+        return { customerId, customerName };
       },
-      audit: {
-        action: 'convert_to_customer',
-        resource: COLLECTIONS.CRM_LEADS,
-        resourceId: id,
-        metadata: { customerId, customerName },
-        userId: actor.userId,
-        userEmail: actor.userEmail,
-      },
+      audit: [
+        {
+          action: 'convert_to_customer',
+          resource: COLLECTIONS.CRM_LEADS,
+          resourceId: id,
+          metadata: (result) => ({ customerId: result.customerId, customerName: result.customerName }),
+          userId: actor.userId,
+          userEmail: actor.userEmail,
+        },
+        {
+          action: 'create',
+          resource: COLLECTIONS.CUSTOMERS,
+          resourceId: () => code,
+          metadata: { data: customerData },
+          userId: actor.userId,
+          userEmail: actor.userEmail,
+        },
+      ],
     });
-
-    return { customerId, customerName };
   }
 
   /** Soft delete, guarded by the same write permission as every other change. */

@@ -25,6 +25,15 @@ export type ChangePasswordFormData = z.infer<typeof changePasswordSchema>;
 
 const optionalString = z.string().trim().optional().or(z.literal(''));
 
+const optionalNumber = (inner: z.ZodNumber) =>
+  // An empty `<input type="number">` with valueAsNumber is NaN, and
+  // `z.number().optional()` REJECTS NaN -- so a field that once had a value
+  // could never be cleared. NaN is normalised to "not provided".
+  z.union([z.number(), z.nan()])
+    .optional()
+    .transform((v) => (typeof v === 'number' && Number.isNaN(v) ? undefined : v))
+    .pipe(inner.optional());
+
 export const generalSettingsSchema = z.object({
   companyName: z.string().min(2, 'يجب إدخال اسم الشركة'),
   companyNameEn: optionalString,
@@ -34,11 +43,11 @@ export const generalSettingsSchema = z.object({
   contactPhone: optionalString,
   address: optionalString,
   allowNegativeStock: z.boolean().optional(),
-  expiryAlertDays: z.number({ message: 'الرجاء إدخال عدد أيام صحيح' }).min(0).max(365).optional(),
+  expiryAlertDays: optionalNumber(z.number({ message: 'الرجاء إدخال عدد أيام صحيح' }).min(0).max(365)),
   // Cycle-count frequency (days) per ABC class — consumed by the due-count engine.
-  cycleCountDaysA: z.number({ message: 'الرجاء إدخال عدد أيام صحيح' }).min(1, 'يوم واحد على الأقل').max(3650).optional(),
-  cycleCountDaysB: z.number({ message: 'الرجاء إدخال عدد أيام صحيح' }).min(1, 'يوم واحد على الأقل').max(3650).optional(),
-  cycleCountDaysC: z.number({ message: 'الرجاء إدخال عدد أيام صحيح' }).min(1, 'يوم واحد على الأقل').max(3650).optional(),
+  cycleCountDaysA: optionalNumber(z.number({ message: 'الرجاء إدخال عدد أيام صحيح' }).min(1, 'يوم واحد على الأقل').max(3650)),
+  cycleCountDaysB: optionalNumber(z.number({ message: 'الرجاء إدخال عدد أيام صحيح' }).min(1, 'يوم واحد على الأقل').max(3650)),
+  cycleCountDaysC: optionalNumber(z.number({ message: 'الرجاء إدخال عدد أيام صحيح' }).min(1, 'يوم واحد على الأقل').max(3650)),
 });
 
 export type GeneralSettingsFormData = z.infer<typeof generalSettingsSchema>;

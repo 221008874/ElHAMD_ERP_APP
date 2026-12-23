@@ -419,3 +419,82 @@ describe('PaymentService.reversePayment — status types + atomic reversal', () 
     }
   });
 });
+
+describe('PaymentService.markPaymentBounced', () => {
+  let service: PaymentService;
+  let reverseEntriesSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    mockStore.data = {};
+    mockStore.docCounter = 0;
+    vi.clearAllMocks();
+    reverseEntriesSpy = vi
+      .spyOn(journalService, 'reverseEntries')
+      .mockResolvedValue([{ id: 'REV-1' }] as never);
+    service = PaymentService.getInstance();
+  });
+
+  it('reverses the payment journal entry AND restores the invoice in one flow', async () => {
+    // A bounced payment never moved money: the ledger entry that recognised it
+    // must be reversed, not merely left "for audit".
+    seedPayment({
+      amount: 100, baseAmount: 100, totalAllocated: 100,
+      allocations: [{ invoiceId: 'inv-1', invoiceNumber: 'INV-1', amountAllocated: 100 }],
+    });
+    seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 100, status: 'paid' });
+
+    await service.markPaymentBounced('py-1', 'NSF');
+
+    expect(getPayment().status).toBe('bounced');
+    expect(getPayment().bounceReason).toBe('NSF');
+    const inv = getInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1');
+    expect(inv.paidAmount).toBe(0);
+    expect(inv.balance).toBe(100);
+    expect(inv.status).toBe('posted');
+
+    expect(reverseEntriesSpy).toHaveBeenCalledTimes(1);
+    expect(reverseEntriesSpy).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: 'JE-1', reason: 'Bounced payment: NSF' })],
+      expect.objectContaining({ userId: 'user-1' }),
+    );
+    const audits = Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {}) as Record<string, any>[];
+    for (const entry of audits.filter((a) => a.action === 'PAYMENT_BOUNCED')) {
+      expect(entry.details.reversalEntryId).toBe('REV-1');
+      expect(entry.details.invoices['inv-1']).toEqual({
+        before: { paidAmount: 100, balance: 0, status: 'paid' },
+        after: { paidAmount: 0, balance: 100, status: 'posted' },
+      });
+    }
+  });
+
+  it('fails closed when the posted payment has no journal entry', async () => {
+    seedPayment({ postedEntryId: undefined });
+    await expect(service.markPaymentBounced('py-1')).rejects.toThrow('Posted payment has no journal entry to reverse');
+    expect(reverseEntriesSpy).not.toHaveBeenCalled();
+    expect(getPayment().status).toBe('posted');
+  });
+
+  it('refuses a second bounce (nothing left to unwind)', async () => {
+    seedPayment({
+      amount: 100, baseAmount: 100, totalAllocated: 100,
+      allocations: [{ invoiceId: 'inv-1', invoiceNumber: 'INV-1', amountAllocated: 100 }],
+    });
+    seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 100, status: 'paid' });
+
+    await service.markPaymentBounced('py-1');
+    await expect(service.markPaymentBounced('py-1')).rejects.toThrow('Only posted or cleared payments can be marked bounced');
+    expect(reverseEntriesSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an allocation larger than the invoice paid amount (no silent skip)', async () => {
+    seedPayment({
+      amount: 30,
+      allocations: [{ invoiceId: 'inv-1', invoiceNumber: 'INV-1', amountAllocated: 30 }],
+    });
+    seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 10, status: 'partially_paid' });
+
+    await expect(service.markPaymentBounced('py-1')).rejects.toThrow('Payment allocation exceeds invoice paid amount for inv-1');
+    expect(reverseEntriesSpy).not.toHaveBeenCalled();
+    expect(getPayment().status).toBe('posted');
+  });
+});

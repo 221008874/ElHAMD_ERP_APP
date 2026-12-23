@@ -20,6 +20,7 @@ import { useAuthStore } from '../../../stores/authStore';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { useSelectedReferences } from '../../../hooks/useReferenceOptions';
 import { costCenterService } from '../../../services/CostCenterService';
+import { productsService } from '../../../services/ProductsService';
 import { customerOption, productOption, costCenterOption, warehouseOption } from '../../../lib/selectLabels';
 import { toDateSafe, fmtNum } from '../../../lib/arLocale';
 import { useFormatCurrency, useCurrencySymbol } from '../../../hooks/useCurrencySymbol';
@@ -58,7 +59,9 @@ interface QuoteFormLine {
   quantity: string;
   unitPrice: string;
   discountRate: string;
+  discountAmount: string;
   taxRate: string;
+  taxAmount: string;
   priceListOverrideReason: string;
 }
 
@@ -67,7 +70,9 @@ const emptyLine = (): QuoteFormLine => ({
   quantity: '1',
   unitPrice: '0',
   discountRate: '',
+  discountAmount: '',
   taxRate: '',
+  taxAmount: '',
   priceListOverrideReason: '',
 });
 
@@ -272,7 +277,7 @@ export default function QuotationsPage() {
   const { hasPermission } = useAuthStore();
   const { toast } = useToast();
   const navigate = useNavigate();
-  const { data: quotations, isLoading } = useSalesQuotations();
+  const { data: quotations, isLoading, isError, refetch } = useSalesQuotations();
   const { data: orders } = useSalesOrders();
   const { data: customers } = useSalesCustomers();
   const { data: productsData } = useProductList({ pageSize: 500 });
@@ -331,7 +336,9 @@ export default function QuotationsPage() {
         quantity: String(item.quantity),
         unitPrice: String(item.unitPrice),
         discountRate: item.discountRate == null ? '' : String(item.discountRate),
+        discountAmount: item.discountAmount == null ? '' : String(item.discountAmount),
         taxRate: item.taxRate == null ? '' : String(item.taxRate),
+        taxAmount: item.taxAmount == null ? '' : String(item.taxAmount),
         priceListOverrideReason: item.priceListOverrideReason ?? '',
       })),
       validUntil: dateInputValue(quotation.validUntil),
@@ -362,14 +369,18 @@ export default function QuotationsPage() {
     [productsData],
   );
 
-  const activeProducts = useMemo(
-    () => (productsData?.data ?? []).filter((p) => p.isActive),
-    [productsData],
-  );
-
+  // The picker read is capped and active-only, so a quotation line's product can
+  // sit outside it (inactive, or past the page). Resolve those by id so editing
+  // a quotation never silently drops or refuses an existing line.
+  const resolvedProducts = useSelectedReferences({
+    rows: productsData?.data,
+    ids: form.lines.map((line) => line.productId),
+    service: productsService,
+    collection: 'products',
+  });
   const productById = useMemo(
-    () => new Map(activeProducts.map((p) => [p.id, p])),
-    [activeProducts],
+    () => new Map(resolvedProducts.map((p) => [p.id, p])),
+    [resolvedProducts],
   );
 
   const selectedCustomer = useMemo(
@@ -480,7 +491,9 @@ export default function QuotationsPage() {
             unitPrice,
             totalPrice: quantity * unitPrice,
             discountRate: l.discountRate === '' ? undefined : Number(l.discountRate),
+            discountAmount: l.discountAmount === '' ? undefined : Number(l.discountAmount),
             taxRate: l.taxRate === '' ? undefined : Number(l.taxRate),
+            taxAmount: l.taxAmount === '' ? undefined : Number(l.taxAmount),
             priceListOverrideReason: l.priceListOverrideReason.trim() || undefined,
           };
         }),
@@ -505,19 +518,23 @@ export default function QuotationsPage() {
       setFormError('حدد تاريخ انتهاء صالحاً');
       return;
     }
-    const filled = form.lines.filter((l) => l.productId);
+    const filled = form.lines
+      .map((line, index) => ({ line, index }))
+      .filter(({ line }) => line.productId);
     if (filled.length === 0) {
       setFormError('أضف صنفاً واحداً على الأقل');
       return;
     }
-    for (let i = 0; i < filled.length; i++) {
-      const line = filled[i]!;
+    for (const { line, index } of filled) {
+      // The screen numbers every form line, so the message must use the line's
+      // real index - not its position among the filled ones.
+      const lineNumber = index + 1;
       if (!productById.has(line.productId)) {
-        setFormError(`تعذر العثور على المنتج في السطر ${i + 1}`);
+        setFormError(`تعذر العثور على المنتج في السطر ${lineNumber}`);
         return;
       }
       if ((Number(line.quantity) || 0) <= 0) {
-        setFormError(`الكمية في السطر ${i + 1} يجب أن تكون أكبر من صفر`);
+        setFormError(`الكمية في السطر ${lineNumber} يجب أن تكون أكبر من صفر`);
         return;
       }
       const listPrice = priceHintOf(form.customerId, line.productId)?.price;
@@ -526,7 +543,7 @@ export default function QuotationsPage() {
         && Math.abs((Number(line.unitPrice) || 0) - listPrice) > 0.005
         && !line.priceListOverrideReason.trim()
       ) {
-        setFormError(`سبب تجاوز سعر القائمة مطلوب في السطر ${i + 1}`);
+        setFormError(`سبب تجاوز سعر القائمة مطلوب في السطر ${lineNumber}`);
         return;
       }
     }
@@ -866,6 +883,22 @@ export default function QuotationsPage() {
             ))}
           </div>
         </section>
+      ) : isError ? (
+        <section className="flex flex-col items-center justify-center gap-gutter-sm rounded-warm-md border border-light-error-container bg-light-error-container/30 p-section text-center dark:border-dark-error-container dark:bg-dark-error-container/20">
+          <h2 className="font-warm-headline text-warm-title-lg text-light-on-error-container dark:text-dark-on-error-container">
+            تعذّر تحميل عروض الأسعار
+          </h2>
+          <p className="max-w-md font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            حدث خطأ أثناء قراءة البيانات — القائمة فارغة لأنها لم تُحمّل، وليست خالية فعلاً.
+          </p>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="inline-flex min-h-[44px] items-center rounded-warm border border-light-outline-variant px-gutter-lg font-warm-label text-warm-label-md hover:bg-light-surface-container dark:border-dark-outline-variant dark:hover:bg-dark-surface-container-high"
+          >
+            إعادة المحاولة
+          </button>
+        </section>
       ) : rowCount === 0 ? (
         <section className="flex flex-col items-center justify-center gap-gutter-sm rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-section text-center dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
           <span className="flex h-11 w-11 items-center justify-center rounded-warm bg-light-surface-container-high text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant">
@@ -1111,7 +1144,7 @@ export default function QuotationsPage() {
                   max="100"
                   step="0.01"
                   value={line.discountRate}
-                  onChange={(e) => updateLine(idx, { discountRate: e.target.value })}
+                  onChange={(e) => updateLine(idx, { discountRate: e.target.value, discountAmount: '' })}
                   placeholder="0"
                   className={warmInputClass}
                 />
@@ -1122,11 +1155,41 @@ export default function QuotationsPage() {
                   max="100"
                   step="0.01"
                   value={line.taxRate}
-                  onChange={(e) => updateLine(idx, { taxRate: e.target.value })}
+                  onChange={(e) => updateLine(idx, { taxRate: e.target.value, taxAmount: '' })}
                   placeholder="0"
                   className={warmInputClass}
                 />
               </div>
+              {(line.discountAmount !== '' || line.taxAmount !== '') && (
+                <div className="flex flex-wrap items-center gap-2 font-warm-body text-warm-body-sm">
+                  {line.discountAmount !== '' && (
+                    <span className="inline-flex items-center gap-1 rounded-warm bg-light-surface-container px-2 py-0.5 text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">
+                      {`خصم ثابت: ${line.discountAmount}`}
+                      <button
+                        type="button"
+                        onClick={() => updateLine(idx, { discountAmount: '' })}
+                        aria-label="إزالة الخصم الثابت"
+                        className="rounded-full px-1 text-light-error hover:bg-light-error-container/40 dark:text-dark-error dark:hover:bg-dark-error-container/30"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  )}
+                  {line.taxAmount !== '' && (
+                    <span className="inline-flex items-center gap-1 rounded-warm bg-light-surface-container px-2 py-0.5 text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">
+                      {`ضريبة ثابتة: ${line.taxAmount}`}
+                      <button
+                        type="button"
+                        onClick={() => updateLine(idx, { taxAmount: '' })}
+                        aria-label="إزالة الضريبة الثابتة"
+                        className="rounded-full px-1 text-light-error hover:bg-light-error-container/40 dark:text-dark-error dark:hover:bg-dark-error-container/30"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  )}
+                </div>
+              )}
               {line.productId && (
                 <div className="space-y-0.5 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   {!stockLoaded ? (

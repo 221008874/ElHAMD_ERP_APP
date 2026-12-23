@@ -1,4 +1,4 @@
-import type { Timestamps } from './common';
+import type { Timestamps, LineItem } from './common';
 import type { BusinessDocumentAudit } from './business_document';
 import type { Timestamp } from 'firebase/firestore';
 
@@ -20,22 +20,16 @@ export type CustomerInvoiceStatus =
 
 /**
  * A single line on a customer invoice.
+ *
+ * Extends the shared `LineItem` rather than re-declaring the same seven fields:
+ * the invoice line had quietly diverged from every other document line (its own
+ * copy of product/quantity/price fields), so a change to the shared shape never
+ * reached it. Invoice-specific fields stay in the intersection.
  */
-export interface CustomerInvoiceLine {
+export type CustomerInvoiceLine = LineItem & {
   id: string;
-  productId: string;
-  productCode: string;
-  productName: string;
-  unit: string;
-  quantity: number;
-  unitPrice: number;
-  totalPrice: number;        // quantity × unitPrice
-  taxAmount?: number;
-  taxRate?: number;
-  discountAmount?: number;
-  discountRate?: number;
   description?: string;
-}
+};
 
 /**
  * Customer Invoice — the commercial document sent to customer requesting payment.
@@ -105,6 +99,14 @@ export interface CustomerInvoiceCreate {
    * transaction as the revaluation journal entry. Absent == 0.
    */
   revaluedBaseAmount?: number;
+  /**
+   * The `balance` the stored `revaluedBaseAmount` was computed for.
+   *
+   * The uplift is scaled by `balance / revaluedBalance` once the invoice is
+   * partly settled, so the carrying value never credits an uplift on units
+   * that no longer exist. Absent on invoices revalued before this field.
+   */
+  revaluedBalance?: number;
   paymentTerms?: string;
   deliveryId?: string;
   salesOrderId?: string;

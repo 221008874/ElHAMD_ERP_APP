@@ -90,6 +90,7 @@ const emptyDefaults = (): AccountFormData => ({
   category: undefined,
   cashFlowCategory: undefined,
   isInventory: false,
+  isActive: true,
 });
 
 /* ── Warm design-system class shorthands (see docs/STITCH_WARM_UI_CONVENTIONS.md) ── */
@@ -182,8 +183,10 @@ export default function ChartOfAccountsPage() {
   const tree = useMemo(() => buildTree(accounts ?? []), [accounts]);
 
   const parentOptions = useMemo(() => {
+    // A parent must be a GROUP account: the service refuses a leaf, so offering
+    // one was a selection that could only fail on save.
     return (accounts ?? [])
-      .filter((a) => a.id !== editingId)
+      .filter((a) => a.id !== editingId && a.isGroup)
       .map((a) => accountOption(a));
   }, [accounts, editingId]);
 
@@ -212,6 +215,7 @@ export default function ChartOfAccountsPage() {
       category: account.category ?? undefined,
       cashFlowCategory: account.cashFlowCategory ?? undefined,
       isInventory: account.isInventory === true,
+      isActive: account.isActive,
     });
     setFormOpen(true);
   }, [form]);
@@ -237,6 +241,8 @@ export default function ChartOfAccountsPage() {
       category: values.category || undefined,
       cashFlowCategory: values.cashFlowCategory || undefined,
       isInventory: values.isInventory === true,
+      // Only meaningful on update; createAccount always starts active.
+      ...(editingId ? { isActive: values.isActive !== false } : {}),
     };
 
     try {
@@ -709,6 +715,13 @@ export default function ChartOfAccountsPage() {
             checked={form.watch('isInventory') === true}
             onChange={(e) => form.setValue('isInventory', e.target.checked)}
           />
+          {editingId && (
+            <CheckboxField
+              label="الحساب نشط"
+              checked={form.watch('isActive') !== false}
+              onChange={(e) => form.setValue('isActive', e.target.checked)}
+            />
+          )}
         </div>
 
         <TextAreaField label="الوصف" error={form.formState.errors.description?.message} {...form.register('description')} />

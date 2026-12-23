@@ -10,6 +10,7 @@ import { fiscalPeriodService } from './FiscalPeriodService';
 import { resolvePostingAccounts } from './postingAccounts';
 import { AccountingPostingError } from '../types/errors';
 import { assertDocumentCurrency, resolveConfiguredBaseCurrency } from '../lib/currency';
+import { assertNotInFuture, tryToMillis } from './dateCompatibility';
 import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
 import type { CreditNote, CreditNoteCreate } from '../types/firebase/credit_notes';
@@ -39,17 +40,19 @@ export class CreditNoteService extends BaseService<CreditNote> {
 
     // If linked to an invoice, validate it
     let invoiceNumber: string | undefined;
+    let invoiceCurrency: string | undefined;
     if (data.invoiceId) {
       const invoiceCollection = data.direction === 'ap' ? COLLECTIONS.SUPPLIER_INVOICES : COLLECTIONS.CUSTOMER_INVOICES;
       const invSnap = await getDoc(docFn(db, invoiceCollection, data.invoiceId));
       if (!invSnap.exists()) throw new Error('Linked invoice not found');
-      const inv = invSnap.data() as { status: string; total: number; balance: number; invoiceNumber: string; supplierId?: string; customerId?: string };
+      const inv = invSnap.data() as { status: string; total: number; balance: number; invoiceNumber: string; currency?: string; supplierId?: string; customerId?: string };
       if (inv.status === 'cancelled' || inv.status === 'draft') throw new Error('Cannot link credit note to a cancelled or draft invoice');
       const ownerId = inv.supplierId ?? inv.customerId;
       if (ownerId && ownerId !== data.counterpartyId) throw new Error('Invoice counterparty does not match credit note counterparty');
       const total = data.amount + (data.taxAmount ?? 0);
       if (total - inv.balance > 0.005) throw new Error(`Credit total ${total} exceeds invoice balance ${inv.balance}`);
       invoiceNumber = inv.invoiceNumber;
+      invoiceCurrency = inv.currency;
     }
 
     const creditNoteNumber = await documentNumberService.next('CN');
@@ -57,15 +60,22 @@ export class CreditNoteService extends BaseService<CreditNote> {
     // Read LENIENTLY, assert just before the write: a missing configuration must
     // not mask the more specific counterparty / invoice-link errors above.
     const baseCurrency = resolveConfiguredBaseCurrency(await accountingSettingsService.getSettings()) ?? '';
+    // Resolve the currency/rate PAIR once, here, because it is also validated
+    // against the linked invoice below -- a credit note that relieves a
+    // foreign-currency invoice must be denominated in that invoice's currency,
+    // or its `total` would reduce a balance measured in a different unit.
+    const { currency, exchangeRate } = assertDocumentCurrency(data.currency, data.exchangeRate, baseCurrency);
+    if (invoiceCurrency && currency !== invoiceCurrency) {
+      throw new Error(
+        `Credit note currency ${currency} does not match invoice ${invoiceNumber} currency ${invoiceCurrency}`,
+      );
+    }
+    const creditDate = data.creditDate ?? new Date();
+    assertNotInFuture(creditDate, 'Credit note date');
 
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.CREDIT_NOTES));
-        // A credit note reverses part of an invoice, so its currency is judged
-        // against the ledger base the same way the invoice's is — otherwise an
-        // undeclared credit note on an EGP invoice would be labelled foreign and
-        // demand a rate. Asserted here, immediately before the only write.
-        const { currency, exchangeRate } = assertDocumentCurrency(data.currency, data.exchangeRate, baseCurrency);
         const docData = {
           creditNoteNumber,
           direction: data.direction,
@@ -74,12 +84,11 @@ export class CreditNoteService extends BaseService<CreditNote> {
           counterpartyType: (data.direction === 'ap' ? 'supplier' : 'customer') as 'supplier' | 'customer',
           invoiceId: data.invoiceId,
           invoiceNumber,
+          creditDate: Timestamp.fromDate(creditDate),
           currency,
           // Persisted: posting converts a foreign-currency credit note at its
           // transaction-time rate and refuses to post one without a valid rate.
-          // Dropping it here made every foreign credit note unpostable even
-          // though the create form had collected the rate.
-          ...(exchangeRate !== undefined ? { exchangeRate } : {}),
+          exchangeRate,
           amount: data.amount,
           taxAmount: data.taxAmount ?? 0,
           total,
@@ -112,7 +121,12 @@ export class CreditNoteService extends BaseService<CreditNote> {
     await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
 
     // Resolve counterparty and invoice outside transaction (reads)
-    const entryDate = new Date();
+    // Use the document's own economic date, not "whenever the user pressed
+    // post": a credit note dated in June used to post into today's period,
+    // shifting both periods' figures. `creditDate` is a Firestore Timestamp at
+    // runtime, so it is parsed with tryToMillis (which also accepts Date).
+    const creditDateMs = tryToMillis(credit.creditDate);
+    const entryDate = creditDateMs === null ? new Date() : new Date(creditDateMs);
     const entryNumber = await documentNumberService.next('JE');
     const period = await fiscalPeriodService.requireOpenPeriod(entryDate);
 
@@ -208,6 +222,13 @@ export class CreditNoteService extends BaseService<CreditNote> {
 
         if (invoiceRef && invoiceSnap) {
           const inv = invoiceSnap.data() as { total: number; paidAmount: number; status: string };
+          // A credit is tracked in `paidAmount` alongside cash settlements.
+          // That is deliberate and internally consistent: every recompute path
+          // (postPayment, reversePayment, advance application) derives
+          // `balance = total - paidAmount`, so the credit is never lost when one
+          // of them runs. Keeping it OUT would require a separate
+          // `creditedAmount` column in all of them, and a reversal that forgot
+          // it would silently restore an inflated balance.
           const newPaidAmount = inv.paidAmount + fresh.total;
           const newBalance = inv.total - newPaidAmount;
           let newStatus: string = inv.status;

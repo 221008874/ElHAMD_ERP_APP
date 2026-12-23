@@ -30,6 +30,7 @@ import {
   useShipDelivery,
   useCreateSalesReturn,
   usePostSalesReturn,
+  useCancelSalesReturn,
   useSalesReturns,
 } from '../hooks/useSales';
 import { useReferenceData } from '../../../hooks/useReferenceData';
@@ -184,13 +185,19 @@ export default function DeliveriesPage() {
   const shipDelivery = useShipDelivery();
   const createReturn = useCreateSalesReturn();
   const postReturn = usePostSalesReturn();
+  const cancelReturn = useCancelSalesReturn();
   const { data: returns } = useSalesReturns();
   const canWrite = hasPermission('sales:write');
-  const canReturn = canWrite && hasPermission('inventory:write');
-  const canComplete = canReturn
+  // The return dialog creates AND posts the return (there is no returns list
+  // to post a draft from), so it needs the same capabilities the posting
+  // service checks - not just the two needed to create the draft.
+  const canReturn = canWrite
+    && hasPermission('inventory:write')
     && hasPermission('accounting:write')
     && hasPermission('accounting:post');
+  const canComplete = canReturn;
   const completePermissionNotice = 'إتمام التوصيل يتطلب صلاحيات المبيعات والمخزون والمحاسبة والترحيل.';
+  const returnPermissionNotice = 'الإرجاع يُنشئ ويُرحّل القيد في خطوة واحدة، ويحتاج صلاحيات المبيعات والمخزون والمحاسبة والترحيل.';
   const { customerName, warehouseName } = useReferenceData();
   // `users` is gated on `users:read` in firestore.rules, and this read exists only
   // to turn a delivery's `deliveredBy` id into a name inside the CSV export
@@ -210,6 +217,13 @@ export default function DeliveriesPage() {
   // from ?search= only; absent param keeps the default. A doc-id term
   // isolates via the exact-id branch of deliveryMatchesSearch below.
   const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
+  // Follow LATER changes to ?search= (movement links, browser Back), not just
+  // the value present at mount. Typing does not change the URL, so this never
+  // overwrites what the user is entering.
+  useEffect(() => {
+    const term = searchParams.get('search');
+    if (term != null) setSearch(term);
+  }, [searchParams]);
   const [completeTarget, setCompleteTarget] = useState<Delivery | null>(null);
   const [shipTarget, setShipTarget] = useState<Delivery | null>(null);
   const [carrier, setCarrier] = useState('');
@@ -218,8 +232,11 @@ export default function DeliveriesPage() {
   const [returnReason, setReturnReason] = useState('');
   const [returnQuantities, setReturnQuantities] = useState<Record<number, number>>({});
   // A return CREATED but not yet POSTED. Kept so a failed post retries the same
-  // document instead of creating a second draft return.
-  const [pendingReturn, setPendingReturn] = useState<{ id: string; returnNumber: string } | null>(null);
+  // document instead of creating a second draft return. Keyed by its delivery so
+  // closing the dialog (or opening another delivery) cannot orphan it: reopening
+  // the same delivery offers the same draft again.
+  const [pendingReturn, setPendingReturn] = useState<{ id: string; returnNumber: string; deliveryId: string } | null>(null);
+  const pendingReturnForTarget = returnTarget && pendingReturn?.deliveryId === returnTarget.id ? pendingReturn : null;
   const [returnNcrId, setReturnNcrId] = useState('');
   const [sorting, setSorting] = useState<SortingState>([]);
   const [printId, setPrintId] = useState<string | null>(null);
@@ -327,9 +344,9 @@ export default function DeliveriesPage() {
         const d = info.row.original;
         return (
           <div className="font-warm-body text-warm-body-sm text-light-on-surface dark:text-dark-on-surface">
-            {d.items.slice(0, 2).map((it) => (
+            {d.items.slice(0, 2).map((it, idx) => (
               <div
-                key={it.productId}
+                key={`${it.productId}-${idx}`}
                 title={`${it.productName} × ${it.quantity} ${it.unit}`}
                 className="max-w-[220px] truncate"
               >
@@ -476,11 +493,12 @@ export default function DeliveriesPage() {
                 إتمام
               </button>
             )}
-            {canReturn && d.status === 'completed' && (
+            {canWrite && d.status === 'completed' && (
               <button
                 type="button"
                 onClick={() => openReturn(d)}
-                disabled={createReturn.isPending}
+                disabled={!canReturn || createReturn.isPending}
+                title={!canReturn ? returnPermissionNotice : undefined}
                 className={cn(actionCls, 'border-light-warning text-light-warning hover:bg-light-warning-container dark:border-dark-warning dark:text-dark-warning dark:hover:bg-dark-warning-container')}
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
@@ -573,8 +591,29 @@ export default function DeliveriesPage() {
     setReturnQuantities(q);
     setReturnReason('');
     setReturnNcrId('');
-    setPendingReturn(null);
+    // `pendingReturn` is deliberately NOT cleared: a draft created for this
+    // delivery stays retryable after the dialog is closed and reopened.
   };
+
+  // Per-line returnable quantity: delivered minus what POSTED returns already
+  // took back. A product can repeat across delivery lines, so the returned pool
+  // is consumed in line order instead of being counted in full on every line.
+  const returnLineCaps = useMemo(() => {
+    if (!returnTarget) return [] as number[];
+    const returnedByProduct = new Map<string, number>();
+    for (const r of returns ?? []) {
+      if (r.deliveryId !== returnTarget.id || r.status !== 'posted') continue;
+      for (const item of r.items) {
+        returnedByProduct.set(item.productId, (returnedByProduct.get(item.productId) ?? 0) + item.quantity);
+      }
+    }
+    return returnTarget.items.map((it) => {
+      const left = returnedByProduct.get(it.productId) ?? 0;
+      const consumed = Math.min(left, it.quantity);
+      returnedByProduct.set(it.productId, left - consumed);
+      return Math.max(0, it.quantity - consumed);
+    });
+  }, [returnTarget, returns]);
 
   const table = useReactTable({
     data: filteredDeliveries,
@@ -589,7 +628,7 @@ export default function DeliveriesPage() {
 
   const handleCreateReturn = async () => {
     if (!returnTarget) return;
-    let created = pendingReturn;
+    let created = pendingReturnForTarget;
     if (!created) {
       const items = returnTarget.items
         .map((it, idx) => ({ ...it, quantity: returnQuantities[idx] ?? 0, totalPrice: (returnQuantities[idx] ?? 0) * it.unitPrice }))
@@ -610,7 +649,7 @@ export default function DeliveriesPage() {
           reason: returnReason.trim(),
           ncrId: returnNcrId || undefined,
         });
-        created = { id: ret.id, returnNumber: ret.returnNumber };
+        created = { id: ret.id, returnNumber: ret.returnNumber, deliveryId: returnTarget.id };
         setPendingReturn(created);
         toast({ type: 'success', title: 'تم إنشاء الإرجاع', description: `تم إنشاء طلب الإرجاع ${ret.returnNumber}.` });
       } catch (e) {
@@ -620,8 +659,18 @@ export default function DeliveriesPage() {
     }
     try {
       // Auto-post for now (financial reversal + stock put-back)
-      await postReturn.mutateAsync(created.id);
+      const posted = await postReturn.mutateAsync(created.id);
       toast({ type: 'success', title: 'تم ترحيل الإرجاع', description: 'تمت إعادة المخزون وعكس القيد المحاسبي.' });
+      if (posted.unappliedCredit > 0.005) {
+        // No open invoice could absorb the credit. The ledger carries it as an
+        // AR credit, so the operator must settle it with a refund or a credit
+        // note - say so instead of letting it vanish.
+        toast({
+          type: 'error',
+          title: 'رصيد دائن غير مطبق',
+          description: `تبقّى ${posted.unappliedCredit.toFixed(2)} من قيمة الإرجاع بلا فاتورة مفتوحة لتسويته. أصدر إشعار دائن أو استردادًا للعميل.`,
+        });
+      }
       setPendingReturn(null);
       setReturnTarget(null);
     } catch (e) {
@@ -632,6 +681,17 @@ export default function DeliveriesPage() {
         title: 'خطأ في الترحيل',
         description: `تم إنشاء الإرجاع ${created.returnNumber} لكن فشل ترحيله: ${toUserMessage(e, { fallback: 'فشل ترحيل الإرجاع.' })} أعد المحاولة بنفس الزر.`,
       });
+    }
+  };
+
+  const handleDiscardReturn = async () => {
+    if (!pendingReturnForTarget) return;
+    try {
+      await cancelReturn.mutateAsync(pendingReturnForTarget.id);
+      toast({ type: 'success', title: 'تم إلغاء المسودة', description: `أُلغي الإرجاع ${pendingReturnForTarget.returnNumber}.` });
+      setPendingReturn(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إلغاء مسودة الإرجاع.' }) });
     }
   };
 
@@ -958,8 +1018,8 @@ export default function DeliveriesPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                    {(completeInfo?.lines ?? []).map((it) => (
-                      <tr key={it.productId}>
+                    {(completeInfo?.lines ?? []).map((it, idx) => (
+                      <tr key={`${it.productId}-${idx}`}>
                         <td className="px-3 py-2">
                           <span className="block max-w-[240px] truncate" title={`${it.productName} (${it.productCode})`}>{it.productName}</span>
                           <span className="block font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">{it.productCode}</span>
@@ -1045,16 +1105,30 @@ export default function DeliveriesPage() {
         size="lg"
         footer={
           <>
-            <button type="button" data-autofocus onClick={() => setReturnTarget(null)} disabled={createReturn.isPending || postReturn.isPending} className={deliveryDialogCancelButton}>
-              إلغاء
+            <button type="button" data-autofocus onClick={() => setReturnTarget(null)} disabled={createReturn.isPending || postReturn.isPending || cancelReturn.isPending} className={deliveryDialogCancelButton}>
+              {pendingReturnForTarget ? 'إغلاق' : 'إلغاء'}
             </button>
+            {pendingReturnForTarget && (
+              <button
+                type="button"
+                onClick={() => void handleDiscardReturn()}
+                disabled={cancelReturn.isPending || postReturn.isPending}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-warm border border-light-error px-gutter-md font-warm-label text-warm-label-md text-light-error transition-colors hover:bg-light-error-container/30 disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-error dark:text-dark-error dark:hover:bg-dark-error-container/20"
+              >
+                {cancelReturn.isPending ? <Spinner /> : `إلغاء المسودة ${pendingReturnForTarget.returnNumber}`}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void handleCreateReturn()}
-              disabled={returnGate.loading || returnGate.blocked || createReturn.isPending || postReturn.isPending}
+              disabled={returnGate.loading || returnGate.blocked || createReturn.isPending || postReturn.isPending || cancelReturn.isPending}
               className={deliveryDialogPrimaryButton}
             >
-              {createReturn.isPending || postReturn.isPending ? <Spinner /> : 'إنشاء وترحيل الإرجاع'}
+              {createReturn.isPending || postReturn.isPending
+                ? <Spinner />
+                : pendingReturnForTarget
+                  ? `إعادة ترحيل ${pendingReturnForTarget.returnNumber}`
+                  : 'إنشاء وترحيل الإرجاع'}
             </button>
           </>
         }
@@ -1064,6 +1138,15 @@ export default function DeliveriesPage() {
             <Info className="h-5 w-5 shrink-0" aria-hidden="true" />
             <span className="font-warm-body text-warm-body-sm">تنبيه بوابة الترحيل: سيتم إعادة الكميات المرتجعة إلى المستودع وعكس القيد المحاسبي.</span>
           </div>
+
+          {pendingReturnForTarget && (
+            <div className="flex items-center gap-gutter-sm rounded-warm border border-light-warning bg-light-warning-container/40 p-gutter-md text-light-on-warning-container dark:border-dark-warning dark:bg-dark-warning-container/30 dark:text-dark-on-warning-container">
+              <Info className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span className="font-warm-body text-warm-body-sm">
+                {`أُنشئ الإرجاع ${pendingReturnForTarget.returnNumber} ولم يُرحّل بعد. تعديل البيانات معطّل — أعد الترحيل أو ألغِ المسودة.`}
+              </span>
+            </div>
+          )}
 
           <PostingGateAlert issues={returnGate.issues} loading={returnGate.loading} onRetry={returnGate.retryPeriodCheck} />
 
@@ -1091,12 +1174,13 @@ export default function DeliveriesPage() {
                         <input
                           type="number"
                           min={0}
-                          max={it.quantity}
+                          max={returnLineCaps[idx] ?? it.quantity}
                           value={returnQuantities[idx] ?? 0}
+                          disabled={!!pendingReturnForTarget}
                           onChange={(e) => setReturnQuantities((prev) => ({ ...prev, [idx]: Math.max(0, Number(e.target.value) || 0) }))}
                           aria-label={`كمية الإرجاع للمنتج ${it.productName}`}
                           dir="ltr"
-                          className="min-h-[44px] w-24 rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-2 font-warm-mono text-warm-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface dark:focus:border-dark-primary"
+                          className="min-h-[44px] w-24 rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-2 font-warm-mono text-warm-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface dark:focus:border-dark-primary"
                         />
                       </td>
                     </tr>
@@ -1111,8 +1195,9 @@ export default function DeliveriesPage() {
             <select
               id="return-ncr"
               value={returnNcrId}
+              disabled={!!pendingReturnForTarget}
               onChange={(e) => setReturnNcrId(e.target.value)}
-              className={deliveryFieldClass}
+              className={cn(deliveryFieldClass, 'disabled:cursor-not-allowed disabled:opacity-50')}
             >
               <option value="">بدون ربط</option>
               {(returnNcrs ?? []).map((n) => (
@@ -1126,10 +1211,11 @@ export default function DeliveriesPage() {
             <textarea
               id="return-reason"
               value={returnReason}
+              disabled={!!pendingReturnForTarget}
               onChange={(e) => setReturnReason(e.target.value)}
               placeholder="سبب الإرجاع..."
               rows={2}
-              className={deliveryFieldClass}
+              className={cn(deliveryFieldClass, 'disabled:cursor-not-allowed disabled:opacity-50')}
             />
           </div>
 

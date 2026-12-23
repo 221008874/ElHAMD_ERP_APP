@@ -36,6 +36,8 @@ export const accountFormSchema = z.object({
   ]).optional(),
   cashFlowCategory: z.enum(['operating', 'investing', 'financing']).optional(),
   isInventory: z.boolean().optional(),
+  /** Editable only for an existing account (deactivation is guarded by the service). */
+  isActive: z.boolean().optional(),
 });
 
 export type AccountFormData = z.infer<typeof accountFormSchema>;

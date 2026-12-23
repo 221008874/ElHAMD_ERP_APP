@@ -267,6 +267,7 @@ export default function ProductionOrderDetailPage() {
   const [completeRework, setCompleteRework] = useState('');
   const [completeReworkNotes, setCompleteReworkNotes] = useState('');
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
   const [shortCloseOpen, setShortCloseOpen] = useState(false);
   const [shortCloseReason, setShortCloseReason] = useState('');
 
@@ -370,8 +371,9 @@ export default function ProductionOrderDetailPage() {
   const creatorName = (userList?.data ?? []).find((u) => u.id === order.createdBy)?.displayName ?? '—';
   const userNameById = (id: string | undefined | null) => {
     if (!id) return '—';
-    // assignedTo sometimes stores a display name already (see ProductionOrderForm); only
-    // Firebase-style uids need resolving, otherwise the stored text is already human-readable.
+    // New rows store the user id and carry `assignedToName` alongside; legacy
+    // rows stored the display name in `assignedTo` itself, so only Firebase-style
+    // uids are looked up and anything else is already human-readable text.
     if (!/^[A-Za-z0-9]{20,}$/.test(id)) return id;
     return (userList?.data ?? []).find((u) => u.id === id || u.email === id)?.displayName ?? '—';
   };
@@ -412,8 +414,10 @@ export default function ProductionOrderDetailPage() {
     // operator clicking تأكيد with an empty warehouse select or a zero quantity
     // saw the dialog simply not react. The dialog also disables its confirm
     // button on the same condition.
-    if (!(completeQty > 0)) {
-      toast({ type: 'error', title: 'خطأ', description: 'أدخل الكمية الفعلية المنتجة — يجب أن تكون أكبر من صفر.' });
+    const scrapQuantity = Number(completeScrap) || 0;
+    const reworkQuantity = Number(completeRework) || 0;
+    if (!(completeQty > 0) && scrapQuantity === 0) {
+      toast({ type: 'error', title: 'خطأ', description: 'أدخل الكمية الفعلية المنتجة أو كمية الهالك — يجب أن تكون إحداهما أكبر من صفر.' });
       return;
     }
     if (!completeWarehouse) {
@@ -424,8 +428,6 @@ export default function ProductionOrderDetailPage() {
       toast({ type: 'error', title: 'خطأ', description: 'تعذّر تحديد المستخدم الحالي. أعد تحميل الصفحة.' });
       return;
     }
-    const scrapQuantity = Number(completeScrap) || 0;
-    const reworkQuantity = Number(completeRework) || 0;
     if (scrapQuantity < 0 || reworkQuantity < 0) {
       toast({ type: 'error', title: 'خطأ', description: 'كميات الهالك وإعادة التشغيل لا يمكن أن تكون سالبة.' });
       return;
@@ -475,8 +477,9 @@ export default function ProductionOrderDetailPage() {
   const handleCancel = async () => {
     if (!user) return;
     try {
-      await cancelMutation.mutateAsync({ id: order.id, userId: user.id, userEmail: user.email });
+      await cancelMutation.mutateAsync({ id: order.id, reason: cancelReason.trim() || undefined, userId: user.id, userEmail: user.email });
       setCancelOpen(false);
+      setCancelReason('');
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إلغاء أمر الإنتاج.' }) });
     }
@@ -511,8 +514,17 @@ export default function ProductionOrderDetailPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-gutter-xs">
-          {order.status === 'pending' && canApprove && order.createdBy !== user?.id && (
-            <button type="button" onClick={() => setApproveOpen(true)} className={actionOutline}>
+          {order.status === 'pending' && canApprove && (
+            // Visible but disabled for the creator: the two-person control is
+            // deliberate (service + firestore.rules), and hiding the button made
+            // it look like a missing permission instead of a missing approver.
+            <button
+              type="button"
+              onClick={() => { if (order.createdBy !== user?.id) setApproveOpen(true); }}
+              disabled={order.createdBy === user?.id}
+              title={order.createdBy === user?.id ? 'لا يمكنك اعتماد أمر أنشأته بنفسك — يلزم معتمد آخر' : undefined}
+              className={cn(actionOutline, order.createdBy === user?.id && 'cursor-not-allowed opacity-50')}
+            >
               موافقة
             </button>
           )}
@@ -540,7 +552,7 @@ export default function ProductionOrderDetailPage() {
             </button>
           )}
           {(order.status === 'pending' || order.status === 'approved' || order.status === 'processing' || order.status === 'partially_completed') && canRunInventoryStep && (
-            <button type="button" onClick={() => setCancelOpen(true)} className={actionDanger}>
+            <button type="button" onClick={() => { setCancelOpen(true); setCancelReason(''); }} className={actionDanger}>
               إلغاء
             </button>
           )}
@@ -649,7 +661,7 @@ export default function ProductionOrderDetailPage() {
           <InfoItem label="نسبة الإنجاز" mono>
             <bdi dir="ltr">{progressPct != null ? `${progressPct}%` : '-'}</bdi>
           </InfoItem>
-          <InfoItem label="المسؤول">{order.assignedTo ?? '-'}</InfoItem>
+          <InfoItem label="المسؤول">{order.assignedToName ?? userNameById(order.assignedTo)}</InfoItem>
           <InfoItem label="تاريخ البداية" mono>
             <bdi>{order.startDate?.toDate().toLocaleDateString('ar-EG') ?? '-'}</bdi>
           </InfoItem>
@@ -1050,7 +1062,7 @@ export default function ProductionOrderDetailPage() {
         description={`إكمال الأمر ${order.orderNumber} — المنتج ${productName}؟`}
         onConfirm={handleComplete}
         isLoading={completeMutation.isPending}
-        confirmDisabled={!(completeQty > 0) || !completeWarehouse}
+        confirmDisabled={((!(completeQty > 0) && !(Number(completeScrap) > 0)) || !completeWarehouse)}
       >
         <div className="mb-4 space-y-3">
           <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
@@ -1145,7 +1157,7 @@ export default function ProductionOrderDetailPage() {
 
       <ConfirmDialog
         open={cancelOpen}
-        onOpenChange={setCancelOpen}
+        onOpenChange={(open) => { setCancelOpen(open); if (!open) setCancelReason(''); }}
         title="إلغاء أمر الإنتاج"
         description={`إلغاء الأمر ${order.orderNumber} — المنتج ${productName}؟`}
         onConfirm={handleCancel}
@@ -1160,6 +1172,12 @@ export default function ProductionOrderDetailPage() {
             الإلغاء مسموح فقط لأمر لم يستهلك أي مواد. إذا كان الأمر قد أنتج أو استهلك مواد فاستخدم «إغلاق مبكر» بدلاً منه للحفاظ على المواد المنصرفة والمنتجات المسجلة.
           </dd>
         </dl>
+        {/* Persisted as `cancelReason` on the order and carried into the audit entry. */}
+        <TextField
+          label="سبب الإلغاء (اختياري)"
+          value={cancelReason}
+          onChange={(e) => setCancelReason(e.target.value)}
+        />
       </ConfirmDialog>
     </div>
   );

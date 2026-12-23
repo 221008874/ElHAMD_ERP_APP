@@ -230,6 +230,7 @@ function seedSettings(overrides: Record<string, unknown> = {}) {
     fiscalYearStartMonth: 1, createdAt: mockTimestamp, updatedAt: mockTimestamp,
     // Default accounts mapped to seeded chart
     defaultInventoryAccountId: 'acc-inv',
+    defaultInventoryAdjustmentAccountId: 'acc-inv-adj',
     defaultPayablesAccountId: 'acc-ap',
     defaultReceivablesAccountId: 'acc-ar',
     defaultRevenueAccountId: 'acc-rev',
@@ -266,6 +267,7 @@ function seedChart() {
   // Assets
   seedAccount('acc-vat-in', '1160', 'ضريبة القيمة المضافة المدينة', { accountType: 'asset', category: 'current_asset' });
   seedAccount('acc-inv', '1141', 'المواد الخام', { accountType: 'asset', category: 'current_asset' });
+  seedAccount('acc-inv-adj', '5910', 'تسوية المخزون', { accountType: 'expense', category: 'other_expense' });
   seedAccount('acc-wip', '1145', 'المخزون تحت التشغيل', { accountType: 'asset', category: 'current_asset' });
   seedAccount('acc-fg', '1150', 'البضائع التامة الصنع', { accountType: 'asset', category: 'current_asset' });
   seedAccount('acc-cash', '1110', 'النقدية', { accountType: 'asset', category: 'current_asset' });
@@ -694,6 +696,50 @@ describe('Phase E — Financial-Flow Verification', () => {
         const totalCredit = lines.reduce((s: number, l: any) => s + l.credit, 0);
         expect(totalDebit).toBeCloseTo(totalCredit);
       }
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────
+  // FLOW 8: INVENTORY ADJUSTMENT (stocktake / write-off)
+  // ───────────────────────────────────────────────────────────
+
+  describe('Flow 8 — Inventory Adjustment', () => {
+    const emitAdjustment = (amount: number, reference = 'ST-0001') => handler.emit({
+      eventType: 'INVENTORY_ADJUSTMENT',
+      sourceDocumentId: reference,
+      sourceModule: 'inventory',
+      description: `Stocktake ${reference}`,
+      entryDate: new Date('2026-06-15'),
+      data: { reference, reason: 'stocktake', amount },
+    });
+
+    it('a count LOSS → Dr Inventory Adjustment / Cr Inventory', async () => {
+      await emitAdjustment(-240);
+
+      const entries = getJournalEntries();
+      expect(entries.length).toBe(1);
+      const lines = entries[0].lines as any[];
+      const adjustmentLine = lines.find((l) => l.accountId === 'acc-inv-adj');
+      const inventoryLine = lines.find((l) => l.accountId === 'acc-inv');
+      expect(adjustmentLine.debit).toBe(240);
+      expect(inventoryLine.credit).toBe(240);
+    });
+
+    it('a count GAIN → Dr Inventory / Cr Inventory Adjustment', async () => {
+      await emitAdjustment(90, 'ST-0002');
+
+      const lines = getJournalEntries()[0].lines as any[];
+      const adjustmentLine = lines.find((l) => l.accountId === 'acc-inv-adj');
+      const inventoryLine = lines.find((l) => l.accountId === 'acc-inv');
+      expect(inventoryLine.debit).toBe(90);
+      expect(adjustmentLine.credit).toBe(90);
+    });
+
+    it('a zero-value adjustment posts nothing', async () => {
+      const entryId = await emitAdjustment(0);
+
+      expect(entryId).toBeNull();
+      expect(getJournalEntries()).toHaveLength(0);
     });
   });
 

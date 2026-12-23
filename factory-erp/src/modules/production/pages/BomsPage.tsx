@@ -266,7 +266,10 @@ export default function BomsPage() {
           name: data.name,
           version: data.version,
           notes: data.notes,
-          plantId: data.plantId || undefined,
+          // '' is meaningful here: it CLEARS the plant (updateBom deletes the
+          // field and moves the activation claim with it). `undefined` would
+          // mean "leave it unchanged".
+          plantId: data.plantId,
           effectiveFrom: data.effectiveFrom ? new Date(data.effectiveFrom) : null,
           effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : null,
         },

@@ -282,6 +282,28 @@ beforeEach(() => {
   it('blocks invoice posting over the limit, with override path', async () => {
     seedCustomer(500);
     seedInvoice('draft-1', 'draft', 600, 0, 600);
+    // A delivery-less invoice posts its own journal entry, so the real posting
+    // preconditions apply: an open fiscal period covering today and the
+    // resolved accounts must exist (the handler's LINES are stubbed, not the
+    // period/account checks around them).
+    const now = new Date();
+    const periodStart = new Date(now.getFullYear(), 0, 1);
+    const periodEnd = new Date(now.getFullYear(), 11, 31);
+    mockStore.data[COLLECTIONS.FISCAL_PERIODS] = {
+      'fp-open': {
+        id: 'fp-open', status: 'open',
+        startDate: { toDate: () => periodStart, valueOf: () => periodStart.getTime() },
+        endDate: { toDate: () => periodEnd, valueOf: () => periodEnd.getTime() },
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      },
+    };
+    mockStore.data[COLLECTIONS.ACCOUNTS] = {
+      'acc-ar': {
+        id: 'acc-ar', code: '1130', name: 'AR', accountType: 'asset',
+        isGroup: false, allowPosting: true, isActive: true,
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      },
+    };
     await expect(customerInvoiceService.postInvoice('draft-1', 'u', 'u@e')).rejects.toThrow(/Credit limit exceeded/);
     expect((await customerInvoiceService.getById('draft-1'))!.status).toBe('draft');
 

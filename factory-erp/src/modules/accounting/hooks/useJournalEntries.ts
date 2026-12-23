@@ -46,15 +46,16 @@ export function useJournalEntries(params: {
   });
 }
 
-export function useProductionJournalEntries(params: { cursor?: unknown; pageSize?: number } = {}) {
+export function useProductionJournalEntries() {
   return useQuery({
-    queryKey: ['journalEntries', 'production', params],
+    queryKey: ['journalEntries', 'production'],
     queryFn: async () => {
-      const result = await journalService.getPostedEntries({
-        cursor: params.cursor,
-        pageSize: params.pageSize,
-      });
-      return result.data.filter((e) => e.sourceModule === 'production');
+      // Read the COMPLETE posted set, then filter by module. The previous
+      // version filtered ONE page of posted entries, so a production entry
+      // sitting on a later page was silently invisible. There is no deployed
+      // (status, sourceModule) composite index, so the filter stays here.
+      const entries = await journalService.getEntriesByStatus('posted');
+      return entries.filter((e) => e.sourceModule === 'production');
     },
   });
 }

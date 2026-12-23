@@ -97,6 +97,55 @@ export class InventoryTransactionService {
     return this.num(data.quantity) - this.num(data.reservedQuantity) - this.num(data.quarantinedQuantity) - this.num(data.blockedQuantity);
   }
 
+  /**
+   * Rows whose stored `availableQuantity` disagrees with the invariant above.
+   *
+   * The counter is denormalized and later trusted, so a mismatch is either a
+   * missed term in a writer or a corrupted balance. Reported, never repaired:
+   * choosing which side is right automatically would hide the cause.
+   */
+  static availabilityMismatches(
+    collection: string,
+    rows: Array<{
+      id: string;
+      productId?: string;
+      warehouseId?: string;
+      availableQuantity?: unknown;
+      quantity?: unknown;
+      reservedQuantity?: unknown;
+      quarantinedQuantity?: unknown;
+      blockedQuantity?: unknown;
+    }>,
+    tolerance = 1e-6,
+  ): Array<{
+    collection: string;
+    id: string;
+    productId?: string;
+    warehouseId?: string;
+    stored: number | null;
+    expected: number;
+    delta: number;
+  }> {
+    const mismatches = [];
+    for (const row of rows) {
+      const expected = this.availableOf(row);
+      const stored = typeof row.availableQuantity === 'number' && Number.isFinite(row.availableQuantity)
+        ? row.availableQuantity
+        : null;
+      if (stored !== null && Math.abs(stored - expected) <= tolerance) continue;
+      mismatches.push({
+        collection,
+        id: row.id,
+        ...(row.productId ? { productId: row.productId } : {}),
+        ...(row.warehouseId ? { warehouseId: row.warehouseId } : {}),
+        stored,
+        expected,
+        delta: stored === null ? expected : stored - expected,
+      });
+    }
+    return mismatches;
+  }
+
   static stockLevelId(productId: string, warehouseId: string): string {
     return `${productId}_${warehouseId}`;
   }
@@ -197,7 +246,12 @@ export class InventoryTransactionService {
     }
     // Recompute available from the source-of-truth balance (never blind -delta)
     // so the invariant available = quantity - reserved - quarantined - blocked holds.
-    const newAvailable = newQuantity - reservedNow - heldNow;
+    const newAvailable = this.availableOf({
+      quantity: newQuantity,
+      reservedQuantity: reservedNow,
+      quarantinedQuantity: data.quarantinedQuantity,
+      blockedQuantity: data.blockedQuantity,
+    });
     ctx.update(ref, { quantity: newQuantity, availableQuantity: newAvailable });
     return { quantity: newQuantity, availableQuantity: newAvailable };
   }
@@ -231,7 +285,12 @@ export class InventoryTransactionService {
     }
 
     const reservedQuantity = reservedNow + quantity;
-    const availableQuantity = quantityNow - reservedQuantity - heldNow;
+    const availableQuantity = this.availableOf({
+      quantity: quantityNow,
+      reservedQuantity,
+      quarantinedQuantity: data.quarantinedQuantity,
+      blockedQuantity: data.blockedQuantity,
+    });
     ctx.update(ref, { reservedQuantity, availableQuantity });
     return { quantity: quantityNow, reservedQuantity, availableQuantity };
   }
@@ -244,9 +303,16 @@ export class InventoryTransactionService {
 
     const quantityNow = this.num(data.quantity);
     const reservedNow = this.num(data.reservedQuantity);
-    const heldNow = this.num(data.quarantinedQuantity) + this.num(data.blockedQuantity);
     const reservedQuantity = Math.max(0, reservedNow - quantity);
-    ctx.update(ref, { reservedQuantity, availableQuantity: quantityNow - reservedQuantity - heldNow });
+    ctx.update(ref, {
+      reservedQuantity,
+      availableQuantity: this.availableOf({
+        quantity: quantityNow,
+        reservedQuantity,
+        quarantinedQuantity: data.quarantinedQuantity,
+        blockedQuantity: data.blockedQuantity,
+      }),
+    });
   }
 
   /**

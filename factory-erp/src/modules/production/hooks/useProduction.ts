@@ -103,6 +103,18 @@ function invalidateLotsAndOrders(queryClient: ReturnType<typeof useQueryClient>)
   queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
 }
 
+/**
+ * Stock-affecting production transitions (start reserves components,
+ * short-close/cancel release them, completion consumes and receives) must
+ * refresh the inventory screens too, or they show a stale availability for the
+ * whole staleTime window.
+ */
+function invalidateStock(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: ['stockLevels'] });
+  queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
+  queryClient.invalidateQueries({ queryKey: ['inventory'] });
+}
+
 export function useCreateLot() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -218,6 +230,8 @@ export function useStartProduction() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['production', 'orders'] });
       queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+      // Starting takes the material hold (reservedQuantity on stock levels).
+      invalidateStock(queryClient);
     },
   });
 }
@@ -264,6 +278,8 @@ export function useShortCloseProductionOrder() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['production', 'orders'] });
       queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+      // Short-close gives the abandoned remainder of the hold back.
+      invalidateStock(queryClient);
     },
   });
 }
@@ -271,11 +287,13 @@ export function useShortCloseProductionOrder() {
 export function useCancelProductionOrder() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { id: string; userId: string; userEmail: string }) =>
-      productionService.cancelProductionOrder(input.id),
+    mutationFn: (input: { id: string; reason?: string; userId: string; userEmail: string }) =>
+      productionService.cancelProductionOrder(input.id, input.reason),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['production', 'orders'] });
       queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+      // Cancel returns the whole material hold to the pool.
+      invalidateStock(queryClient);
     },
   });
 }

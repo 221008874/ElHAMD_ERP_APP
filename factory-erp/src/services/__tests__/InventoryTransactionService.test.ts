@@ -248,6 +248,34 @@ describe('InventoryTransactionService.aggregateByProduct', () => {
   });
 });
 
+describe('InventoryTransactionService.availabilityMismatches', () => {
+  it('reports nothing when every stored counter matches the invariant', () => {
+    const rows = [
+      { id: 'sl-1', productId: 'p1', warehouseId: 'w1', quantity: 10, reservedQuantity: 2, quarantinedQuantity: 1, blockedQuantity: 1, availableQuantity: 6 },
+      // stock_lots carry no blockedQuantity: missing reads as 0.
+      { id: 'lot-1', productId: 'p1', warehouseId: 'w1', quantity: 5, reservedQuantity: 1, quarantinedQuantity: 2, availableQuantity: 2 },
+    ];
+    expect(InventoryTransactionService.availabilityMismatches('stock_levels', rows)).toEqual([]);
+  });
+
+  it('reports a row whose counter disagrees, with stored/expected/delta', () => {
+    const [mismatch] = InventoryTransactionService.availabilityMismatches('stock_levels', [
+      { id: 'sl-1', productId: 'p1', warehouseId: 'w1', quantity: 10, reservedQuantity: 2, quarantinedQuantity: 1, blockedQuantity: 1, availableQuantity: 8 },
+    ]);
+    expect(mismatch).toEqual({
+      collection: 'stock_levels', id: 'sl-1', productId: 'p1', warehouseId: 'w1',
+      stored: 8, expected: 6, delta: 2,
+    });
+  });
+
+  it('reports a row with no stored counter at all (legacy document)', () => {
+    const [mismatch] = InventoryTransactionService.availabilityMismatches('stock_lots', [
+      { id: 'lot-1', quantity: 5, reservedQuantity: 1 },
+    ]);
+    expect(mismatch).toMatchObject({ id: 'lot-1', stored: null, expected: 4, delta: 4 });
+  });
+});
+
 describe('InventoryTransactionService.createMovement', () => {
   let mockCollectionRef: vi.Mock;
   let mockDocRef: vi.Mock;

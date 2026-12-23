@@ -736,9 +736,23 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         // transaction fails here and is rolled back, preventing a double-post.
         const ref = ctx.docRef(COLLECTIONS.JOURNAL_ENTRIES, id);
         const snap = await ctx.get(ref);
-        const fresh = snap.data();
+        const fresh = snap.data() as JournalEntry | undefined;
         if (!fresh) throw new Error('Journal entry not found');
         if (fresh.status !== 'draft') throw new Error('Only draft entries can be posted');
+
+        // The header validation and the account resolution above ran on the
+        // PRE-transaction read. A concurrent draft edit (allowed by the rules
+        // while the entry is a draft) could change the lines between then and
+        // this commit: balances would be upserted from the new lines while the
+        // accounts were validated for the old ones, and the entry's header could
+        // stop matching its own lines. Compare the exact figures and refuse
+        // instead of posting a document nobody validated.
+        const lineSignature = (lines: readonly { accountId: string; debit: number; credit: number }[]) =>
+          lines.map((l) => `${l.accountId}:${l.debit}:${l.credit}`).join('|');
+        if (lineSignature(fresh.lines) !== lineSignature(existing.lines)) {
+          throw new Error('Journal entry changed while it was being posted; retry the post');
+        }
+        assertHeaderTotalsMatchLines(fresh, 'postEntry (in transaction)');
 
         // Period race: re-validate the period doc inside this transaction
         // before any write, so a period closed between the pre-check and now
@@ -938,6 +952,22 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         if (!fresh) throw new Error('Journal entry not found');
         if (fresh.status !== 'posted') throw new Error('Only posted entries can be reversed');
         if (fresh.reversedByEntryId && !item.partial) throw new Error('Entry already reversed');
+        // A slice-reversed accrual stays `posted` (with `reversedAmount` set and
+        // no `reversedByEntryId`), so the guard above does NOT catch it. A full
+        // mirror reversal on top of the slices already released would release
+        // the same value twice -- and it would also leave `reversedAmount` at
+        // its old value, so the entry would still look partially releasable to
+        // the invoice allocator. Refused; the remaining slice goes through the
+        // partial flow, which accumulates on this same document.
+        if (!item.partial) {
+          const alreadyReleased = journalReversedAmount(fresh);
+          if (alreadyReleased > 0.005) {
+            throw new Error(
+              `Entry has already been partially released (${alreadyReleased}). `
+              + 'Reverse the remaining slices through the partial release flow instead of a full reversal.',
+            );
+          }
+        }
         const period = periods[i];
         if (!period) throw new Error('No open fiscal period for reversal');
         // Cumulative release state, read INSIDE the transaction. Two invoices
@@ -945,9 +975,6 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         // forces one to retry against the other's committed `reversedAmount` —
         // the cap cannot be exceeded by a stale pre-transaction read.
         const reversedSoFar = item.partial ? journalReversedAmount(fresh) : 0;
-        const remainingNow = item.partial
-          ? journalRemainingAmount(fresh)
-          : 0;
         // Caller-supplied lines (proportional/partial reversal) win; otherwise
         // the historical full mirror of the original.
         const lines: JournalLine[] = item.reversalLines ?? fresh.lines.map((l, idx) => ({
@@ -976,7 +1003,6 @@ export class JournalService extends BaseEntityService<JournalEntry> {
           reason: item.reason,
           partial: item.partial === true,
           reversedSoFar,
-          remainingNow,
           productRelease: item.productRelease,
         };
       }),
@@ -1029,6 +1055,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
       };
       ctx.set(ref, docData);
 
+      let afterState: Record<string, unknown> = { status: 'reversed', reversedByEntryId: ref.id };
       if (r.partial) {
         // Slice release: accumulate, and close the original ONLY once the
         // cumulative reaches its total. `reversedByEntryId` therefore keeps its
@@ -1038,6 +1065,9 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         const sliceValue = docData.totalDebit;
         const cumulative = Math.round((r.reversedSoFar + sliceValue) * 100) / 100;
         const fullyReversed = cumulative >= journalEntryTotal(r.original) - 0.005;
+        afterState = fullyReversed
+          ? { status: 'reversed', reversedByEntryId: ref.id, reversedAmount: cumulative }
+          : { status: 'posted', reversedAmount: cumulative };
         ctx.update(r.ref, {
           reversedAmount: cumulative,
           ...(r.productRelease ? { productRelease: r.productRelease } : {}),
@@ -1075,7 +1105,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         // G10: before = original status read in-transaction; after = values
         // written to the original (additive only).
         before: { status: r.original.status },
-        after: { status: 'reversed', reversedByEntryId: ref.id },
+        after: afterState,
       });
 
       created.push({ id: ref.id, ...docData } as JournalEntry);

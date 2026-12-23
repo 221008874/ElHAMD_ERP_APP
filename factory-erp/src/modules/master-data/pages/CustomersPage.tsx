@@ -231,7 +231,7 @@ export default function CustomersPage() {
   const form = useForm<CustomerFormData>({
     resolver: zodResolver(customerFormSchema),
     defaultValues: {
-      code: '', name: '', contactPerson: '', email: '', phone: '',
+      code: '', name: '', contactPerson: '', email: '', phone: '', mobile: '',
       address: { line1: '', city: '', country: '' },
       taxId: '', creditLimit: undefined, paymentTerms: '', notes: '',
     },
@@ -241,7 +241,7 @@ export default function CustomersPage() {
     setEditingId(null);
     const autoCode = nextCode((listData?.data ?? []).map((c) => c.code), { prefix: 'CUS' });
     form.reset({
-      code: autoCode, name: '', contactPerson: '', email: '', phone: '',
+      code: autoCode, name: '', contactPerson: '', email: '', phone: '', mobile: '',
       address: { line1: '', line2: '', city: '', state: '', postalCode: '', country: '' },
       taxId: '', creditLimit: undefined, paymentTerms: '', notes: '',
     });
@@ -256,6 +256,7 @@ export default function CustomersPage() {
       contactPerson: cust.contactPerson,
       email: cust.email ?? '',
       phone: cust.phone,
+      mobile: cust.mobile ?? '',
       address: {
         line1: cust.address.line1,
         line2: cust.address.line2 ?? '',
@@ -807,6 +808,7 @@ export default function CustomersPage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} title="يُنشأ تلقائياً، ويمكنك تعديله" />
             <TextField label="الهاتف" error={form.formState.errors.phone?.message} {...form.register('phone')} />
+            <TextField label="الجوال" error={form.formState.errors.mobile?.message} {...form.register('mobile')} />
           </div>
           <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
