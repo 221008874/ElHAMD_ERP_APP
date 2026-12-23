@@ -304,7 +304,7 @@ export class QualityService {
         const nextQuarantined = quarantined - remaining;
         ctx.update(stockRef, {
           quarantinedQuantity: nextQuarantined,
-          availableQuantity: InventoryTransactionService.num(stock.quantity) - InventoryTransactionService.num(stock.reservedQuantity) - nextQuarantined - InventoryTransactionService.num(stock.blockedQuantity),
+          availableQuantity: InventoryTransactionService.availableOf({ ...stock, quarantinedQuantity: nextQuarantined }),
         });
 
         const currentLot = lotSnap?.data() as StockLot | undefined;
@@ -314,7 +314,7 @@ export class QualityService {
           const nextLotHeld = Math.max(0, lotHeld - remaining);
           ctx.update(lotRef, {
             quarantinedQuantity: nextLotHeld,
-            availableQuantity: currentLot.quantity - InventoryTransactionService.num(currentLot.reservedQuantity) - nextLotHeld,
+            availableQuantity: InventoryTransactionService.availableOf({ ...currentLot, quarantinedQuantity: nextLotHeld }),
             status: nextLotHeld > 0 ? 'quarantine' : 'active',
             qualityStatus: nextLotHeld > 0 ? 'conditional' : 'passed',
           });
@@ -391,7 +391,7 @@ export class QualityService {
         const nextQuarantined = quarantined - remaining;
         ctx.update(stockRef, {
           quarantinedQuantity: nextQuarantined,
-          availableQuantity: InventoryTransactionService.num(stock.quantity) - InventoryTransactionService.num(stock.reservedQuantity) - nextQuarantined - InventoryTransactionService.num(stock.blockedQuantity),
+          availableQuantity: InventoryTransactionService.availableOf({ ...stock, quarantinedQuantity: nextQuarantined }),
         });
         for (const [index, lotRef] of lotRefs.entries()) {
           const lot = reads[4 + index]?.data() as StockLot | undefined;
@@ -400,7 +400,7 @@ export class QualityService {
           const nextHeld = Math.max(0, InventoryTransactionService.num(lot.quarantinedQuantity) - quantityToRelease);
           ctx.update(lotRef, {
             quarantinedQuantity: nextHeld,
-            availableQuantity: lot.quantity - InventoryTransactionService.num(lot.reservedQuantity) - nextHeld,
+            availableQuantity: InventoryTransactionService.availableOf({ ...lot, quarantinedQuantity: nextHeld }),
             status: nextHeld > 0 ? 'quarantine' : 'active',
             qualityStatus: nextHeld > 0 ? 'conditional' : 'passed',
           });

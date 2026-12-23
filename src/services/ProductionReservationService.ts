@@ -125,33 +125,37 @@ export class ProductionReservationService {
   /**
    * How much of a reservation THIS order may still draw.
    *
-   * Mirrors the sales `ownedReservedQuantity` gate, and is the second half of
-   * the idempotency contract (the order's own status gate is the first): a
-   * terminal reservation holding a non-zero balance is CORRUPTION, not something
-   * to paper over, because the availability identity on `stock_levels` is already
-   * relying on that number.
+   * The answer comes from the RESERVATION DOCUMENT, never from
+   * `stock_levels.reservedQuantity`. That counter is SHARED by every
+   * reservation on the level — sales orders and other production orders
+   * included — so reading it as "ours" let one order's completion consume, or
+   * its cancellation release, another order's hold. Mirrors the sales gate
+   * (`SalesService.ownedReservedQuantity`), which reads the reservation too.
+   *
+   * This is the second half of the idempotency contract (the order's own status
+   * gate is the first): a terminal reservation still holding a balance is
+   * CORRUPTION, not something to ignore.
    */
   static ownedReservedQuantity(state: { reservation?: ProductionReservation; stock?: Record<string, unknown> }): number {
     const { reservation, stock } = state;
-    const reservedQuantity = InventoryTransactionService.num(stock?.reservedQuantity);
-    if (reservedQuantity < 0) {
-      throw new Error(`Reserved quantity cannot be negative (resolved ${reservedQuantity}) — reconcile the stock level before continuing.`);
+    const stockReserved = InventoryTransactionService.num(stock?.reservedQuantity);
+    if (stockReserved < 0) {
+      throw new Error(`Reserved quantity cannot be negative (resolved ${stockReserved}) — reconcile the stock level before continuing.`);
     }
     if (!reservation) {
-      // No ledger entry. If the shared counter says something is held, we cannot
-      // prove it is ours, so we refuse rather than release stock another order
-      // may be relying on.
-      if (reservedQuantity > 0) {
-        throw new Error(
-          `This order has no material reservation but its stock level reports ${reservedQuantity} reserved. Reconcile reserved stock before releasing it.`,
-        );
-      }
+      // No ledger entry for THIS order, so it owns nothing. The shared counter
+      // may legitimately be non-zero because other reservations hold the same
+      // stock level, so it is not evidence of corruption here.
       return 0;
     }
-    if (reservation.status === 'active') return reservedQuantity;
-    if (reservedQuantity !== 0) {
+    const owned = InventoryTransactionService.num(reservation.reservedQuantity);
+    if (owned < 0) {
+      throw new Error(`Material reservation holds a negative reserved quantity (${owned}) — reconcile it before continuing.`);
+    }
+    if (reservation.status === 'active') return owned;
+    if (owned > 1e-9) {
       throw new Error(
-        `Material reservation is ${reservation.status} but its stock level still shows ${reservedQuantity} reserved. Reconcile reserved stock before continuing.`,
+        `Material reservation is ${reservation.status} but still holds ${owned} reserved. Reconcile reserved stock before continuing.`,
       );
     }
     return 0;
@@ -214,10 +218,8 @@ export class ProductionReservationService {
       const targetQuantity = line.quantity;
       const delta = targetQuantity - heldNow;
 
-      const quantityNow = InventoryTransactionService.num(stock.quantity);
       const reservedNow = InventoryTransactionService.num(stock.reservedQuantity);
-      const heldNowQty = InventoryTransactionService.num(stock.quarantinedQuantity) + InventoryTransactionService.num(stock.blockedQuantity);
-      const availableNow = quantityNow - reservedNow - heldNowQty;
+      const availableNow = InventoryTransactionService.availableOf(stock);
 
       if (delta > 0 && availableNow < delta) {
         throw new Error(
@@ -226,12 +228,20 @@ export class ProductionReservationService {
       }
 
       const reservedQuantity = reservedNow + delta;
+      if (reservedQuantity < 0) {
+        throw new Error(
+          `Releasing this order's hold would drive ${line.productName ?? line.productId} reserved quantity negative (stock level holds ${reservedNow}, this order owns ${heldNow}) — reconcile reserved stock before continuing.`,
+        );
+      }
       ctx.update(ctx.docRef(COLLECTIONS.STOCK_LEVELS, line.stockLevelId), {
         reservedQuantity,
         // Recomputed from the balance, never `available - delta`: the identity
         // `firestore.rules` asserts is exact, so the arithmetic has to be the
         // same one the rules re-derive.
-        availableQuantity: quantityNow - reservedQuantity - heldNowQty,
+        availableQuantity: InventoryTransactionService.availableOf({
+          ...stock,
+          reservedQuantity,
+        }),
       });
 
       if (existing) {
@@ -287,14 +297,12 @@ export class ProductionReservationService {
       const releaseQuantity = Math.max(0, Math.min(owned, quantityFor(line)));
       if (releaseQuantity <= 0) continue;
 
-      const quantityNow = InventoryTransactionService.num(stock.quantity);
       const reservedNow = InventoryTransactionService.num(stock.reservedQuantity);
-      const heldNowQty = InventoryTransactionService.num(stock.quarantinedQuantity) + InventoryTransactionService.num(stock.blockedQuantity);
       const reservedQuantity = Math.max(0, reservedNow - releaseQuantity);
 
       ctx.update(ctx.docRef(COLLECTIONS.STOCK_LEVELS, line.stockLevelId), {
         reservedQuantity,
-        availableQuantity: quantityNow - reservedQuantity - heldNowQty,
+        availableQuantity: InventoryTransactionService.availableOf({ ...stock, reservedQuantity }),
       });
       ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_RESERVATIONS, line.reservationId), {
         reservedQuantity: Math.max(0, owned - releaseQuantity),
@@ -330,35 +338,43 @@ export class ProductionReservationService {
     for (const line of prepared) {
       const state = states.get(line.productId);
       const reservation = state?.reservation;
-      if (!reservation) {
+      const draw = Math.max(0, quantityFor(line));
+      if (draw <= 0) continue;
+
+      const owned = reservation
+        ? ProductionReservationService.ownedReservedQuantity({ reservation, stock: state?.stock })
+        : 0;
+      if (owned <= 0) {
+        // Nothing of OURS is held (no ledger entry, or a hold already fully
+        // consumed). The draw falls back to genuinely unreserved stock, which
+        // the caller's availability check gates; writing to the reservation
+        // here would push `consumedQuantity` past `originalQuantity` and be
+        // denied by the rules.
         covered.set(line.productId, 0);
         continue;
       }
       const stock = state?.stock;
       if (!stock) continue;
 
-      const owned = ProductionReservationService.ownedReservedQuantity({ reservation, stock });
-      const draw = Math.max(0, quantityFor(line));
-      if (draw <= 0) continue;
-      if (owned > 0 && draw > owned + 1e-9) {
+      if (draw > owned + 1e-9) {
         throw new Error(
-          `Completion would draw ${draw} of ${reservation.productName ?? line.productId}, but only ${owned} is held for this order in this warehouse. Complete against the warehouse the order was started in, or raise the order's material hold.`,
+          `Completion would draw ${draw} of ${reservation!.productName ?? line.productId}, but only ${owned} is held for this order in this warehouse. Complete against the warehouse the order was started in, or raise the order's material hold.`,
         );
       }
 
-      const consumedNow = InventoryTransactionService.num(reservation.consumedQuantity);
+      const consumedNow = InventoryTransactionService.num(reservation!.consumedQuantity);
       const reservedQuantity = Math.max(0, owned - draw);
       const fullyConsumed = reservedQuantity === 0;
 
       ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_RESERVATIONS, line.reservationId), {
         reservedQuantity,
         consumedQuantity: consumedNow + draw,
-        status: fullyConsumed ? 'consumed' : reservation.status,
+        status: fullyConsumed ? 'consumed' : reservation!.status,
         ...(fullyConsumed ? { consumedAt: serverTimestamp(), releaseReason: 'consumed' as const } : {}),
         updatedAt: serverTimestamp(),
         updatedBy: ctx.userId,
       });
-      covered.set(line.productId, owned > 0 ? draw : 0);
+      covered.set(line.productId, draw);
     }
     return covered;
   }

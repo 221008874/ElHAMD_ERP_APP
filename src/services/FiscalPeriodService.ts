@@ -1,5 +1,5 @@
 import { Permissions } from '../constants/permissions';
-import { where, Timestamp, doc } from 'firebase/firestore';
+import { where, Timestamp, doc, deleteField } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction } from './TransactionContext';
@@ -201,7 +201,7 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
     const period = await this.getById(id);
     if (!period) throw new Error('الفترة المحاسبية غير موجودة');
 
-    this.assertNoClosingEntry(period);
+    await this.assertNoPostedClosingEntry(period);
     await this.assertNoPostedClosingEntryInJournal(period);
     this.assertTransition(period.status, 'open');
 
@@ -211,13 +211,29 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
         const snap = await ctx.get(ref);
         const fresh = snap.data() as FiscalPeriod | undefined;
         if (!fresh) throw new Error('الفترة المحاسبية غير موجودة');
-        this.assertNoClosingEntry(fresh);
+        // Re-read the closing entry inside the transaction: the pre-check can
+        // race a concurrent reversal (or a re-post).
+        if (fresh.closingEntryId) {
+          const closingSnap = await ctx.get(
+            ctx.docRef(COLLECTIONS.JOURNAL_ENTRIES, fresh.closingEntryId),
+          );
+          const closing = closingSnap.data() as { status?: string } | undefined;
+          if (closing?.status === 'posted') {
+            throw new Error(
+              `لا يمكن فتح الفترة "${fresh.name}" لوجود قيد إقفال منشور (${fresh.closingEntryId}). يجب عكس قيد الإقفال أولاً.`,
+            );
+          }
+        }
         if (fresh.status === 'open') return { prevStatus: fresh.status, alreadyOpen: true };
         this.assertTransition(fresh.status, 'open');
 
         const reopenedAt = Timestamp.now();
         ctx.update(ref, {
           status: 'open' as FiscalPeriodStatus,
+          // The reversed closing entry no longer blocks the period, so its link
+          // is cleared -- otherwise `assertNoClosingEntry` would refuse every
+          // future reopen even though the entry is reversed.
+          ...(fresh.closingEntryId ? { closingEntryId: deleteField() } : {}),
           reopenedBy: ctx.userId,
           reopenedAt,
           updatedAt: reopenedAt,
@@ -276,7 +292,7 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
 
     const from = (period.startDate as Timestamp).toDate();
     const to = (period.endDate as Timestamp).toDate();
-    const { lines: closingLines, netIncome } = await this.buildClosingLines(
+    const { lines: closingLines, netIncome, movements } = await this.buildClosingLines(
       id,
       from,
       to,
@@ -311,6 +327,42 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
 
         let closingEntryId = '';
         if (closingLines.length > 0) {
+          // Race guard: the closing lines were computed from a QUERY taken before
+          // this transaction opened, and a posting into this period could have
+          // landed in between (its own transaction only checks that the period is
+          // open, which it still is). The balance cache is written by every
+          // posting in the SAME transaction as its journal entry, so reading the
+          // affected balance docs here makes this transaction contend with any
+          // concurrent posting: Firestore retries us against their committed
+          // values, and a mismatch below aborts the close instead of closing a
+          // period with unclosed profit-and-loss residue.
+          //
+          // Skipped for accounts with no balance document (a period/chart that
+          // predates the cache): there is nothing to compare against, and the
+          // journal-derived lines remain the source.
+          const guardReads = await Promise.all(
+            movements.map(async (movement) => {
+              const balanceRef = ctx.docRef(
+                COLLECTIONS.ACCOUNT_BALANCES,
+                `${movement.accountId}_${id}`,
+              );
+              return { movement, snapshot: await ctx.get(balanceRef) };
+            }),
+          );
+          for (const { movement, snapshot } of guardReads) {
+            if (!snapshot.exists()) continue;
+            const balance = snapshot.data() as { periodDebit?: number; periodCredit?: number };
+            if (
+              Math.abs((balance.periodDebit ?? 0) - movement.debit) > 0.005
+              || Math.abs((balance.periodCredit ?? 0) - movement.credit) > 0.005
+            ) {
+              throw new Error(
+                'تغيّرت حركة الفترة أثناء الإقفال (ترحيل متزامن أو أرصدة غير متزامنة مع القيود). '
+                + 'أعد المحاولة بعد التحقق من مطابقة أرصدة الحسابات.',
+              );
+            }
+          }
+
           await accountBalanceService.upsertBalances(id, closingLines, closingAccounts, ctx);
 
           const jeRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
@@ -525,8 +577,19 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
     }
   }
 
-  private assertNoClosingEntry(period: FiscalPeriod): void {
-    if (period.closingEntryId) {
+  /**
+   * Refuse only a still-POSTED closing entry.
+   *
+   * A period whose closing entry has been reversed is legitimately reopenable:
+   * the reversal has taken the closing figures out of the ledger. Checking the
+   * mere presence of `closingEntryId` (as this did) made reopen impossible
+   * forever, with an error message telling the user to reverse the entry first
+   * -- which they could do, and which changed nothing.
+   */
+  private async assertNoPostedClosingEntry(period: FiscalPeriod): Promise<void> {
+    if (!period.closingEntryId) return;
+    const closing = await journalService.getById(period.closingEntryId);
+    if (closing && closing.status === 'posted') {
       throw new Error(
         `لا يمكن فتح الفترة "${period.name}" لوجود قيد إقفال منشور (${period.closingEntryId}). يجب عكس قيد الإقفال أولاً.`
       );
@@ -548,7 +611,12 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
     from: Date,
     to: Date,
     retainedEarningsAccount: Account,
-  ): Promise<{ lines: JournalLine[]; netIncome: number }> {
+  ): Promise<{
+    lines: JournalLine[];
+    netIncome: number;
+    /** Journal-derived period debit/credit per P&L account, for the race guard. */
+    movements: Array<{ accountId: string; debit: number; credit: number }>;
+  }> {
     const entries = await journalService.getPostedEntriesByDateRangeSimple(from, to);
     const pnlEntries = entries.filter(
       (entry) => entry.sourceDocumentType !== FiscalPeriodService.CLOSING_SOURCE_DOCUMENT_TYPE,
@@ -562,6 +630,7 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
     }
 
     const nets = new Map<string, { net: number; line: JournalLine; side: 'revenue' | 'expense' }>();
+    const movementByAccount = new Map<string, { debit: number; credit: number }>();
     const unclassified: string[] = [];
     let totalRevenue = 0;
     let totalExpense = 0;
@@ -574,6 +643,10 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
           continue;
         }
         if (account.accountType !== 'revenue' && account.accountType !== 'expense') continue;
+        const movement = movementByAccount.get(line.accountId) ?? { debit: 0, credit: 0 };
+        movement.debit += line.debit;
+        movement.credit += line.credit;
+        movementByAccount.set(line.accountId, movement);
         const side = account.accountType === 'revenue' ? 'revenue' : 'expense';
         const net = side === 'revenue' ? line.credit - line.debit : line.debit - line.credit;
         if (side === 'revenue') totalRevenue += net;
@@ -629,7 +702,11 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
       });
     }
 
-    return { lines, netIncome };
+    return {
+      lines,
+      netIncome,
+      movements: [...movementByAccount.entries()].map(([accountId, m]) => ({ accountId, ...m })),
+    };
   }
 }
 

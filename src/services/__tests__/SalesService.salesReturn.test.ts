@@ -617,6 +617,33 @@ describe('sales returns', () => {
     expect(mockStore.data[COLLECTIONS.SALES_RETURNS]![ret.id]!.status).toBe('posted');
   });
 
+  it('keeps a return credit that no invoice can absorb as unappliedCredit', async () => {
+    const delivery = await setupCompletedDelivery(service);
+    const invoice = await customerInvoiceService.createInvoice({
+      customerId: 'cust-1', invoiceDate: new Date('2026-06-15'), dueDate: new Date('2026-07-15'),
+      deliveryId: delivery.id,
+      lines: [retLine(10)],
+    }, 'user-1', 'user@test.com');
+    await customerInvoiceService.postInvoice(invoice.id, 'user-1', 'user@test.com');
+    // Already settled: there is no outstanding receivable to relieve.
+    mockStore.data[COLLECTIONS.CUSTOMER_INVOICES]![invoice.id]!.paidAmount = 1000;
+    mockStore.data[COLLECTIONS.CUSTOMER_INVOICES]![invoice.id]!.balance = 0;
+    mockStore.data[COLLECTIONS.CUSTOMER_INVOICES]![invoice.id]!.status = 'paid';
+
+    const ret = await service.createSalesReturn({
+      deliveryId: delivery.id, warehouseId: 'wh-1', items: [retLine(3)], reason: 'return after payment',
+    });
+    const result = await service.postSalesReturn(ret.id);
+
+    // The ledger credits AR with the 300 return credit, so the subledger must
+    // not silently drop it: it is persisted for a refund / credit note.
+    expect(result.unappliedCredit).toBe(300);
+    expect(mockStore.data[COLLECTIONS.SALES_RETURNS]![ret.id]!.unappliedCredit).toBe(300);
+    expect(mockStore.data[COLLECTIONS.CUSTOMER_INVOICES]![invoice.id]!.paidAmount).toBe(1000);
+    expect(mockStore.data[COLLECTIONS.CUSTOMER_INVOICES]![invoice.id]!.balance).toBe(0);
+    expect(mockStore.data[COLLECTIONS.SALES_RETURNS]![ret.id]!.status).toBe('posted');
+  });
+
   it('does not resurrect a settled return credit when a payment is posted afterwards', async () => {
     const delivery = await setupCompletedDelivery(service);
     const invoice = await customerInvoiceService.createInvoice({

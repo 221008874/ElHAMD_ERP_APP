@@ -21,6 +21,8 @@ export const productionOrderFormSchema = z.object({
   quantity: z.number({ message: 'الرجاء إدخال كمية صحيحة' }).positive('يجب أن تكون الكمية أكبر من صفر'),
   startDate: z.string().optional(),
   assignedTo: z.string().optional(),
+  /** Display name of the selected user, denormalized next to the id. */
+  assignedToName: z.string().optional(),
   notes: z.string().optional(),
 });
 

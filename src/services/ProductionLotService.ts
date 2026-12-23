@@ -134,8 +134,12 @@ export class ProductionLotService {
   }
 
   /**
-   * Orders currently in the lot — single-field equality query + client-side
-   * status filter (the `getOpenOrdersByBom` shape; avoids a new composite index).
+   * Orders currently in the lot, ANY status.
+   *
+   * Deliberately unfiltered: the lot lifecycle guards (`completeLot`,
+   * `cancelLot`) must see cancelled and completed members too, and the detail
+   * view reports each member's status. The single-field equality query keeps it
+   * off a composite index.
    */
   async getOrdersByLot(lotId: string): Promise<import('../types/firebase/production_orders').ProductionOrder[]> {
     const orders = await productionService.listByLot(lotId);

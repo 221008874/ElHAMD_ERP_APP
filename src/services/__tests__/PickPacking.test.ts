@@ -161,6 +161,20 @@ describe('pick/packing workflow', () => {
     expect(picks[0]!.lines).toMatchObject([{ productId: 'prod-1', requiredQty: 10, pickedQty: 0 }]);
   });
 
+  it('records a pick against the exact line when a product repeats', async () => {
+    const del = await service.createDelivery({
+      salesOrderId: 'so-1', customerId: 'cust-1', items: [delLine(4), delLine(6)], deliveredBy: 'u', warehouseId: 'wh-1',
+    });
+    const [pick] = await service.getPickListsByDelivery(del.id);
+    expect(pick!.lines).toHaveLength(2);
+    // Without a line index the pick is ambiguous and refused.
+    await expect(service.pickLine(pick!.id, 'prod-1', 4)).rejects.toThrow(/line index is required/);
+    await service.pickLine(pick!.id, 'prod-1', 4, { lineIndex: 0 });
+    const fresh = await service.pickLists.getById(pick!.id);
+    expect(fresh!.lines[0]!.pickedQty).toBe(4);
+    expect(fresh!.lines[1]!.pickedQty).toBe(0);
+  });
+
   it('blocks completion while the pick list is open, then completes after pack', async () => {
     const del = await service.createDelivery({
       salesOrderId: 'so-1', customerId: 'cust-1', items: [delLine(10)], deliveredBy: 'u', warehouseId: 'wh-1',

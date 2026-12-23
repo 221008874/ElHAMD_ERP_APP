@@ -242,7 +242,9 @@ describe('FIX-7 a failed mutation can never look successful', () => {
   it('the stocktake self-approval rule is pre-empted in the UI', () => {
     const src = read('src/modules/inventory/pages/StocktakesPage.tsx');
     expect(src).toMatch(/isOwnStocktake/);
-    expect(src).toMatch(/disabled=\{approveTake\.isPending \|\| isOwnStocktake\(t\)\}/);
+    // The disabled condition must still include the self-approval guard; other
+    // gates (posting permissions) may sit beside it.
+    expect(src).toMatch(/disabled=\{[^}]*isOwnStocktake\(t\)[^}]*\}/);
   });
 
   it('the service-level separation-of-duties rule is preserved', () => {

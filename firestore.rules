@@ -217,7 +217,7 @@ service cloud.firestore {
         'createdAt', 'createdBy',
         'defaultCashAccountId', 'defaultBankAccountId',
         'defaultReceivablesAccountId', 'defaultPayablesAccountId',
-        'defaultInventoryAccountId', 'defaultRetainedEarningsAccountId',
+        'defaultInventoryAccountId', 'defaultInventoryAdjustmentAccountId', 'defaultRetainedEarningsAccountId',
         'defaultRevenueAccountId', 'defaultCostOfGoodsSoldAccountId',
         'defaultWorkInProgressAccountId', 'defaultFinishedGoodsAccountId',
         'defaultLaborClearingAccountId', 'defaultManufacturingOverheadAccountId',
@@ -280,6 +280,7 @@ service cloud.firestore {
         && isPostingAccountRef(data, 'defaultReceivablesAccountId')
         && isPostingAccountRef(data, 'defaultPayablesAccountId')
         && isPostingAccountRef(data, 'defaultInventoryAccountId')
+        && isPostingAccountRef(data, 'defaultInventoryAdjustmentAccountId')
         && isPostingAccountRef(data, 'defaultRetainedEarningsAccountId')
         && isPostingAccountRef(data, 'defaultRevenueAccountId')
         && isPostingAccountRef(data, 'defaultCostOfGoodsSoldAccountId')
@@ -2257,9 +2258,37 @@ service cloud.firestore {
         ||
         // draft → archived
         validTransition('draft', 'archived')
+        ||
+        // Content edit without a lifecycle move (steps, standard costs,
+        // descriptive fields) or a claim write on activation/archival.
+        // `RoutingService` owns the business guards for these; without this
+        // branch every such edit was denied here even though the service
+        // allows it (only status transitions were permitted).
+        (request.resource.data.status == resource.data.status
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'steps', 'standardMaterialCostPerUnit', 'standardLaborCostPerUnit',
+            'standardOverheadCostPerUnit', 'estimatedCostPerUnit',
+            'totalSetupTime', 'totalRunTime', 'totalLeadTime',
+            'name', 'version', 'notes', 'plantId', 'effectiveFrom', 'effectiveTo',
+            'updatedAt',
+          ]))
       );
 
       allow delete: if hasPerm('production:write');
+    }
+
+    // ── Routing activation claims ───────────────────────────────────────────────
+    //
+    // Contention documents used by RoutingService.activateRouting to serialise
+    // "one active routing per product+plant+window" inside a transaction (the
+    // client SDK cannot read a collection query transactionally). Service-owned:
+    // written only by activation/archival, never by hand. Same shape and rules
+    // as `bom_activation_claims`.
+    match /routing_activation_claims/{claimId} {
+      allow read: if hasPerm('production:read');
+      allow create: if hasPerm('production:write');
+      allow update: if hasPerm('production:write');
+      allow delete: if false;
     }
 
     // ── Production Stages ───────────────────────────────────────────────────────
@@ -3440,7 +3469,25 @@ service cloud.firestore {
     // ── Accounting Settings (singleton: settings/accounting) ─────────────────────
 
     match /accounting_settings/{settingId} {
-      allow read: if hasPerm('accounting:read') || hasPerm('accounting:write');
+      // Read is not just the settings screen: EVERY posting flow resolves its
+      // debit/credit legs (and the ledger currency) from this singleton, inside
+      // the client transaction. The permission that lets a role POST is
+      // therefore the permission that requires this read -- a sales writer
+      // completing a delivery, a procurement writer receiving goods, a payroll
+      // approver, an asset manager depreciating -- and `accounting:post` alone
+      // (period close) reads it too. Gating on `accounting:read|write` only made
+      // those flows fail with permission-denied for roles that legitimately
+      // post but do not administer the ledger.
+      allow read: if hasPerm('accounting:read')
+        || hasPerm('accounting:write')
+        || hasPerm('accounting:post')
+        || hasPerm('sales:write')
+        || hasPerm('procurement:write')
+        || hasPerm('production:write')
+        || hasPerm('inventory:write')
+        || hasPerm('hr:write')
+        || hasPerm('hr:approve')
+        || hasPerm('assets:write');
       // The event -> GL account mapping is what every automated posting
       // resolves its debit/credit legs from, so it is a ledger control, not
       // preferences. Two gates close the direct-write bypass of
@@ -3696,12 +3743,16 @@ service cloud.firestore {
     function validFiscalPeriodSchema(data) {
       return data.keys().hasOnly([
           'periodNumber', 'name', 'startDate', 'endDate', 'granularity',
-          'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+          'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt'
         ])
         && data.keys().hasAll([
           'periodNumber', 'name', 'startDate', 'endDate', 'granularity',
           'status', 'createdAt', 'updatedAt'
         ])
+        // `createWithAudit` (BaseEntityService) always writes `deletedAt: null`;
+        // this allow-list used to omit the key, so creating a fiscal period was
+        // denied outright. Absent is tolerated for any legacy writer.
+        && (!data.keys().hasAny(['deletedAt']) || data.deletedAt == null)
         && isNonEmptyString(data.periodNumber)
         && isNonEmptyString(data.name)
         && data.startDate is timestamp
@@ -4331,15 +4382,60 @@ service cloud.firestore {
       //
       // Read stays narrow: only this singleton (the collection holds no other
       // document — `SettingsService` is its only writer), and only for the
-      // operational write authorities that legitimately need the policy.
+      // authorities that legitimately need the policy.
+      //
+      // `accounting:read`, `reports:read` and `assets:read` are included because
+      // the company identity in this document is rendered on THEIR pages too
+      // (the accounting report letterhead, the reports letterhead, and the
+      // maintenance stock policy read) -- without them a user holding only
+      // that permission silently got no letterhead at all.
       // `viewer-role` still has none of them, so a read-only role is still denied.
       allow read: if hasPerm('settings:read')
         || hasPerm('settings:write')
         || hasPerm('inventory:write')
         || hasPerm('procurement:write')
         || hasPerm('production:write')
-        || hasPerm('sales:write');
-      allow create, update: if hasPerm('settings:write');
+        || hasPerm('sales:write')
+        || hasPerm('accounting:read')
+        || hasPerm('reports:read')
+        || hasPerm('assets:read');
+      // Payload validation for the fields that steer the app. Deliberately
+      // TOLERANT: it validates known fields only WHEN PRESENT and requires no
+      // metadata, because this singleton predates the settings split and a
+      // legacy document may carry fields (or lack createdAt) that a strict
+      // allow-list would turn into "every later save is denied" -- the trap the
+      // accounting_settings rules document. What it does stop is a direct write
+      // turning the negative-stock policy into a string, the expiry window
+      // negative, or a cycle-count interval into nonsense -- values that change
+      // behaviour silently across every stock service.
+      function validGeneralSettingsFields() {
+        let data = request.resource.data;
+        let counts = data.keys().hasAny(['cycleCountDays']) ? data.cycleCountDays : {};
+        return (!data.keys().hasAny(['companyName'])
+            || (data.companyName is string && data.companyName.size() > 0 && data.companyName.size() <= 200))
+          && (!data.keys().hasAny(['companyNameEn']) || (data.companyNameEn is string && data.companyNameEn.size() <= 200))
+          && (!data.keys().hasAny(['taxId']) || (data.taxId is string && data.taxId.size() <= 100))
+          && (!data.keys().hasAny(['contactEmail']) || (data.contactEmail is string && data.contactEmail.size() <= 200))
+          && (!data.keys().hasAny(['contactPhone']) || (data.contactPhone is string && data.contactPhone.size() <= 50))
+          && (!data.keys().hasAny(['address']) || (data.address is string && data.address.size() <= 500))
+          && (!data.keys().hasAny(['defaultWarehouseId']) || data.defaultWarehouseId is string)
+          && (!data.keys().hasAny(['allowNegativeStock']) || data.allowNegativeStock is bool)
+          && (!data.keys().hasAny(['expiryAlertDays'])
+            || (data.expiryAlertDays is int && data.expiryAlertDays >= 0 && data.expiryAlertDays <= 365))
+          && (!data.keys().hasAny(['cycleCountDays']) || (
+            counts is map
+            && counts.keys().hasOnly(['A', 'B', 'C'])
+            && (!counts.keys().hasAny(['A']) || (counts.A is int && counts.A >= 1 && counts.A <= 3650))
+            && (!counts.keys().hasAny(['B']) || (counts.B is int && counts.B >= 1 && counts.B <= 3650))
+            && (!counts.keys().hasAny(['C']) || (counts.C is int && counts.C >= 1 && counts.C <= 3650))
+          ))
+          // Legacy field (superseded by accounting_settings.currency): still
+          // readable, but never an arbitrary shape.
+          && (!data.keys().hasAny(['currency']) || (data.currency is string && data.currency.size() <= 5))
+          && (!data.keys().hasAny(['updatedBy']) || data.updatedBy is string)
+          && (!data.keys().hasAny(['updatedAt']) || data.updatedAt is timestamp);
+      }
+      allow create, update: if hasPerm('settings:write') && validGeneralSettingsFields();
       allow delete: if false;
     }
 

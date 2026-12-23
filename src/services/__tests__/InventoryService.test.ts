@@ -20,6 +20,7 @@ const mockAuthCtx = vi.hoisted(() => ({
 vi.mock('../AuthorizationService', () => ({
   AuthorizationService: {
     requirePermission: vi.fn().mockResolvedValue(mockAuthCtx),
+    requireAllPermissions: vi.fn().mockResolvedValue(mockAuthCtx),
     resolveAuthContext: vi.fn().mockResolvedValue(mockAuthCtx),
   },
 }));
@@ -659,6 +660,82 @@ describe('InventoryService', () => {
 
       const audits = getAuditLogs();
       expect(audits.filter((a) => a.action === 'STOCK_ADJUSTED')).toHaveLength(1);
+    });
+
+    it('posts the value change of the adjustment to the ledger', async () => {
+      seedStockLevel('prod-4', 'wh-1', 10);
+      mockStore.data[COLLECTIONS.PRODUCTS]!['prod-4']!.costPrice = 8;
+      mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
+        default: {
+          id: 'default', autoPostEnabled: true, currency: 'EGP',
+          defaultInventoryAccountId: 'acc-inv',
+          defaultInventoryAdjustmentAccountId: 'acc-adj',
+          createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        },
+      };
+      mockStore.data[COLLECTIONS.ACCOUNTS] = {
+        'acc-inv': { id: 'acc-inv', code: '1140', name: 'Inventory', accountType: 'asset', isGroup: false, allowPosting: true, isActive: true, deletedAt: null, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+        'acc-adj': { id: 'acc-adj', code: '5900', name: 'Inventory Adjustment', accountType: 'expense', isGroup: false, allowPosting: true, isActive: true, deletedAt: null, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      };
+      mockStore.data[COLLECTIONS.FISCAL_PERIODS] = {
+        'fp-1': { id: 'fp-1', name: '2026', status: 'open', granularity: 'year', startDate: new Date('2020-01-01'), endDate: new Date('2099-12-31'), createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      };
+
+      // 10 → 25 is +15 units at 8 = +120: Dr Inventory / Cr Adjustment.
+      await service.createAdjustment('prod-4', 'wh-1', 25, 'COUNT_CORRECTION');
+
+      const entries = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, unknown>[];
+      expect(entries).toHaveLength(1);
+      expect(entries[0]!.status).toBe('posted');
+      expect(entries[0]!.sourceDocumentType).toBe('inventory_adjustment');
+      expect(entries[0]!.lines).toEqual([
+        expect.objectContaining({ accountId: 'acc-inv', debit: 120, credit: 0 }),
+        expect.objectContaining({ accountId: 'acc-adj', debit: 0, credit: 120 }),
+      ]);
+    });
+
+    it('refuses the adjustment when the stock moved after it was priced', async () => {
+      seedStockLevel('prod-4', 'wh-1', 10);
+      mockStore.data[COLLECTIONS.PRODUCTS]!['prod-4']!.costPrice = 8;
+      mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
+        default: { id: 'default', autoPostEnabled: true, currency: 'EGP', defaultInventoryAccountId: 'acc-inv', defaultInventoryAdjustmentAccountId: 'acc-adj', createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      };
+      mockStore.data[COLLECTIONS.ACCOUNTS] = {
+        'acc-inv': { id: 'acc-inv', code: '1140', name: 'Inventory', accountType: 'asset', isGroup: false, allowPosting: true, isActive: true, deletedAt: null, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+        'acc-adj': { id: 'acc-adj', code: '5900', name: 'Inventory Adjustment', accountType: 'expense', isGroup: false, allowPosting: true, isActive: true, deletedAt: null, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      };
+      mockStore.data[COLLECTIONS.FISCAL_PERIODS] = {
+        'fp-1': { id: 'fp-1', name: '2026', status: 'open', granularity: 'year', startDate: new Date('2020-01-01'), endDate: new Date('2099-12-31'), createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      };
+
+      // The amount is priced from a pre-transaction read; the transaction
+      // re-reads the level. Make the in-transaction read disagree, as a
+      // concurrent movement would, and the adjustment must refuse rather than
+      // book a value that no longer matches the stock.
+      const { runTransaction } = await import('firebase/firestore');
+      const realRun = vi.mocked(runTransaction).getMockImplementation()!;
+      let stockRead = false;
+      // Not `mockImplementationOnce`: `documentNumberService.next` runs its own
+      // transaction first, so the wrapper has to stay armed until the one that
+      // reads the stock level.
+      vi.mocked(runTransaction).mockImplementation(async (db: any, cb: any) => realRun(db, async (txn: any) => {
+        const guarded = {
+          ...txn,
+          get: async (ref: any) => {
+            const snap = await txn.get(ref);
+            if (!stockRead && ref.col === COLLECTIONS.STOCK_LEVELS) {
+              stockRead = true;
+              return { id: ref.id, exists: () => true, data: () => ({ ...snap.data(), quantity: 12 }) };
+            }
+            return snap;
+          },
+        };
+        return cb(guarded);
+      }));
+
+      await expect(service.createAdjustment('prod-4', 'wh-1', 25, 'COUNT_CORRECTION'))
+        .rejects.toThrow(/changed while the adjustment was being prepared/);
+      expect(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES]).toBeUndefined();
     });
 
     it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])(

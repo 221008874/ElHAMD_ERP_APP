@@ -36,10 +36,15 @@ vi.mock('firebase/firestore', () => {
       return true;
     });
   };
-  // Mirrors the real SDK's FieldValue.delete() sentinel closely enough for
-  // the update helpers below to recognise and apply removal semantics.
+  // Mirrors the REAL SDK's FieldValue.delete() sentinel: a FieldValue whose
+  // only own property is `_methodName: 'deleteField'` (verified against the
+  // installed firebase/firestore). The previous mock invented a
+  // `_isDeleteFieldSentinel` property that the SDK never sets, which hid a
+  // production bug where cleared mappings could never be saved.
   const isDeleteSentinel = (v: unknown): boolean =>
-    typeof v === 'object' && v !== null && '_isDeleteFieldSentinel' in (v as object);
+    typeof v === 'object'
+    && v !== null
+    && (v as { _methodName?: unknown })._methodName === 'deleteField';
   return {
     collection: (_db: unknown, name: string) => ({ id: name, col: name, collectionName: name }),
     doc: vi.fn((first: unknown, second?: string, third?: string) => {
@@ -72,7 +77,7 @@ vi.mock('firebase/firestore', () => {
     serverTimestamp: vi.fn(() => new Date('2026-06-01')),
     // Mirrors the real SDK's FieldValue.delete() sentinel closely enough for
     // the update helpers below to recognise and apply removal semantics.
-    deleteField: vi.fn(() => ({ _isDeleteFieldSentinel: true })),
+    deleteField: vi.fn(() => ({ _methodName: 'deleteField' })),
     Timestamp: { now: () => new Date('2026-06-01'), fromDate: (d: Date) => d },
     setDoc: vi.fn(async () => {}),
     updateDoc: vi.fn(async (ref: { col: string; id: string }, data: Record<string, unknown>) => {
@@ -400,6 +405,25 @@ describe('AccountingSettingsService.saveSettings', () => {
     await expect(accountingSettingsService.saveSettings({
       defaultCashAccountId: 42 as unknown as string,
     })).rejects.toThrow(/غير صالحة/);
+    expect(mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]!.default).toEqual(before);
+  });
+
+  it('validates the app-wide scalar settings at the service boundary', async () => {
+    const before = { ...mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]!.default };
+
+    // A fiscal month of 99 is silently clamped to January by fiscalYear.ts, so
+    // without this guard the company's fiscal year would change with no error.
+    await expect(accountingSettingsService.saveSettings({ fiscalYearStartMonth: 99 }))
+      .rejects.toThrow(/بداية السنة المالية/);
+    await expect(accountingSettingsService.saveSettings({ currency: '' }))
+      .rejects.toThrow(/رمز العملة/);
+    await expect(accountingSettingsService.saveSettings({
+      payrollSocialInsuranceEmployeeRate: 500,
+    })).rejects.toThrow(/نسبة بين 0 و100/);
+    await expect(accountingSettingsService.saveSettings({
+      payrollOvertimeMultiplier: -1,
+    })).rejects.toThrow(/معامل العمل الإضافي/);
+
     expect(mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]!.default).toEqual(before);
   });
 });

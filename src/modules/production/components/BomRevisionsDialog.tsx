@@ -60,14 +60,19 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
   const handleCreate = async () => {
     if (!bom) return;
     if (!version.trim() || !reason.trim()) return;
-    await createMutation.mutateAsync({
-      bomId: bom.id,
-      version: version.trim(),
-      items: bom.items,
-      totalCost: bom.totalCost,
-      changeReason: reason.trim(),
-    });
-    resetForm();
+    try {
+      await createMutation.mutateAsync({
+        bomId: bom.id,
+        version: version.trim(),
+        items: bom.items,
+        totalCost: bom.totalCost,
+        changeReason: reason.trim(),
+      });
+      resetForm();
+    } catch {
+      // The dialog renders `createMutation.error` through its `error` prop;
+      // swallowing the rejection keeps it from becoming an unhandled one.
+    }
   };
 
   return (
@@ -78,6 +83,10 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
           if (!next) {
             onOpenChange(false);
             resetForm();
+            // Re-arm the version seed: reopening the SAME BOM must suggest its
+            // next version again (the render-time adjustment only fires when the
+            // BOM id changes).
+            setLastBomId(null);
           }
         }}
         title="مراجعات قائمة المواد"

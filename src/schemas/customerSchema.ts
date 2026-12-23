@@ -15,6 +15,7 @@ export const customerFormSchema = z.object({
   contactPerson: z.string().min(1, 'جهة الاتصال مطلوبة'),
   email: z.string().email('بريد إلكتروني غير صالح').optional().or(z.literal('')),
   phone: z.string().min(1, 'الهاتف مطلوب'),
+  mobile: z.string().optional(),
   address: addressSchema,
   taxId: z.string().optional(),
   creditLimit: z.number({ message: 'الرجاء إدخال حد ائتماني صحيح' }).min(0).optional(),

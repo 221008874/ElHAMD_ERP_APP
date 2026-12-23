@@ -296,34 +296,48 @@ export abstract class CodedMasterDataService<T extends { id: string; code: strin
     }
   }
 
+  /**
+   * Create a coded master-data record.
+   *
+   * `ctx` joins the write to a CALLER'S transaction (used by CRM conversion so
+   * the customer and the lead link commit together). When it is given, the
+   * caller owns the audit entry and the write commits or rolls back with its
+   * operation; the default path is unchanged.
+   */
   override async createWithAudit(
     data: Record<string, unknown>,
     userId: string,
     userEmail: string,
+    ctx?: TransactionContext,
   ): Promise<T> {
     await this.assertCanWrite();
     const code = normalizeMasterCode(data.code, this.codeLabel);
     await this.assertCodeAvailable(code);
 
+    const write = async (tx: TransactionContext): Promise<T> => {
+      const ref = tx.docRef(this.collectionName, code);
+      const existing = await tx.get(ref);
+      if (existing.exists()) {
+        throw new Error(codeTakenMessage(this.codeLabel, code));
+      }
+      await this.validateCreateData(data, tx);
+      const payload = {
+        ...withRequiredDefaults(data),
+        code,
+        deletedAt: null,
+      };
+      tx.set(ref, payload);
+      return { id: code, ...payload } as unknown as T;
+    };
+
+    if (ctx) return write(ctx);
+
     await runBusinessTransaction({
-      operation: async (ctx) => {
-        const ref = ctx.docRef(this.collectionName, code);
-        const existing = await ctx.get(ref);
-        if (existing.exists()) {
-          throw new Error(codeTakenMessage(this.codeLabel, code));
-        }
-        await this.validateCreateData(data, ctx);
-        ctx.set(ref, {
-          ...withRequiredDefaults(data),
-          code,
-          deletedAt: null,
-        });
-        return code;
-      },
+      operation: write,
       audit: {
         action: 'create',
         resource: this.collectionName,
-        resourceId: (result) => result,
+        resourceId: () => code,
         metadata: { data: { ...data, code } },
         userId,
         userEmail,

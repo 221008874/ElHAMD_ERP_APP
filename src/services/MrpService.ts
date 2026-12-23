@@ -23,6 +23,12 @@ const DEFAULT_LEAD_TIME_DAYS = 14;
 const SAFETY_STOCK_BUFFER = 1.1;
 const PLANNED_ORDER_PREFIX = 'MPO';
 const PLANNED_ORDER_SEQUENCE = 'mrp_planned_order';
+/**
+ * Safety stop for the multi-level explosion, NOT a design ceiling: a legitimate
+ * deep BOM is tens of events, while a cyclic one (or a pathological DAG) is
+ * unbounded. Cycles are detected explicitly; this caps the exponential case.
+ */
+const MAX_DEMAND_EVENTS = 5000;
 
 type DemandSource = 'production_order' | 'sales_order' | 'forecast';
 
@@ -162,49 +168,113 @@ export class MrpService {
         return boms.find((b) => b.status === 'active') ?? boms[0] ?? null;
       };
 
-      // 3. Explode BOMs — aggregate component demand
+      // 3. Explode BOMs into component demand.
+      //
+      // The explosion is MULTI-LEVEL: a component that is itself manufactured
+      // (it has an effective BOM) is not simply purchased. Its net requirement
+      // becomes a planned order AND dependent demand for its own components,
+      // which are netted one level down. The previous single-level run planned
+      // the sub-assembly but never its ingredients.
+      //
+      // Demand is a QUEUE of events, not one fixed pass, so a component demanded
+      // through two parents (a diamond) is handled without double-netting stock:
+      // each product's available stock is consumed as its demand arrives, which
+      // makes the total netted quantity independent of the order events happen
+      // to be processed in.
+      //
+      // A BOM CYCLE (A contains B contains A) would explode forever, so every
+      // event carries its ancestry and re-entering it is a hard error.
       const componentDemandMap = new Map<string, ComponentDemand>();
 
-      const explode = (
-        _finishedProductId: string,
-        finishedQty: number,
-        source: { productionOrderId: string; orderNumber: string; demandSource: DemandSource },
+      interface DemandEvent {
+        productId: string;
+        /** Required quantity, in the component's STOCK unit. */
+        quantity: number;
+        origin: { productionOrderId: string; orderNumber: string; demandSource: DemandSource };
+        /** The product chain that produced this event, for cycle detection. */
+        ancestry: string[];
+      }
+      const demandQueue: DemandEvent[] = [];
+
+      /** Product masters, read once per product. */
+      const productCache = new Map<string, Product | null>();
+      const loadProduct = async (productId: string, productName: string): Promise<Product> => {
+        if (!productCache.has(productId)) {
+          productCache.set(productId, await productsService.getById(productId));
+        }
+        const product = productCache.get(productId) ?? null;
+        if (!product) {
+          throw new Error(
+            `MRP run: BOM component ${productName} (${productId}) has no product master record, so its stock unit is unknown — the run was aborted rather than netting demand against stock of an unknown unit.`,
+          );
+        }
+        return product;
+      };
+
+      /**
+       * Add one BOM's lines for `finishedQty` to the aggregate and the queue.
+       *
+       * Every line is converted to the component's STOCK unit HERE, per line,
+       * rather than once per aggregated product: two BOMs may demand the same
+       * component in different recipe units (grams in one, kg in another), and
+       * converting the sum with the first line's factor mixed the units.
+       */
+      const explode = async (
         bom: Bom,
-      ) => {
+        finishedQty: number,
+        origin: { productionOrderId: string; orderNumber: string; demandSource: DemandSource },
+        ancestry: string[],
+      ): Promise<void> => {
         for (const bomItem of bom.items) {
+          if (ancestry.includes(bomItem.productId)) {
+            throw new Error(
+              `MRP run: BOM cycle detected (${[...ancestry, bomItem.productId].join(' → ')}). The run was aborted rather than exploding forever.`,
+            );
+          }
+          const product = await loadProduct(bomItem.productId, bomItem.productName);
+          let factor: number;
+          try {
+            factor = factorToBase(product, bomItem.unit ?? '');
+          } catch {
+            throw new Error(
+              `MRP run: BOM component ${bomItem.productName} (${bomItem.productId}) is demanded in unit '${bomItem.unit}' but the product is stocked in unit '${product.unit}' and no UOM conversion is declared on the product master — add a conversion for '${bomItem.unit}' on the component's product and re-run.`,
+            );
+          }
           const wasteMultiplier = 1 + ((bomItem.wastePercentage ?? 0) / 100);
-          const grossReq = finishedQty * bomItem.quantity * wasteMultiplier;
+          const quantity = finishedQty * bomItem.quantity * wasteMultiplier * factor;
 
           const existing = componentDemandMap.get(bomItem.productId);
           if (existing) {
-            existing.grossRequirement += grossReq;
+            existing.grossRequirement += quantity;
             existing.sourceOrders.push({
-              productionOrderId: source.productionOrderId,
-              orderNumber: source.orderNumber,
+              productionOrderId: origin.productionOrderId,
+              orderNumber: origin.orderNumber,
               bomId: bom.id,
               quantity: finishedQty,
-              demandSource: source.demandSource,
+              demandSource: origin.demandSource,
             });
           } else {
             componentDemandMap.set(bomItem.productId, {
               productId: bomItem.productId,
               productCode: bomItem.productCode,
               productName: bomItem.productName,
-              unit: bomItem.unit,
-              unitCost: bomItem.unitCost,
+              unit: baseUnitOf(product),
+              // Cost per STOCK unit: the BOM carries a cost per recipe unit.
+              unitCost: bomItem.unitCost / factor,
               wastePercentage: bomItem.wastePercentage ?? 0,
-              grossRequirement: grossReq,
+              grossRequirement: quantity,
               sourceOrders: [
                 {
-                  productionOrderId: source.productionOrderId,
-                  orderNumber: source.orderNumber,
+                  productionOrderId: origin.productionOrderId,
+                  orderNumber: origin.orderNumber,
                   bomId: bom.id,
                   quantity: finishedQty,
-                  demandSource: source.demandSource,
+                  demandSource: origin.demandSource,
                 },
               ],
             });
           }
+          demandQueue.push({ productId: bomItem.productId, quantity, origin, ancestry });
         }
       };
 
@@ -215,98 +285,131 @@ export class MrpService {
         if (remaining <= 0) continue;
         const bom = await resolveBom(order.productId);
         if (!bom) continue;
-        explode(order.productId, remaining, {
+        await explode(bom, remaining, {
           productionOrderId: order.id,
           orderNumber: order.orderNumber,
           demandSource: 'production_order',
-        }, bom);
+        }, [order.productId]);
       }
 
       for (const so of confirmedSales) {
         for (const line of so.items ?? []) {
+          // Only the OUTSTANDING quantity is still demand. A partially
+          // delivered order has already shipped part of the line, so planning
+          // the full ordered quantity bought components a second time.
+          const delivered = so.deliveredByProduct?.[line.productId] ?? 0;
+          const outstanding = line.quantity - delivered;
+          if (outstanding <= 0) continue;
           const bom = await resolveBom(line.productId);
           if (!bom) continue;
-          explode(line.productId, line.quantity, {
+          await explode(bom, outstanding, {
             productionOrderId: so.id,
             orderNumber: so.soNumber,
             demandSource: 'sales_order',
-          }, bom);
+          }, [line.productId]);
         }
       }
 
       for (const forecast of forecasts as DemandForecast[]) {
         const bom = await resolveBom(forecast.productId);
         if (!bom) continue;
-        explode(forecast.productId, forecast.quantity, {
+        await explode(bom, forecast.quantity, {
           productionOrderId: forecast.id,
           orderNumber: `FCST-${forecast.id.slice(0, 8)}`,
           demandSource: 'forecast',
-        }, bom);
+        }, [forecast.productId]);
       }
 
-      // 3b. Convert component demand into each component's STOCK (base) unit.
+      // 3b. Net the queue, exploding manufactured components one level further.
       //
-      // BOM lines are authored in the recipe unit the floor works in, which may
-      // differ from the unit the component is stocked in (a gram-scale additive
-      // against a kg-stocked raw material). Stock netting below compares demand
-      // against `stock_levels`, which are held in the product master's unit —
-      // so the explosion must land in that unit or every shortage is mis-scaled.
-      // Same resolution the production completion uses
-      // (`MaterialCostingService.assertBomUnitsResolvable`): factor 1 for lines
-      // already in the stock unit, `uomConversions` otherwise, refusal when no
-      // conversion is declared — the run fails rather than planning a 1000x
-      // purchase.
-      const demandProductIds = [...componentDemandMap.keys()];
-      const demandProducts = await Promise.all(
-        demandProductIds.map((pid) => productsService.getById(pid)),
-      );
-      const productById = new Map<string, Product>();
-      demandProducts.forEach((p, idx) => {
-        if (p) productById.set(demandProductIds[idx] as string, p);
-      });
-      for (const [productId, demand] of componentDemandMap) {
-        const product = productById.get(productId);
-        if (!product) {
-          throw new Error(
-            `MRP run: BOM component ${demand.productName} (${productId}) has no product master record, so its stock unit is unknown — the run was aborted rather than netting demand against stock of an unknown unit.`,
-          );
-        }
-        let factor = 1;
-        try {
-          factor = factorToBase(product, demand.unit);
-        } catch {
-          throw new Error(
-            `MRP run: BOM component ${demand.productName} (${productId}) is demanded in unit '${demand.unit}' but the product is stocked in unit '${product.unit}' and no UOM conversion is declared on the product master — add a conversion for '${demand.unit}' on the component's product and re-run.`,
-          );
-        }
-        demand.grossRequirement *= factor;
-        demand.unit = baseUnitOf(product);
-        demand.unitCost = demand.unitCost / factor;
-      }
-
-      // 4. Get current stock for all components
+      // Stock is read lazily, once per product: the component set is no longer
+      // known up front (each explosion can add products), and a demand event
+      // consumes from the remaining stock so a component demanded twice cannot
+      // spend the same units twice.
       const stockMap = new Map<string, StockInfo>();
-      const uniqueProductIds = [...componentDemandMap.keys()];
-
-      const stockLevelArrays = await Promise.all(
-        uniqueProductIds.map((pid) => inventoryService.getStockLevelsByProduct(pid)),
-      );
-
-      for (let i = 0; i < uniqueProductIds.length; i++) {
-        const pid = uniqueProductIds[i];
-        if (!pid) continue;
-        const levels = stockLevelArrays[i] ?? [];
+      const readStock = async (productId: string): Promise<StockInfo> => {
+        const cached = stockMap.get(productId);
+        if (cached) return cached;
+        const levels = await inventoryService.getStockLevelsByProduct(productId);
         // Scoped run: net against this warehouse's levels only. Unscoped:
         // sum across all warehouses (previous behavior, unchanged).
         const scopedLevels = scopeWarehouseId
           ? levels.filter((l) => l.warehouseId === scopeWarehouseId)
           : levels;
-        const totalAvailable = scopedLevels.reduce((sum, l) => sum + l.availableQuantity, 0);
-        const totalReserved = scopedLevels.reduce((sum, l) => sum + l.reservedQuantity, 0);
-        stockMap.set(pid, {
-          availableStock: totalAvailable,
-          reservedStock: totalReserved,
-        });
+        const info: StockInfo = {
+          availableStock: scopedLevels.reduce((sum, l) => sum + l.availableQuantity, 0),
+          reservedStock: scopedLevels.reduce((sum, l) => sum + l.reservedQuantity, 0),
+        };
+        stockMap.set(productId, info);
+        return info;
+      };
+      const remainingStock = new Map<string, number>();
+      const stockLeft = async (productId: string): Promise<number> => {
+        if (!remainingStock.has(productId)) {
+          remainingStock.set(productId, (await readStock(productId)).availableStock);
+        }
+        return remainingStock.get(productId)!;
+      };
+
+      // Commitments already made by earlier MRP runs.
+      //
+      // A planned order that is still pending (or approved and not yet
+      // converted) is a decision already taken for that component. Netting
+      // only against stock re-planned the same shortage on every run, so the
+      // buyer saw duplicated demand and the shortage cost was overstated.
+      //
+      // A scoped run only counts planned orders of the same warehouse scope;
+      // an unscoped run nets everything, consistent with its global stock.
+      const [pendingPlanned, approvedPlanned] = await Promise.all([
+        this.plannedOrders.query({ constraints: [where('status', '==', 'pending')], limitCount: 500 }),
+        this.plannedOrders.query({ constraints: [where('status', '==', 'approved')], limitCount: 500 }),
+      ]);
+      const committedByProduct = new Map<string, number>();
+      for (const planned of [...pendingPlanned, ...approvedPlanned] as MrpPlannedOrder[]) {
+        if (scopeWarehouseId && planned.warehouseId && planned.warehouseId !== scopeWarehouseId) continue;
+        committedByProduct.set(
+          planned.productId,
+          (committedByProduct.get(planned.productId) ?? 0) + (planned.quantity ?? 0),
+        );
+      }
+
+      /** Net requirement accumulated per product across all its demand events. */
+      const netByProduct = new Map<string, number>();
+      // Committed planned quantities are consumed once, as demand arrives.
+      const committedLeft = new Map(committedByProduct);
+      let eventsProcessed = 0;
+      while (demandQueue.length > 0) {
+        eventsProcessed += 1;
+        if (eventsProcessed > MAX_DEMAND_EVENTS) {
+          throw new Error(
+            `MRP run: more than ${MAX_DEMAND_EVENTS} demand events were produced. The BOM structure is too deep or too wide to explode safely — check it for a cycle.`,
+          );
+        }
+        const event = demandQueue.shift()!;
+
+        const left = await stockLeft(event.productId);
+        const covered = Math.min(left, event.quantity);
+        remainingStock.set(event.productId, left - covered);
+        let net = event.quantity - covered;
+        if (net <= 0) continue;
+
+        const committed = committedLeft.get(event.productId) ?? 0;
+        const usedCommit = Math.min(committed, net);
+        committedLeft.set(event.productId, committed - usedCommit);
+        net -= usedCommit;
+        if (net <= 0) continue;
+
+        netByProduct.set(event.productId, (netByProduct.get(event.productId) ?? 0) + net);
+
+        // Dependent demand: only a MANUFACTURED component (one with an
+        // effective BOM) explodes further. A purchased one stops here.
+        //
+        // The BOM must belong to the component: a mismatched document would
+        // explode a different product's recipe into this one's demand (and is
+        // what a cyclic lookup looks like).
+        const subBom = await resolveBom(event.productId);
+        if (!subBom || subBom.productId !== event.productId) continue;
+        await explode(subBom, net, event.origin, [...event.ancestry, event.productId]);
       }
 
       // 5. Calculate net requirements and generate results + planned orders
@@ -319,13 +422,9 @@ export class MrpService {
       let lowStockItems = 0;
 
       const plannedOrderNumbers: string[] = [];
-      const plannedProductIds = new Set<string>();
-      for (const [productId, demand] of componentDemandMap) {
-        const stock = stockMap.get(productId) ?? { availableStock: 0, reservedStock: 0 };
-        if (Math.max(0, demand.grossRequirement - stock.availableStock) <= 0) continue;
-        if (plannedProductIds.has(productId)) continue;
-        plannedProductIds.add(productId);
-      }
+      const plannedProductIds = new Set(
+        [...netByProduct.entries()].filter(([, quantity]) => quantity > 0).map(([productId]) => productId),
+      );
       if (plannedProductIds.size > 0) {
         const issued = await Promise.all(
           Array.from({ length: plannedProductIds.size }, () =>
@@ -338,8 +437,10 @@ export class MrpService {
       for (const [productId, demand] of componentDemandMap) {
         const stock = stockMap.get(productId) ?? { availableStock: 0, reservedStock: 0 };
         // availableStock already excludes reserved/quarantined/blocked units
-        // (stock-level invariant), so netting adds nothing back.
-        const netReq = Math.max(0, demand.grossRequirement - stock.availableStock);
+        // (stock-level invariant), so netting adds nothing back. Open planned
+        // orders for the same component were subtracted as already-committed
+        // while the demand queue was netted.
+        const netReq = netByProduct.get(productId) ?? 0;
         const demandSources = [...new Set(demand.sourceOrders.map((s) => s.demandSource))];
         const suggestedQty = Math.ceil(netReq * SAFETY_STOCK_BUFFER);
 

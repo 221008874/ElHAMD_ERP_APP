@@ -219,7 +219,7 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
   }
 
   private runDate(run: DepreciationRun): Date {
-    return run.runDate instanceof Date ? run.runDate : run.runDate.toDate();
+    return new Date(tryToMillis(run.runDate) ?? Number.NaN);
   }
 
   async postRun(id: string): Promise<DepreciationRun> {

@@ -177,7 +177,7 @@ describe('ABC cycle counting', () => {
       { productId: 'prod-c', countedQty: 10 },
     ]);
     const approver = { ...mockAuthCtx, userId: 'user-2', userEmail: 'u2@t.com' };
-    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approver);
+    vi.mocked(AuthorizationService.requireAllPermissions).mockResolvedValueOnce(approver);
     await service.approveStocktake(take.id);
 
     // Zero-variance lines still refresh lastCountedAt

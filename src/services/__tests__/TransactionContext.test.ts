@@ -501,4 +501,44 @@ describe('TransactionContext', () => {
     expect(mockStore.data.base_docs['doc-1'].name).toBe('old');
     expect(Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {})).toHaveLength(0);
   });
+
+  describe('write metadata and error identity', () => {
+    it('stamps deletedAt: null on a plain BaseService.create so active-list reads can see it', async () => {
+      // listActive/getAllActive filter `where('deletedAt','==',null)`, and
+      // Firestore equality on null does not match an absent field.
+      const service = new TestBaseService();
+      const created = await service.create({ name: 'plain' });
+
+      expect(created.deletedAt).toBeNull();
+      const stored = Object.values(mockStore.data.base_docs ?? {}).find(
+        (d) => (d as Record<string, unknown>).name === 'plain',
+      ) as Record<string, unknown> | undefined;
+      expect(stored?.deletedAt).toBeNull();
+    });
+
+    it('keeps a domain error class and payload instead of wrapping it', async () => {
+      const { AccountingPostingError } = await import('../../types/errors');
+      const domain = new AccountingPostingError('cannot post', 'autoPostDisabledOrAccountMissing');
+
+      await expect(runBusinessTransaction({
+        operation: async () => { throw domain; },
+      })).rejects.toBe(domain);
+    });
+
+    it('wraps a generic error as TransactionError with the original as cause', async () => {
+      const { TransactionError } = await import('../../types/errors');
+      const original = new Error('boom');
+
+      try {
+        await runBusinessTransaction({
+          operation: async () => { throw original; },
+        });
+        expect.fail('expected the transaction to reject');
+      } catch (error) {
+        expect(error).toBeInstanceOf(TransactionError);
+        expect((error as Error).message).toBe('boom');
+        expect((error as Error).cause).toBe(original);
+      }
+    });
+  });
 });

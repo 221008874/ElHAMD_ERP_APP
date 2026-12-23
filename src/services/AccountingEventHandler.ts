@@ -159,6 +159,20 @@ class AccountingEventHandler {
    * silently marking a document posted without a journal entry.
    */
   async emit(event: AccountingEvent): Promise<string | null> {
+    // Idempotency guard: `emit` is createDraft + postEntry in two transactions,
+    // so a retry after a partial failure (or a crash between them) would post
+    // the same source document a second time. An existing POSTED entry for this
+    // source + event type is returned instead. This narrows the retry window; it
+    // cannot serialise two first-time callers running concurrently -- callers
+    // that must be fully atomic post inside their own transaction (postInvoice,
+    // postPayment, ...) rather than through emit.
+    const existingEntries = await journalService.getEntriesBySource(event.sourceDocumentId);
+    const alreadyPosted = existingEntries.find(
+      (entry) => entry.status === 'posted'
+        && entry.sourceDocumentType === event.eventType.toLowerCase(),
+    );
+    if (alreadyPosted) return alreadyPosted.id;
+
     const resolved = await this.resolveEntry(event);
     if (!resolved) return null;
 
@@ -317,14 +331,55 @@ class AccountingEventHandler {
         return this.depreciation(d, settings, resolveAccount);
       case 'PAYROLL_RUN':
         return this.payrollRun(d, settings, resolveAccount);
+      case 'INVENTORY_ADJUSTMENT':
+        return this.inventoryAdjustment(d, settings, resolveAccount);
       default:
         return null;
     }
   }
 
-  // ── Purchase Receipt: Dr Inventory / Cr Accounts Payable ──────────
-  private async purchaseReceipt(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+  // ── Inventory Adjustment: value change from a count or write-off ───
+  //
+  // A stock adjustment changes the VALUE of inventory, so it belongs in the
+  // ledger exactly like a receipt or an issue:
+  //   gain (amount > 0):  Dr Inventory / Cr Inventory Adjustment
+  //   loss (amount < 0):  Dr Inventory Adjustment / Cr Inventory
+  //
+  // Before this existed, approving a stocktake or writing stock off moved
+  // `stock_levels` and `stock_movements` only: the inventory account in the GL
+  // kept its old balance forever and the inventory valuation report drifted from
+  // the physical count with nothing to reconcile it.
+  private async inventoryAdjustment(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
     const invId = s.defaultInventoryAccountId;
+    const adjId = s.defaultInventoryAdjustmentAccountId;
+    if (!invId || !adjId) return null;
+
+    const amount = typeof d.amount === 'number' && Number.isFinite(d.amount) ? d.amount : 0;
+    if (zeroAmount(amount)) return null;
+
+    const invAcc = await r(invId);
+    const adjAcc = await r(adjId);
+    const reference = String(d.reference ?? '');
+    const productName = String(d.productName ?? '');
+    const reason = String(d.reason ?? '');
+    const label = [reference, productName].filter(Boolean).join(' - ');
+    const suffix = reason ? ` (${reason})` : '';
+
+    if (amount > 0) {
+      return [
+        { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: amount, credit: 0, description: `زيادة مخزون ${label}` },
+        { accountId: adjId, accountCode: adjAcc.code, accountName: adjAcc.name, debit: 0, credit: amount, description: `تسوية مخزنية ${label}${suffix}` },
+      ];
+    }
+    const abs = Math.abs(amount);
+    return [
+      { accountId: adjId, accountCode: adjAcc.code, accountName: adjAcc.name, debit: abs, credit: 0, description: `تسوية مخزنية ${label}${suffix}` },
+      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: abs, description: `نقص مخزون ${label}` },
+    ];
+  }
+
+  // ── Purchase Receipt: Dr Inventory / Cr Accounts Payable ──────────
+  private async purchaseReceipt(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {    const invId = s.defaultInventoryAccountId;
     const apId = s.defaultPayablesAccountId;
     if (!invId || !apId) return null;
 

@@ -14,7 +14,7 @@ import { db } from '../lib/firebase';
 import { AuthorizationService } from './AuthorizationService';
 import { redactAuditMetadata } from './auditRedaction';
 import { COLLECTIONS } from '../constants/collections';
-import { TransactionError } from '../types/errors';
+import { AccountingPostingError, AuthorizationError, TransactionError } from '../types/errors';
 
 // ── Public Interfaces ─────────────────────────────────────────
 
@@ -136,7 +136,7 @@ class TransactionalContextImpl implements TransactionContext {
   }
 
   update(ref: DocumentReference, data: Partial<unknown>): void {
-    this.transaction.update(ref, data);
+    this.transaction.update(ref, stampUpdateData(data));
   }
 
   delete(ref: DocumentReference): void {
@@ -195,7 +195,7 @@ class BatchContextImpl implements BatchContext {
   }
 
   update(ref: DocumentReference, data: Partial<unknown>): void {
-    this.batch.update(ref, data);
+    this.batch.update(ref, stampUpdateData(data));
   }
 
   delete(ref: DocumentReference): void {
@@ -232,6 +232,21 @@ class BatchContextImpl implements BatchContext {
 
 // ── Helper ─────────────────────────────────────────────────────
 
+/**
+ * Every update carries a fresh `updatedAt`.
+ *
+ * `firestore.rules` requires `request.resource.data.updatedAt == request.time`
+ * on essentially every update branch (all but the audit-log writer, which does
+ * not go through this context). Callers used to have to remember it, and a
+ * forgotten stamp was a runtime permission-denied. A caller-supplied value is
+ * preserved, so flows that write an explicit timestamp are unchanged.
+ */
+function stampUpdateData(data: Partial<unknown>): Partial<unknown> {
+  const payload: Record<string, unknown> = { ...(data as Record<string, unknown>) };
+  if (!('updatedAt' in payload)) payload.updatedAt = serverTimestamp();
+  return payload;
+}
+
 function normalizeAuditEntries<T>(
   audit: AuditPayload<T> | AuditPayload<T>[] | undefined,
   result: T,
@@ -253,6 +268,29 @@ function normalizeAuditEntries<T>(
 }
 
 // ── Public API ─────────────────────────────────────────────────
+
+/**
+ * Re-throw an operation failure without erasing its meaning.
+ *
+ * Domain errors carry a `code` (`AuthorizationError`) or `reason`
+ * (`AccountingPostingError`) that callers branch on, so they keep their class
+ * and payload. Everything else is wrapped with the operation name and the
+ * original error attached as `cause`, so the stack survives for debugging while
+ * the UI can still match on the message.
+ */
+function rethrowOperationError(error: unknown, operation: string): never {
+  if (
+    error instanceof TransactionError
+    || error instanceof AccountingPostingError
+    || error instanceof AuthorizationError
+  ) {
+    throw error;
+  }
+  if (error instanceof Error) {
+    throw new TransactionError(error.message, operation, { cause: error });
+  }
+  throw new TransactionError('Transaction failed', operation);
+}
 
 /**
  * Execute a business operation inside a Firestore transaction.
@@ -324,10 +362,7 @@ export async function runBusinessTransaction<T>(
       return result;
     });
   } catch (error) {
-    throw new TransactionError(
-      error instanceof Error ? error.message : 'Transaction failed',
-      'runBusinessTransaction',
-    );
+    rethrowOperationError(error, 'runBusinessTransaction');
   }
 }
 
@@ -399,10 +434,7 @@ export async function runBusinessBatch<T>(
     // commit ("A write batch can no longer be used after commit()").
     await batch.commit();
   } catch (error) {
-    throw new TransactionError(
-      error instanceof Error ? error.message : 'Batch write failed',
-      'runBusinessBatch',
-    );
+    rethrowOperationError(error, 'runBusinessBatch');
   }
 
   return result;

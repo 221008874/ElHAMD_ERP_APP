@@ -216,7 +216,13 @@ vi.mock('../../../hooks/useCostCenters', () => ({
   useCostCenterList: () => ({ data: { data: [{ id: 'cc-1', code: 'DEVUXC', name: 'مركز' }], hasMore: false } }),
 }));
 vi.mock('../../../hooks/useReferenceOptions', () => ({
-  useSelectedReferences: () => [{ id: 'cc-1', code: 'DEVUXC', name: 'مركز' }],
+  // The page resolves BOTH an off-page cost centre and an off-page purchase
+  // order through this hook, so the mock dispatches by collection instead of
+  // returning one fixed row for every call.
+  useSelectedReferences: (params: { collection: string; rows?: unknown[] }) =>
+    params.collection === 'costCenters'
+      ? [{ id: 'cc-1', code: 'DEVUXC', name: 'مركز' }]
+      : (params.rows ?? []),
 }));
 vi.mock('../../../services/CostCenterService', () => ({ costCenterService: { getById: vi.fn() } }));
 vi.mock('../../../hooks/usePostingGate', () => ({

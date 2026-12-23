@@ -163,6 +163,9 @@ export default function DeliveryPickListPage() {
   const completeMutation = useCompleteDelivery();
 
   const [pickingLine, setPickingLine] = useState<PickLineDetail | null>(null);
+  // The INDEX of the line being picked: a pick list can carry the same product
+  // on several lines, so the pick must name the exact line it was recorded on.
+  const [pickingLineIndex, setPickingLineIndex] = useState(-1);
   const [pickQuantity, setPickQuantity] = useState(1);
   const [pickBinId, setPickBinId] = useState('');
   const [pickLotId, setPickLotId] = useState('');
@@ -198,20 +201,26 @@ export default function DeliveryPickListPage() {
    * whether the posting gate itself passes.
    */
   const postingGateChecks = [
-    { label: 'تسجيل كميات الالتقاط من المستودع', ok: pickedQty > 0 },
+    // A delivery with no pick list (legacy) has nothing to pick; requiring a
+    // pick there contradicted the enabled confirm button.
+    { label: 'تسجيل كميات الالتقاط من المستودع', ok: pickedQty > 0 || pickLists.length === 0 },
     { label: 'تأكيد التغليف ومراجعة العجز', ok: pickListsReady },
     { label: 'جاهزية الترحيل المخزني والمحاسبي', ok: !completeGate.loading && !completeGate.blocked },
   ];
   const postingGateReady = postingGateChecks.every((check) => check.ok);
 
-  const openPickLine = useCallback((line: PickLineDetail) => {
+  const openPickLine = useCallback((line: PickLineDetail, lineIndex: number) => {
     const remaining = Math.max(0, line.line.requiredQty - (line.line.pickedQty ?? 0));
     const serialControlled = line.serials.length > 0;
     const nextSerial = line.serials.find(
       (serial) => serial.available && !(line.line.serialNumberIds ?? []).includes(serial.serialNumberId),
     );
     setPickingLine(line);
-    setPickQuantity(serialControlled ? 1 : Math.max(1, remaining));
+    setPickingLineIndex(lineIndex);
+    // Seed the ACTUAL remaining quantity: `Math.max(1, remaining)` seeded 1 for
+    // a fractional remainder below one (e.g. 0.4 kg), which the handler then
+    // rejected - the dialog opened with an invalid value.
+    setPickQuantity(serialControlled ? 1 : remaining);
     setPickBinId(line.line.binId ?? line.bins[0]?.binId ?? '');
     setPickLotId(line.line.lotId ?? line.fefoLots[0]?.lotId ?? '');
     setPickSerialId(nextSerial?.serialNumberId ?? '');
@@ -259,6 +268,7 @@ export default function DeliveryPickListPage() {
         productId: pickingLine.line.productId,
         quantity: pickQuantity,
         options: {
+          lineIndex: pickingLineIndex >= 0 ? pickingLineIndex : undefined,
           binId: pickBinId || undefined,
           lotId: pickLotId || undefined,
           serialNumberId: pickSerialId || undefined,
@@ -269,7 +279,7 @@ export default function DeliveryPickListPage() {
     } catch (error) {
       toast({ type: 'error', title: 'تعذر تسجيل الالتقاط', description: toUserMessage(error, { fallback: 'فشل تسجيل الالتقاط.' }) });
     }
-  }, [activePickId, pickingLine, pickQuantity, pickSerialId, pickLotId, pickBinId, pickLineMutation, toast]);
+  }, [activePickId, pickingLine, pickingLineIndex, pickQuantity, pickSerialId, pickLotId, pickBinId, pickLineMutation, toast]);
 
   const handlePack = useCallback(async () => {
     if (!activePickId) return;
@@ -527,7 +537,7 @@ export default function DeliveryPickListPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-light-outline-variant/60 dark:divide-dark-outline-variant/60">
-                  {(pickDetail?.lines ?? []).map((line) => {
+                  {(pickDetail?.lines ?? []).map((line, lineIndex) => {
                     const remaining = Math.max(0, line.line.requiredQty - (line.line.pickedQty ?? 0));
                     const lotLabel = line.selectedLots
                       .map((lot) => `${lot.lotNumber}: ${numberText(lot.quantity)}`)
@@ -543,7 +553,7 @@ export default function DeliveryPickListPage() {
                       && remaining > 0;
                     return (
                       <tr
-                        key={`${line.line.productId}-${line.line.productCode}`}
+                        key={`${line.line.productId}-${line.line.productCode}-${lineIndex}`}
                         className="transition-colors hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container"
                       >
                         <td className="px-4 py-3">
@@ -595,7 +605,7 @@ export default function DeliveryPickListPage() {
                         <td className="px-4 py-3">
                           <button
                             type="button"
-                            onClick={() => openPickLine(line)}
+                            onClick={() => openPickLine(line, lineIndex)}
                             disabled={!canRecordPick}
                             className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm bg-light-primary px-gutter-md font-warm-label text-warm-label-sm text-light-on-primary transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:cursor-not-allowed disabled:bg-light-surface-container-high disabled:text-light-on-surface-variant dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary dark:disabled:bg-dark-surface-container-high dark:disabled:text-dark-on-surface-variant"
                           >
@@ -752,7 +762,7 @@ export default function DeliveryPickListPage() {
         variant="destructive"
         onConfirm={handleComplete}
         isLoading={completeMutation.isPending}
-        confirmDisabled={!canOpenComplete}
+        confirmDisabled={!canOpenComplete || !postingGateReady}
       >
         <div className="flex flex-col gap-3">
           <p className="text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">

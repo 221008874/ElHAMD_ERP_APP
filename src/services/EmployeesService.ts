@@ -12,6 +12,7 @@ import {
 } from '../types/firebase/employees';
 import { AuthorizationService } from './AuthorizationService';
 import type { TransactionContext } from './TransactionContext';
+import { tryToMillis, type DateLike } from './dateCompatibility';
 
 function assertSalaryIsSane(salary: unknown): asserts salary is EmployeeSalary {
   if (!salary || typeof salary !== 'object') {
@@ -261,14 +262,20 @@ export class EmployeesService extends CodedMasterDataService<Employee> {
 }
 
 function assertDateWindow(hireDate: unknown, endDate: unknown): void {
-  if (!(hireDate instanceof Date) || Number.isNaN(hireDate.getTime())) {
+  // Stored dates come back from Firestore as Timestamps, while the form hands
+  // us Dates. The shared dateCompatibility codec is the one place that knows
+  // every representation this codebase writes; a bare `instanceof Date` made
+  // an edit of an existing employee fail unless the form re-sent hireDate.
+  const hireMs = tryToMillis(hireDate as DateLike);
+  if (hireMs === null) {
     throw new Error('تاريخ التعيين مطلوب');
   }
   if (endDate === undefined || endDate === null) return;
-  if (!(endDate instanceof Date) || Number.isNaN(endDate.getTime())) {
+  const endMs = tryToMillis(endDate as DateLike);
+  if (endMs === null) {
     throw new Error('تاريخ انتهاء الخدمة غير صالح');
   }
-  if (endDate.getTime() < hireDate.getTime()) {
+  if (endMs < hireMs) {
     throw new Error('تاريخ انتهاء الخدمة لا يمكن أن يسبق تاريخ التعيين');
   }
 }

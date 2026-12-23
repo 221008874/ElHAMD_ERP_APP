@@ -813,6 +813,20 @@ describe('AccountingReportService — comprehensive invariants', () => {
       expect(rows[0].counterpartyId).toBe('s2');
     });
 
+    it('treats an invoice due TODAY as current, not overdue', async () => {
+      seedSupplierInvoice({ id: 'si-1', supplierId: 's1', supplierName: 'Supplier A', dueDate: '2026-12-31', total: 100, balance: 100, status: 'posted' });
+
+      // Mid-day as-of: half a day after a due date of today. `ceil` made that
+      // "1 day overdue" and moved it into 1-30.
+      const rows = await accountingReportService.getApAging(new Date('2026-12-31T12:00:00'));
+      expect(rows[0].current).toBeCloseTo(100, 6);
+      expect(rows[0].days1_30).toBe(0);
+
+      const detail = await accountingReportService.getApAgingDetail(new Date('2026-12-31T12:00:00'));
+      expect(detail[0].daysOverdue).toBe(0);
+      expect(detail[0].bucket).toBe('current');
+    });
+
     it('buckets an overdue invoice into days90_plus', async () => {
       seedSupplierInvoice({ id: 'si-1', supplierId: 's1', supplierName: 'Supplier A', dueDate: '2025-01-01', total: 500, balance: 500, status: 'posted' });
 

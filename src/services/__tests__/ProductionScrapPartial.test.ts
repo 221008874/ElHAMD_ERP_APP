@@ -379,4 +379,64 @@ describe('production scrap + partial completion', () => {
     await expect(service.completeProduction('order-1', 1, 'wh-1')).rejects.toThrow(/short-closed|Only processing or partially/);
     await expect(service.shortCloseProductionOrder('order-1', 'again')).rejects.toThrow(/short-closed|processing or partially/);
   });
+
+  it('records an all-scrap completion: materials consumed, no FG received, scrap expensed', async () => {
+    await service.completeProduction('order-1', 0, 'wh-1', { scrapQuantity: 2, scrapReason: 'whole batch cracked' });
+
+    const order = await service.productionOrders.getById('order-1');
+    expect(order!.producedQuantity).toBe(0);
+    expect(order!.scrappedQuantity).toBe(2);
+    // Scrap does not count toward the order quantity, so the order stays open
+    // (short-close or a later good completion closes it).
+    expect(order!.status).toBe('partially_completed');
+    // (0 good + 2 scrap) × 2 per unit
+    expect(rmQty()).toBe(96);
+    // Nothing was received into finished goods, and no FG value was capitalised.
+    expect(fgQty()).toBe(0);
+    expect(order!.totalProductionCost ?? 0).toBe(0);
+    expect(order!.totalMaterialCost ?? 0).toBeGreaterThan(0);
+
+    const journals = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, unknown>[];
+    const types = journals.map((j) => String(j.sourceDocumentType));
+    expect(types).toContain('production_scrap');
+    expect(types).not.toContain('finished_goods_receipt');
+  });
+
+  it('decrements the lot in recipe units, not stock units', async () => {
+    // BOM line authored in grams against a kg-stocked component: the stock
+    // draw is scaled (factor 0.001), the lot's issued weights are not.
+    mockStore.data[COLLECTIONS.PRODUCTS]!['prod-rm'] = {
+      id: 'prod-rm', code: 'RM', name: 'Raw', unit: 'kg', baseUnit: 'kg',
+      costPrice: 5, unitPrice: 10, isActive: true,
+      createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    };
+    mockStore.data[COLLECTIONS.BOMS]!['bom-1'] = {
+      id: 'bom-1', productId: 'prod-fg', name: 'BOM', version: '1', status: 'active',
+      items: [{ productId: 'prod-rm', productCode: 'RM', productName: 'Raw', quantity: 2, unit: 'g', unitCost: 5 }],
+      totalCost: 10, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    };
+    mockStore.data[COLLECTIONS.PRODUCTION_ORDERS]!['order-1'] = {
+      id: 'order-1', orderNumber: 'WO-1', productId: 'prod-fg', bomId: 'bom-1', lotId: 'lot-1',
+      quantity: 10, producedQuantity: 0, status: 'processing', createdBy: 'u',
+      createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    };
+    mockStore.data[COLLECTIONS.PRODUCTION_LOTS] = {
+      'lot-1': {
+        id: 'lot-1', lotNumber: 'L-1', name: 'Lot', status: 'in_progress',
+        plannedQuantities: [{ productId: 'prod-rm', productName: 'Raw', unit: 'g', quantity: 20 }],
+        issuedQuantities: [{ productId: 'prod-rm', productName: 'Raw', unit: 'g', quantity: 20 }],
+        totalOrderQuantity: 10, orderCount: 1, productionOrderIds: ['order-1'],
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      },
+    };
+
+    await service.completeProduction('order-1', 6, 'wh-1');
+
+    // Stock is drawn in kg: 2 g × 6 × 0.001 = 0.012 kg.
+    expect(rmQty()).toBeCloseTo(99.988, 6);
+    // The lot is tracked in grams: 20 − (2 × 6) = 8, not 20 − 0.012.
+    const lot = mockStore.data[COLLECTIONS.PRODUCTION_LOTS]!['lot-1'] as Record<string, unknown>;
+    const issued = lot.issuedQuantities as Array<{ quantity: number }>;
+    expect(issued[0]!.quantity).toBeCloseTo(8, 6);
+  });
 });

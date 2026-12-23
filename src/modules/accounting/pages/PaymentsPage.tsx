@@ -560,7 +560,7 @@ export default function PaymentsPage() {
 
     try {
       await markBouncedMutation.mutateAsync({ id: bouncedId, reason: bouncedReason || undefined });
-      toast({ type: 'success', title: 'تم تسجيل الارتجاع', description: 'تم عكس توزيعات الفاتورة.' });
+      toast({ type: 'success', title: 'تم تسجيل الارتجاع', description: 'تم عكس قيد الدفعة وتوزيعات الفاتورة.' });
       setBouncedId(null);
       setBouncedReason('');
     } catch (e) {
@@ -785,7 +785,7 @@ export default function PaymentsPage() {
       ? `التوزيعات التي ستُعكس: ${bouncedPayment.allocations.map(a => `${a.invoiceNumber}: ${fmtCurrency(a.amountAllocated)}`).join('؛ ')}`
       : 'بدون توزيعات — لن تتأثر أي فاتورة';
   const bouncedDescription = bouncedPayment
-    ? `سيتم تسجيل ارتجاع بنكي للدفعة ${bouncedPayment.paymentNumber} (${bouncedPayment.counterpartyName}) بمبلغ ${fmtCurrency(bouncedPayment.amount)} ${bouncedPayment.currency}. ${bouncedAllocSummary}. سيتم عكس توزيعات الفاتورة وإعادة الرصيد.`
+    ? `سيتم تسجيل ارتجاع بنكي للدفعة ${bouncedPayment.paymentNumber} (${bouncedPayment.counterpartyName}) بمبلغ ${fmtCurrency(bouncedPayment.amount)} ${bouncedPayment.currency}. ${bouncedAllocSummary}. سيتم عكس قيد الدفعة في دفتر الأستاذ وعكس توزيعات الفاتورة وإعادة الرصيد.`
     : 'سيتم عكس توزيعات الفاتورة وإعادة الرصيد.';
   const cancelPayment = deleteId ? payments?.find(p => p.id === deleteId) : undefined;
   const cancelAllocSummary = !cancelPayment

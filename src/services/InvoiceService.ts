@@ -26,6 +26,7 @@ import type {
 } from '../types/firebase/supplier_invoices';
 import { accountingService, accountingSettingsService } from './AccountingService';
 import { assertDocumentCurrency, resolveConfiguredBaseCurrency } from '../lib/currency';
+import { assertNotInFuture, assertOnOrAfter } from './dateCompatibility';
 import { accountingEventHandler } from './AccountingEventHandler';
 import { fiscalPeriodService } from './FiscalPeriodService';
 import { procurementService } from './ProcurementService';
@@ -877,6 +878,16 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
     if (data.supplierInvoiceNumber) payload.supplierInvoiceNumber = data.supplierInvoiceNumber;
     if (data.invoiceDate) payload.invoiceDate = Timestamp.fromDate(data.invoiceDate);
     if (data.dueDate) payload.dueDate = Timestamp.fromDate(data.dueDate);
+    // Same date coherence rules as every other document path: no future
+    // invoice date, and a due date never before the invoice date (on the
+    // RESULTING pair, so editing only one of the two is still checked).
+    if (data.invoiceDate) assertNotInFuture(data.invoiceDate, 'Invoice date');
+    assertOnOrAfter(
+      data.dueDate ?? existing.dueDate.toDate(),
+      data.invoiceDate ?? existing.invoiceDate.toDate(),
+      'Due date',
+      'Invoice date',
+    );
     if (data.currency !== undefined || data.exchangeRate !== undefined) {
       // Currency and rate are validated as a PAIR, never one at a time. Setting
       // them independently is what let an edit retag an EGP invoice as SAR while
@@ -1418,6 +1429,29 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
         ) {
           throw new Error('Only matched invoices can be posted');
         }
+
+        // The persisted line totals are what `supplierInvoice` debits inventory
+        // with, and `total` is what it credits AP with. They are priced at
+        // create/update, but the rules only freeze them once the invoice is
+        // RECOGNISED -- a direct client write can still alter a `matched`
+        // invoice. Re-derive each line's net (quantity x unit price) and its
+        // tax, then refuse if the stored figures disagree, instead of posting
+        // an unverifiable amount.
+        const expectedLines = (fresh.lines ?? []).map((l) => ({
+          ...l,
+          totalPrice: Math.round((l.quantity ?? 0) * (l.unitPrice ?? 0) * 100) / 100,
+        }));
+        const repriced = priceSupplierInvoiceLines(expectedLines);
+        if (
+          Math.abs(repriced.subtotal - (fresh.subtotal ?? repriced.subtotal)) > 0.005
+          || Math.abs(repriced.taxTotal - (fresh.taxTotal ?? repriced.taxTotal)) > 0.005
+          || Math.abs(repriced.total - (fresh.total ?? repriced.total)) > 0.005
+        ) {
+          throw new Error(
+            'Invoice totals do not match its lines (quantity × unit price + tax). '
+            + 'Re-save the invoice before posting it.',
+          );
+        }
         const postedAt = Timestamp.now();
 
 // Document integrity, then the AUTHORITATIVE claim check, LAST-READ /
@@ -1598,7 +1632,7 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
       }
 
       const dueDate = invoice.dueDate.toDate();
-      const diffDays = Math.ceil((asOfDate.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
+      const diffDays = Math.floor((asOfDate.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
 
       if (diffDays <= 0) {
         bucket.current += invoice.balance;
@@ -1638,7 +1672,7 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
       if (invoice.balance <= 0.005) continue;
 
       const dueDate = invoice.dueDate.toDate();
-      const daysOverdue = Math.ceil((asOfDate.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
+      const daysOverdue = Math.floor((asOfDate.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
       const bucket: ApAgingBucketKey =
         daysOverdue <= 0 ? 'current'
         : daysOverdue <= 30 ? 'days1_30'

@@ -56,7 +56,7 @@ export type {
 } from './production_lots';
 export { lotAllocatedQuantities, aggregateLotQuantities } from './production_lots';
 export type { ProductionReservation, ProductionReservationStatus, ProductionReservationReleaseReason } from './production_reservations';
-export type { ProductionRouting, ProductionRoutingCreate, ProductionRoutingUpdate, ProductionRoutingListParams, RoutingStep } from './production_routings';
+export type { ProductionRouting, ProductionRoutingCreate, ProductionRoutingUpdate, ProductionRoutingListParams, RoutingStep, RoutingActivationClaim, RoutingActivationClaimEntry } from './production_routings';
 export type { ProductionStage, ProductionStageCreate, ProductionStageUpdate, ProductionStageListParams, StageStatus } from './production_stages';
 export type { MrpRun, MrpRunCreate, MrpResult, MrpResultUpdate, MrpPlannedOrder, MrpPlannedOrderUpdate, MrpRunSummary, DemandForecast, DemandForecastCreate } from './mrp';
 export type { QualityInspection, QualityInspectionCreate, QualityInspectionUpdate, QualityInspectionListParams, InspectionCheck, InspectionType, InspectionResult } from './quality_inspections';
@@ -143,8 +143,8 @@ export type {
   JournalEntryPostResult,
 } from './journal_entries';
 export type {
-  Timestamps, Status,
-  OrderStatus, InventoryMovementType, TransferStatus,
+  Timestamps, Status, StoredDate,
+  OrderStatus, ProductionOrderStatus, SalesOrderStatus, DeliveryStatus, InventoryMovementType, TransferStatus,
   LotStatus, SerialStatus, QualityStatus, ZoneType,
   LineItem, LineItemLotAllocation, Address, ContactInfo,
 } from './common';

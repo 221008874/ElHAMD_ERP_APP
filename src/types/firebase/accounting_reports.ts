@@ -150,8 +150,11 @@ export interface InventoryValuationRow {
   accountId: string;
   accountCode: string;
   accountName: string;
-  quantity: number;
-  unitCost: number;
+  /**
+   * Valuation is derived from JOURNAL values, which carry no quantities or unit
+   * costs. The misleading `quantity`/`unitCost` placeholders (always 0) were
+   * removed rather than left looking like computed figures.
+   */
   totalValue: number;
 }
 

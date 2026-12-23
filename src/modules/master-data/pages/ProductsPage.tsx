@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useForm } from 'react-hook-form';
+import { useForm, useFieldArray } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { deleteField } from 'firebase/firestore';
 import {
@@ -16,6 +16,7 @@ import {
 import { useAuthStore } from '../../../stores/authStore';
 import { useProductList, useProduct, useCreateProduct, useUpdateProduct, useDeleteProduct } from '../../../hooks/useProducts';
 import { useCategory, useCategoryOptions } from '../../../hooks/useCategories';
+import { useSuppliersMap } from '../../../hooks/useReferenceData';
 import { CATEGORY_PICKER_MAX_LIMIT, CATEGORY_PICKER_PAGE_LIMIT } from '../../../services/CategoriesService';
 import { productFormSchema, type ProductFormData } from '../../../schemas/productSchema';
 import { FormDialog } from '../../../components/feedback/FormDialog';
@@ -253,7 +254,18 @@ export default function ProductsPage() {
 
   const form = useForm<ProductFormData>({
     resolver: zodResolver(productFormSchema),
-    defaultValues: { code: '', name: '', categoryId: '', unit: '', abcClass: undefined, description: '', barcode: '', notes: '', packageSize: undefined, packageUnit: '' },
+    defaultValues: { code: '', name: '', categoryId: '', unit: '', baseUnit: '', uomConversions: [], supplierId: '', abcClass: undefined, description: '', barcode: '', notes: '', packageSize: undefined, packageUnit: '' },
+  });
+  const suppliersMap = useSuppliersMap();
+  const supplierOptions = useMemo(
+    () => [...suppliersMap.entries()].map(([value, label]) => ({ value, label })),
+    [suppliersMap],
+  );
+  // Dynamic conversion rows: the same field array the import/validation
+  // contract describes, so add/remove cannot leave stale registrations.
+  const { fields: uomFields, append: appendUom, remove: removeUom } = useFieldArray({
+    control: form.control,
+    name: 'uomConversions',
   });
 
   const selectedCategoryId = form.watch('categoryId') || null;
@@ -301,7 +313,7 @@ export default function ProductsPage() {
     setEditingId(null);
     setCategorySearch('');
     const autoCode = nextCode((listData?.data ?? []).map((p) => p.code), { prefix: 'PRD' });
-    form.reset({ code: autoCode, name: '', categoryId: '', unit: '', abcClass: undefined, description: '', barcode: '', notes: '', packageSize: undefined, packageUnit: '' });
+    form.reset({ code: autoCode, name: '', categoryId: '', unit: '', baseUnit: '', uomConversions: [], supplierId: '', abcClass: undefined, description: '', barcode: '', notes: '', packageSize: undefined, packageUnit: '' });
     setFormOpen(true);
   }, [form, listData, setFormOpen]);
 
@@ -323,6 +335,9 @@ export default function ProductsPage() {
       name: prod.name,
       categoryId: prod.categoryId,
       unit: prod.unit,
+      baseUnit: prod.baseUnit ?? '',
+      uomConversions: prod.uomConversions ?? [],
+      supplierId: prod.supplierId ?? '',
       unitPrice: prod.unitPrice,
       costPrice: prod.costPrice,
       abcClass: prod.abcClass,
@@ -860,6 +875,63 @@ export default function ProductsPage() {
             <TextField label="سعر الوحدة" type="number" min={0} step="any" error={form.formState.errors.unitPrice?.message} {...form.register('unitPrice', registerNumber)} />
             <TextField label="تكلفة الوحدة" type="number" min={0} step="any" error={form.formState.errors.costPrice?.message} {...form.register('costPrice', registerNumber)} />
           </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <SelectField
+              label="الوحدة الأساسية للمخزون"
+              options={[{ value: '', label: 'نفس الوحدة' }, ...unitOptions]}
+              placeholder="اختر الوحدة الأساسية..."
+              error={form.formState.errors.baseUnit?.message}
+              {...form.register('baseUnit')}
+            />
+            <SelectField
+              label="المورد الافتراضي"
+              options={supplierOptions}
+              placeholder="بدون مورد"
+              error={form.formState.errors.supplierId?.message}
+              {...form.register('supplierId')}
+            />
+          </div>
+          <fieldset className="rounded-warm border border-light-outline-variant p-4 dark:border-dark-outline-variant">
+            <legend className="px-1 text-sm font-medium">تحويلات الوحدات</legend>
+            <p className="mb-3 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              تُستخدم عند صرف المواد من المخزون. أي بند في قائمة المواد بوحدة تختلف عن وحدة المخزون يجب أن يكون له تحويل هنا، وإلا يُرفض إكمال أمر الإنتاج.
+            </p>
+            <div className="flex flex-col gap-3">
+              {uomFields.map((field, index) => (
+                <div key={field.id} className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
+                  <SelectField
+                    label="من الوحدة"
+                    options={unitOptions}
+                    placeholder="اختر الوحدة..."
+                    error={form.formState.errors.uomConversions?.[index]?.fromUnit?.message}
+                    {...form.register(`uomConversions.${index}.fromUnit`)}
+                  />
+                  <TextField
+                    label="معامل التحويل"
+                    type="number"
+                    min={0}
+                    step="any"
+                    error={form.formState.errors.uomConversions?.[index]?.factor?.message}
+                    {...form.register(`uomConversions.${index}.factor`, registerNumber)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeUom(index)}
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-warm px-3 text-sm font-medium text-light-error hover:bg-light-error-container/40 dark:text-dark-error dark:hover:bg-dark-error-container/40"
+                  >
+                    إزالة
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() => appendUom({ fromUnit: '', factor: 1 })}
+                className="inline-flex min-h-[44px] w-fit items-center justify-center rounded-warm border border-light-outline-variant px-4 text-sm font-medium hover:bg-light-surface-container dark:border-dark-outline-variant dark:hover:bg-dark-surface-container"
+              >
+                + إضافة تحويل
+              </button>
+            </div>
+          </fieldset>
           <SelectField
             label="فئة الجرد الدوري (ABC)"
             options={[

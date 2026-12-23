@@ -126,7 +126,7 @@ function SettingsCard({
 }
 
 export default function AccountingSettingsPage() {
-  const { user, hasPermission } = useAuthStore();
+  const { hasPermission } = useAuthStore();
   const { data: settings, isLoading, isError, error } = useAccountingSettings();
   const { data: postingAccounts, isLoading: accountsLoading } = usePostingAccounts();
   const saveSettings = useSaveAccountingSettings();
@@ -155,6 +155,7 @@ export default function AccountingSettingsPage() {
       defaultReceivablesAccountId: settings?.defaultReceivablesAccountId ?? '',
       defaultPayablesAccountId: settings?.defaultPayablesAccountId ?? '',
       defaultInventoryAccountId: settings?.defaultInventoryAccountId ?? '',
+      defaultInventoryAdjustmentAccountId: settings?.defaultInventoryAdjustmentAccountId ?? '',
       defaultRetainedEarningsAccountId: settings?.defaultRetainedEarningsAccountId ?? '',
       defaultRevenueAccountId: settings?.defaultRevenueAccountId ?? '',
       defaultCostOfGoodsSoldAccountId: settings?.defaultCostOfGoodsSoldAccountId ?? '',
@@ -209,6 +210,7 @@ export default function AccountingSettingsPage() {
         defaultReceivablesAccountId: data.defaultReceivablesAccountId || null,
         defaultPayablesAccountId: data.defaultPayablesAccountId || null,
         defaultInventoryAccountId: data.defaultInventoryAccountId || null,
+        defaultInventoryAdjustmentAccountId: data.defaultInventoryAdjustmentAccountId || null,
         defaultRetainedEarningsAccountId: data.defaultRetainedEarningsAccountId || null,
         defaultRevenueAccountId: data.defaultRevenueAccountId || null,
         defaultCostOfGoodsSoldAccountId: data.defaultCostOfGoodsSoldAccountId || null,
@@ -249,7 +251,6 @@ export default function AccountingSettingsPage() {
           ? { payrollOvertimeMultiplier: data.payrollOvertimeMultiplier }
           : {}),
       };
-      if (user?.email) payload.updatedBy = user.email;
       await saveSettings.mutateAsync(payload as AccountingSettingsUpdate);
     } catch {
       // error handled by mutation state
@@ -367,6 +368,10 @@ export default function AccountingSettingsPage() {
                     aria-hidden="true"
                   />
                 </div>
+                <p className="mt-1 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  يحدد بداية السنة المالية في التقارير والجرد والإهلاك. تغييره لا يعيد ترتيب
+                  الفترات المحاسبية المنشأة مسبقاً — راجعها من صفحة الفترات المحاسبية.
+                </p>
               </Field>
             </div>
           </SettingsCard>
@@ -445,6 +450,16 @@ export default function AccountingSettingsPage() {
                   placeholder="غير محدد"
                   triggerClassName={selectTriggerCls}
                   {...register('defaultInventoryAccountId')}
+                />
+              </Field>
+              <Field id="defaultInventoryAdjustmentAccountId" label="حساب تسوية المخزون">
+                <SelectField
+                  id="defaultInventoryAdjustmentAccountId"
+                  className="w-full"
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  triggerClassName={selectTriggerCls}
+                  {...register('defaultInventoryAdjustmentAccountId')}
                 />
               </Field>
               <Field id="defaultRetainedEarningsAccountId" label="حساب الأرباح المحتجزة">

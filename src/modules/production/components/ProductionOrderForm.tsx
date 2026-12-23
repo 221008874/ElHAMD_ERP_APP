@@ -11,6 +11,7 @@ import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { useSelectedReferences } from '../../../hooks/useReferenceOptions';
 import { costCenterService } from '../../../services/CostCenterService';
 import { productsService } from '../../../services/ProductsService';
+import { tryFactorToBase } from '../../../services/UomService';
 import { costCenterOption, ensureOption, productOption, type SelectOption } from '../../../lib/selectLabels';
 import { inventoryService } from '../../../services/InventoryService';
 import { useRoutingsByProduct, useOpenLots } from '../hooks/useProduction';
@@ -37,6 +38,35 @@ const warmControlClass = `min-h-[44px] ${warmControlBase}`;
 
 /** Textareas keep their own 80px minimum height. */
 const warmTextareaControlClass = warmControlBase;
+
+/**
+ * Recipe-unit → stock-unit factor per component, resolved through the SAME
+ * resolver the completion guard refuses on (`UomService.tryFactorToBase`, via
+ * `MaterialCostingService.assertBomUnitsResolvable`).
+ *
+ * Exported as a pure function so the preview's scale can be tested directly.
+ * Re-deriving this from `uomConversions` alone (the previous implementation)
+ * missed the canonical metric ratios (a gram-authored line against kg-held
+ * stock), which made the preview report a shortage the server would never
+ * raise. A line with no resolvable conversion is simply absent, which the
+ * availability table treats as factor 1 while the completion guard still
+ * refuses it.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function resolveStockUnitFactors(
+  items: Pick<BomItem, 'productId' | 'unit'>[],
+  products: Product[],
+): Map<string, number> {
+  const byId = new Map(products.map((p) => [p.id, p] as const));
+  const factors = new Map<string, number>();
+  for (const item of items) {
+    const product = byId.get(item.productId);
+    if (!product) continue;
+    const factor = tryFactorToBase(product, item.unit ?? '');
+    if (factor != null) factors.set(item.productId, factor);
+  }
+  return factors;
+}
 
 export interface MaterialAvailabilityRow {
   productId: string;
@@ -122,7 +152,7 @@ interface ProductionOrderFormProps {
   /** Already-loaded product rows, used only to resolve a selected product that fell off the capped picker page. */
   products?: Product[];
   /** Already-loaded active BOMs (display-only filtering + cost preview, no new queries). */
-  boms?: Pick<Bom, 'id' | 'productId' | 'name' | 'version' | 'totalCost' | 'items' | 'effectiveFrom' | 'effectiveTo'>[];
+  boms?: Pick<Bom, 'id' | 'productId' | 'name' | 'version' | 'totalCost' | 'items' | 'effectiveFrom' | 'effectiveTo' | 'plantId'>[];
   /** Optional receiving-warehouse options (already loaded by the caller). Rendered only when provided. */
   warehouseOptions?: SelectOption[];
 }
@@ -154,7 +184,11 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
   }, [defaultWarehouseId, getValues, setValue]);
 
   const { data: userList } = useUserList({ pageSize: 500 });
-  const userOptions = [{ value: '', label: 'غير محدد' }, ...((userList?.data ?? []).map((u) => ({ value: u.displayName, label: u.displayName })))];
+  // `assignedTo` stores the user ID (the field every downstream consumer treats
+  // as an identity); the display name is carried alongside as `assignedToName`.
+  // Storing the display name in `assignedTo` made the same field hold an id in
+  // some records and a name in others, which every reader had to guess about.
+  const userOptions = [{ value: '', label: 'غير محدد' }, ...((userList?.data ?? []).map((u) => ({ value: u.id, label: u.displayName })))];
   const watchedCostCenterId = useWatch({ control, name: 'costCenterId' });
   const [costCenterSearch, setCostCenterSearch] = useState('');
   const { data: costCenters } = useCostCenterList({ pageSize: 200, search: costCenterSearch });
@@ -180,6 +214,16 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
     () => filterBomOptionsForProduct(bomOptions, boms, watchedProductId),
     [watchedProductId, bomOptions, boms],
   );
+  // Changing the product invalidates the chosen BOM. The picker is filtered, but
+  // react-hook-form keeps the old value, so the form would submit a BOM that
+  // belongs to the previous product and fail at the service with a confusing
+  // "BOM belongs to a different product" error.
+  useEffect(() => {
+    if (!watchedProductId || !watchedBomId) return;
+    if (boms.length === 0) return; // BOM list still loading
+    const stillValid = boms.some((b) => b.id === watchedBomId && b.productId === watchedProductId);
+    if (!stillValid) setValue('bomId', '');
+  }, [watchedProductId, watchedBomId, boms, setValue]);
   const noBomForProduct = watchedProductId && filteredBomOptions.length === 0 && bomOptions.length > 0;
 
   // تشغيلة picker: open (planned | in_progress) lots only. A closed lot is not
@@ -209,6 +253,13 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
 
   const selectedBom = boms.find((b) => b.id === watchedBomId) ?? null;
   const previewQty = Number(watchedQuantity) > 0 ? Number(watchedQuantity) : 0;
+  // The BOM's activation scope is a plant/warehouse (`plantId`), and the order
+  // draws from and receives into ONE warehouse. When both are set and differ,
+  // the order is running against stock outside the scope the formula was
+  // activated for. A warning, not a block: a plant may own several warehouses,
+  // so the mismatch can be legitimate — but it should never be silent.
+  const plantMismatch =
+    !!selectedBom?.plantId && !!watchedWarehouseId && selectedBom.plantId !== watchedWarehouseId;
 
   // Display-only material-availability preview (ONE read, warnings only, never gates saving).
   const componentIds = useMemo(
@@ -236,28 +287,13 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
     enabled: componentIds.length > 0,
     placeholderData: (prev) => prev,
   });
-  const stockUnitFactorByProduct = useMemo(() => {
-    const byId = new Map<string, Product>(
-      [
-        ...mergedProducts,
-        ...(componentProducts ?? []),
-      ].map((p) => [p.id, p] as const),
-    );
-    const norm = (u: string) => u.trim().toLowerCase();
-    const factors = new Map<string, number>();
-    for (const item of selectedBom?.items ?? []) {
-      const product = byId.get(item.productId);
-      if (!product) continue;
-      const base = product.baseUnit?.trim() ? product.baseUnit : product.unit;
-      if (norm(item.unit) === norm(product.unit) || norm(item.unit) === norm(base)) {
-        factors.set(item.productId, 1);
-        continue;
-      }
-      const conv = (product.uomConversions ?? []).find((c) => norm(c.fromUnit) === norm(item.unit));
-      if (conv && conv.factor > 0) factors.set(item.productId, conv.factor);
-    }
-    return factors;
-  }, [selectedBom, mergedProducts, componentProducts]);
+  const stockUnitFactorByProduct = useMemo(
+    () => resolveStockUnitFactors(
+      selectedBom?.items ?? [],
+      [...mergedProducts, ...(componentProducts ?? [])],
+    ),
+    [selectedBom, mergedProducts, componentProducts],
+  );
   const materialRows = useMemo(() => {
     if (!selectedBom || previewQty <= 0 || !availabilityLevels) return null;
     const scoped = watchedWarehouseId
@@ -315,9 +351,16 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
   const shortageLabel =
     shortCount === 1 ? 'عجز في صنف واحد' : shortCount === 2 ? 'عجز في صنفين' : `عجز في ${shortCount} أصناف`;
 
+  const submitForm = handleSubmit((data) => {
+    // Denormalize the picker's label next to its id. Falling back to any
+    // pre-seeded name keeps the edit path (when it is wired) from clearing it.
+    const picked = (userList?.data ?? []).find((u) => u.id === data.assignedTo);
+    onSave({ ...data, assignedToName: picked?.displayName ?? data.assignedToName });
+  });
+
   return (
     <form
-      onSubmit={handleSubmit(onSave)}
+      onSubmit={submitForm}
       className="stitch-warm flex flex-col gap-gutter-xl font-warm-body text-light-on-surface dark:text-dark-on-surface"
     >
       {/* 1 — بيانات الأمر */}
@@ -395,6 +438,15 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
                 منه تُصرف مواد الأمر وتُستلم المنتجات النهائية. عند بدء التنفيذ تُحجز المواد بالكامل في هذا المستودع حتى يكتمل الأمر.
               </p>
             </>
+          )}
+          {plantMismatch && (
+            <p
+              role="note"
+              className="rounded-warm border border-light-warning/40 bg-light-warning-container px-gutter-md py-gutter-sm font-warm-body text-warm-body-sm text-light-on-warning-container dark:border-dark-warning/40 dark:bg-dark-warning-container dark:text-dark-on-warning-container md:col-span-2"
+            >
+              تنبيه: قائمة المواد المختارة مفعّلة لمصنع/مستودع مختلف عن مستودع الإنتاج المختار. ستُصرف المواد
+              وتُستلم المنتجات في المستودع المختار هنا، وقد لا يطابق نطاق تفعيل القائمة — تحقق قبل الحفظ.
+            </p>
           )}
           <SelectField
             label="التشغيلة (اختياري)"

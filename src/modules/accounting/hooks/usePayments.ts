@@ -200,13 +200,38 @@ export interface OutstandingInvoice {
 
 const OUTSTANDING = ['posted', 'partially_paid'] as const;
 
+/**
+ * Pages through a paged list up to a hard cap.
+ *
+ * The allocation picker used to read exactly ONE page of 100 invoices, so an
+ * invoice older than that could never be paid. Reading every page unbounded
+ * would blow the read budget on a large ledger, so the cap stays explicit and
+ * `truncated` keeps the UI honest when it is hit.
+ */
+const MAX_INVOICE_PAGES = 5;
+async function collectAllPages<T>(
+  fetchPage: (cursor?: unknown) => Promise<{ data: T[]; hasMore: boolean; nextCursor?: unknown }>,
+): Promise<{ rows: T[]; truncated: boolean }> {
+  const rows: T[] = [];
+  let cursor: unknown;
+  for (let page = 0; page < MAX_INVOICE_PAGES; page += 1) {
+    const result = await fetchPage(cursor);
+    rows.push(...result.data);
+    if (!result.hasMore) return { rows, truncated: false };
+    cursor = result.nextCursor;
+    if (cursor == null) return { rows, truncated: false };
+  }
+  return { rows, truncated: true };
+}
+
 export function useInvoicesForPayment(direction: PaymentDirection) {
   return useQuery({
     queryKey: ['invoices', 'forPayment', direction],
     queryFn: async (): Promise<{ invoices: OutstandingInvoice[]; truncated: boolean }> => {
       if (direction === 'receivable') {
-        const result = await customerInvoiceService.listInvoices({ pageSize: 100 });
-        const invoices = result.data
+        const { rows, truncated } = await collectAllPages((cursor) =>
+          customerInvoiceService.listInvoices({ pageSize: 100, cursor }));
+        const invoices = rows
           .filter(i => i.balance > 0.005 && (OUTSTANDING as readonly string[]).includes(i.status))
           .map(i => ({
             id: i.id,
@@ -231,11 +256,12 @@ export function useInvoicesForPayment(direction: PaymentDirection) {
         });
         return {
           invoices,
-          truncated: result.hasMore,
+          truncated,
         };
       }
-      const result = await invoiceService.listInvoices({ pageSize: 100 });
-      const invoices = result.data
+      const { rows, truncated } = await collectAllPages((cursor) =>
+        invoiceService.listInvoices({ pageSize: 100, cursor }));
+      const invoices = rows
         .filter(i => i.balance > 0.005 && (OUTSTANDING as readonly string[]).includes(i.status))
         .map(i => ({
           id: i.id,
@@ -260,7 +286,7 @@ export function useInvoicesForPayment(direction: PaymentDirection) {
       });
       return {
         invoices,
-        truncated: result.hasMore,
+        truncated,
       };
     },
   });

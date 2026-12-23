@@ -143,4 +143,34 @@ describe('SettingsService.saveGeneralSettings', () => {
       'Settings update failed',
     );
   });
+
+  it('refuses the deprecated currency field: Accounting Settings is its only home', async () => {
+    state.ctxGet.mockResolvedValue(existingSnapshot({ companyName: 'ACME' }));
+
+    await expect(settingsService.saveGeneralSettings({ currency: 'EGP' })).rejects.toThrow(
+      /إعدادات المحاسبة/,
+    );
+    expect(state.ctxSet).not.toHaveBeenCalled();
+  });
+
+  it('validates the app-wide policy fields at the service boundary', async () => {
+    state.ctxGet.mockResolvedValue(existingSnapshot({ companyName: 'ACME' }));
+
+    await expect(settingsService.saveGeneralSettings({ allowNegativeStock: 'yes' as never }))
+      .rejects.toThrow(/الكميات السالبة/);
+    await expect(settingsService.saveGeneralSettings({ expiryAlertDays: 999 }))
+      .rejects.toThrow(/0-365/);
+    await expect(settingsService.saveGeneralSettings({ cycleCountDays: { A: 0 } }))
+      .rejects.toThrow(/1-3650/);
+    expect(state.ctxSet).not.toHaveBeenCalled();
+  });
+
+  it('refuses a default warehouse that does not exist', async () => {
+    state.ctxGet.mockResolvedValue(existingSnapshot({ companyName: 'ACME' }));
+    state.getById.mockResolvedValue(null);
+
+    await expect(settingsService.saveGeneralSettings({ defaultWarehouseId: 'wh-gone' }))
+      .rejects.toThrow(/المخزن الافتراضي/);
+    expect(state.ctxSet).not.toHaveBeenCalled();
+  });
 });

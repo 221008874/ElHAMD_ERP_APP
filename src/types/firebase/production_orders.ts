@@ -1,5 +1,5 @@
 import type { Timestamp } from 'firebase/firestore';
-import type { Timestamps, OrderStatus } from './common';
+import type { Timestamps, ProductionOrderStatus } from './common';
 import type { BusinessDocumentAudit } from './business_document';
 import type { BomItem } from './boms';
 import type { LotComponentLine } from './production_lots';
@@ -67,12 +67,14 @@ export interface ProductionOrder extends Timestamps, BusinessDocumentAudit {
   /** True when closed with remaining quantity unproduced (short-close). */
   shortClosed?: boolean;
   shortCloseReason?: string;
-  status: OrderStatus;
+  status: ProductionOrderStatus;
   startedBy?: string;
   startedAt?: Timestamp;
   startDate?: Timestamp;
   endDate?: Timestamp;
   assignedTo?: string;
+  /** Display name of `assignedTo`, denormalized so lists need no user read. */
+  assignedToName?: string;
   notes?: string;
   createdBy: string;
   costCenterId?: string;
@@ -150,6 +152,7 @@ export interface ProductionOrderCreate {
   quantity: number;
   startDate?: Date;
   assignedTo?: string;
+  assignedToName?: string;
   notes?: string;
   costCenterId?: string;
   /** Optional receiving/output warehouse (persisted as-is, never required). */
@@ -159,10 +162,11 @@ export interface ProductionOrderCreate {
 export interface ProductionOrderUpdate {
   quantity?: number;
   producedQuantity?: number;
-  status?: OrderStatus;
+  status?: ProductionOrderStatus;
   startDate?: Timestamp;
   endDate?: Timestamp;
   assignedTo?: string;
+  assignedToName?: string;
   notes?: string;
   costCenterId?: string;
   warehouseId?: string;

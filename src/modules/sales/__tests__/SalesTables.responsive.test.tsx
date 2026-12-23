@@ -100,6 +100,7 @@ vi.mock('../hooks/useSales', () => {
     useShipDelivery: mutation,
     useCreateSalesReturn: mutation,
     usePostSalesReturn: mutation,
+    useCancelSalesReturn: mutation,
     useSalesReturns: () => ({ data: [] }),
     useCustomerExposure: () => ({ data: undefined }),
   };

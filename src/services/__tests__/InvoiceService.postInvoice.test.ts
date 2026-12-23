@@ -395,6 +395,22 @@ describe('InvoiceService.postInvoice — atomic supplier-invoice posting', () =>
     expect(audits.some((a) => a.action === 'JOURNAL_ENTRY_REVERSED')).toBe(true);
   });
 
+  it('refuses to post when the persisted totals do not match the lines', async () => {
+    // A direct client write can still alter a `matched` invoice (the rules freeze
+    // lines/total only once the invoice is RECOGNISED). Here the line claims a
+    // unit price of 20 (so 10 x 20 = 200) while the stored total is still 100:
+    // posting it would book 100 of inventory against a line that says 200.
+    mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]!['inv-1']!.lines = [
+      { productId: 'prod-1', productName: 'Widget', quantity: 10, unitPrice: 20, totalPrice: 100, taxAmount: 0 },
+    ];
+
+    await expect(service.postInvoice('inv-1', 'user-1', 'user@test.com'))
+      .rejects.toThrow(/do not match its lines/);
+
+    expect(postedEntries().length).toBe(0);
+    expect(mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]!['inv-1']!.status).toBe('matched');
+  });
+
   it('cancels a draft invoice with reason and audit metadata', async () => {
     seedInvoice('draft');
 
@@ -558,6 +574,9 @@ describe('InvoiceService.postInvoice — atomic supplier-invoice posting', () =>
     expect(reversals[0]!.details.after).toEqual({
       status: 'reversed',
       reversedByEntryId: mockStore.data[COLLECTIONS.JOURNAL_ENTRIES]!['accrued-1']!.reversedByEntryId,
+      // The slice-release ledger is part of the write, so it is part of the
+      // recorded "after" state too.
+      reversedAmount: 100,
     });
   });
 });

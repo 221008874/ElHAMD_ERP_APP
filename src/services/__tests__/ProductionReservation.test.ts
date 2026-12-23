@@ -618,15 +618,19 @@ describe('production material reservation', () => {
     expectReservationInvariant();
   });
 
-  it('refuses to touch a hold whose ledger and counter disagree', async () => {
-    // Drift: the reservation is terminal, but the stock level still counts it as
-    // spoken for. Releasing on the strength of the counter alone would hand out
-    // stock that is, on paper, already freed — and the availability identity the
-    // rules assert is built on that counter.
+  it('does not guess that a stale counter belongs to a terminal hold', async () => {
+    // Drift: the reservation is terminal, but the stock level still counts 20 as
+    // spoken for. The counter is SHARED, so those units may equally belong to
+    // another order (see the counterpart test below) and there is no way to
+    // decide from one reservation document. Releasing on the strength of the
+    // counter alone would hand out stock that is, on paper, already freed;
+    // refusing would block a legitimate cancel. So nothing is released and the
+    // cancel proceeds.
     //
-    // Note the distinction: a MISSING ledger entry is NOT drift. Another order
-    // legitimately holding the same component leaves its units in the shared
-    // counter, so an order with no entry of its own must simply hold nothing.
+    // Note the distinction: a MISSING ledger entry is NOT drift either. Another
+    // order legitimately holding the same component leaves its units in the
+    // shared counter, so an order with no entry of its own must simply hold
+    // nothing.
     await service.startProduction('order-1');
     expect(level().reservedQuantity).toBe(20);
 
@@ -638,10 +642,11 @@ describe('production material reservation', () => {
       releasedQuantity: 20,
     };
 
-    await expect(service.cancelProductionOrder('order-1')).rejects.toThrow(/Reconcile reserved stock/);
-    // Refused means untouched — still `processing` (it was started above), not
-    // `cancelled`.
-    expect(order().status).toBe('processing');
+    await service.cancelProductionOrder('order-1');
+    expect(order().status).toBe('cancelled');
+    // Untouched: the counter is neither credited to this order nor cleared.
+    expect(level().reservedQuantity).toBe(20);
+    expect(reservations()[0]).toMatchObject({ reservedQuantity: 0, releasedQuantity: 20 });
     expectAvailabilityIdentity();
   });
 

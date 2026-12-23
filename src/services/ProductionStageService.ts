@@ -274,7 +274,10 @@ export class ProductionStageService extends BaseService<ProductionStage> {
 
           const startedAt = new Date();
           assertNotInFuture(startedAt, 'Start date');
-          assertOnOrAfter(startedAt, data.scheduledDate, 'Start date', 'Scheduled date');
+          // `scheduledDate` is a PLAN, not a floor: starting a stage early is a
+          // normal shop-floor event and must not be refused. The only ordering
+          // that is physically meaningful (completion after start) is checked on
+          // completion.
 
           ctx.update(ref, {
             status: 'in_progress',
@@ -329,7 +332,8 @@ export class ProductionStageService extends BaseService<ProductionStage> {
           const completedAt = new Date();
           assertNotInFuture(completedAt, 'Completion date');
           assertOnOrAfter(completedAt, data.startedAt, 'Completion date', 'Start date');
-          assertOnOrAfter(completedAt, data.scheduledDate, 'Completion date', 'Scheduled date');
+          // Early completion (before the planned day) is a good outcome, not an
+          // error, so `scheduledDate` is not a lower bound here.
 
           ctx.update(ref, {
             status: 'completed',
@@ -374,7 +378,6 @@ export class ProductionStageService extends BaseService<ProductionStage> {
           const completedAt = new Date();
           assertNotInFuture(completedAt, 'Completion date');
           assertOnOrAfter(completedAt, data.startedAt, 'Completion date', 'Start date');
-          assertOnOrAfter(completedAt, data.scheduledDate, 'Completion date', 'Scheduled date');
 
           ctx.update(ref, {
             status: 'failed',
@@ -411,7 +414,6 @@ export class ProductionStageService extends BaseService<ProductionStage> {
           const completedAt = new Date();
           assertNotInFuture(completedAt, 'Completion date');
           assertOnOrAfter(completedAt, data.startedAt, 'Completion date', 'Start date');
-          assertOnOrAfter(completedAt, data.scheduledDate, 'Completion date', 'Scheduled date');
 
           ctx.update(ref, {
             status: 'skipped',

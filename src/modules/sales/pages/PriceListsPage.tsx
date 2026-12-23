@@ -21,7 +21,7 @@ const PRIMARY_BTN = 'inline-flex min-h-[44px] items-center justify-center gap-gu
 export default function PriceListsPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('sales:write');
-  const { data: entries, isLoading } = usePriceLists();
+  const { data: entries, isLoading, isError, refetch } = usePriceLists();
   const { data: customers } = useSalesCustomers();
   const { data: productsData } = useProductList({ pageSize: 500 });
   const createMutation = useCreatePriceEntry();
@@ -194,6 +194,22 @@ export default function PriceListsPage() {
               </div>
             ))}
           </div>
+        </section>
+      ) : isError ? (
+        <section className={`${CARD} flex flex-col items-center justify-center gap-gutter-sm p-section text-center`}>
+          <h2 className="font-warm-headline text-warm-title-lg text-light-error dark:text-dark-error">
+            تعذّر تحميل أسعار العملاء
+          </h2>
+          <p className="max-w-md font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            حدث خطأ أثناء قراءة البيانات — القائمة فارغة لأنها لم تُحمّل، وليست خالية فعلاً.
+          </p>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="inline-flex min-h-[44px] items-center rounded-warm border border-light-outline-variant px-gutter-lg font-warm-label text-warm-label-md hover:bg-light-surface-container dark:border-dark-outline-variant dark:hover:bg-dark-surface-container-high"
+          >
+            إعادة المحاولة
+          </button>
         </section>
       ) : filtered.length > 0 ? (
         <section className={`${CARD} overflow-hidden`}>

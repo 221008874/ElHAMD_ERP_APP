@@ -161,6 +161,9 @@ describe('convertToCustomer', () => {
       expect.objectContaining({ name: 'مجموعة النيل', contactPerson: 'أحمد سمير', phone: '01001234567', address }),
       'u1',
       'u@example.com',
+      // The customer is written inside the conversion's own transaction so the
+      // two documents commit together.
+      expect.anything(),
     );
     expect(store.updates.at(-1)!.data).toMatchObject({ status: 'won', customerId: 'cust-9', customerName: 'مجموعة النيل' });
   });

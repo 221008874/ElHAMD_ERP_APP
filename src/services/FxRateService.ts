@@ -4,6 +4,7 @@ import { AuthorizationService } from './AuthorizationService';
 import { Permissions } from '../constants/permissions';
 import { COLLECTIONS } from '../constants/collections';
 import type { FxRate } from '../types/firebase/fx_rates';
+import { tryToMillis, type DateLike } from './dateCompatibility';
 
 export class FxRateService extends BaseService<FxRate> {
   constructor() {
@@ -30,8 +31,7 @@ export class FxRateService extends BaseService<FxRate> {
     });
     // Find most recent rate effective on or before asOf
     for (const r of rates) {
-      const eff = (r.effectiveDate as unknown as { toDate?: () => Date })?.toDate?.() ?? (r.effectiveDate as unknown as Date);
-      const effTime = eff instanceof Date ? eff.getTime() : new Date(eff as unknown as string).getTime();
+      const effTime = tryToMillis(r.effectiveDate as DateLike) ?? Number.NaN;
       if (effTime <= asOf.getTime()) return r.rate;
     }
     // No rate was effective yet at `asOf`: return null. The query is ordered

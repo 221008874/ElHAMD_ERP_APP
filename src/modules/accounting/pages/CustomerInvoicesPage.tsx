@@ -126,19 +126,25 @@ function InvoiceStatusPill({ status }: { status: string }) {
 function PostCustomerInvoiceButton({ inv }: { inv: CustomerInvoice }) {
   const postMutation = usePostCustomerInvoice();
   const { toast } = useToast();
+  // ONE exposure read per customer (shared by every row of that customer for a
+  // minute) instead of a full exposure query PER ROW keyed by each invoice's
+  // balance. The block is then decided locally with the same arithmetic
+  // `assertWithinCreditLimit` applies (no override), and the server re-checks
+  // it authoritatively on post anyway.
   const credit = useQuery({
-    queryKey: ['credit-gate', inv.customerId, inv.balance],
-    queryFn: () => customerInvoiceService.assertWithinCreditLimit(inv.customerId, inv.balance),
+    queryKey: ['credit-exposure', inv.customerId],
+    queryFn: () => customerInvoiceService.getCustomerExposure(inv.customerId),
     staleTime: 60 * 1000,
   });
-  const blocked = credit.isError;
-  // The gate throws English ("Credit limit exceeded for customer: exposure …")
-  // and a failed gate QUERY can be a raw Firestore 403; both went verbatim into
-  // the button tooltip. Route both through the Arabic renderer — the specific
-  // credit-limit wording is mapped in errorMessages.ts BUSINESS_RULES.
+  const blocked = credit.data?.limit != null
+    && credit.data.total + inv.balance > credit.data.limit + 0.005;
+  // A failed gate QUERY can be a raw Firestore 403; route it through the Arabic
+  // renderer. The specific credit-limit wording is mapped in errorMessages.ts.
   const message = credit.error
     ? toUserMessage(credit.error, { fallback: 'تعذّر التحقق من حد الائتمان لهذا العميل.' })
-    : undefined;
+    : blocked
+      ? `تجاوز حد الائتمان: التعرض ${credit.data!.total} + ${inv.balance} أكبر من الحد ${credit.data!.limit}`
+      : undefined;
   const handlePost = async () => {
     try {
       await postMutation.mutateAsync(inv.id);

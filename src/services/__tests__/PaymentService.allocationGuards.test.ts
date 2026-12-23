@@ -224,12 +224,13 @@ function seedPayment(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function seedInvoice(col: string, id: string, data: { total: number; paidAmount: number; status: string; number?: string }) {
+function seedInvoice(col: string, id: string, data: { total: number; paidAmount: number; status: string; number?: string; currency?: string }) {
   if (!mockStore.data[col]) mockStore.data[col] = {};
   mockStore.data[col]![id] = {
     id, invoiceNumber: data.number ?? id.toUpperCase(), total: data.total,
     paidAmount: data.paidAmount, balance: Math.max(0, data.total - data.paidAmount),
     status: data.status, deletedAt: null,
+    ...(data.currency ? { currency: data.currency } : {}),
     createdAt: mockTimestamp, updatedAt: mockTimestamp,
   };
 }
@@ -413,6 +414,28 @@ describe('PaymentService.postPayment — allocation guards', () => {
       expect(getPayment().status).toBe('draft');
       expect(journalEntries().length).toBe(0);
       expect(getInvoice('inv-1').paidAmount).toBe(0);
+    });
+
+    it('accepts an invoice whose stored currency differs only in case from the payment', async () => {
+      seedPayment();
+      seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 0, status: 'posted', currency: 'sar' });
+
+      await service.postPayment('py-1', 'user-1', 'user@test.com');
+
+      expect(getInvoice('inv-1').paidAmount).toBe(100);
+    });
+
+    it('refuses at posting a payment whose currency does not match the invoice', async () => {
+      // The create-time guard refuses this too; this pins the in-transaction
+      // re-check that protects a direct write or a legacy document.
+      seedPayment();
+      seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 0, status: 'posted', currency: 'EGP' });
+
+      await expect(service.postPayment('py-1', 'user-1', 'user@test.com')).rejects.toThrow(/does not match invoice/);
+
+      expect(getPayment().status).toBe('draft');
+      expect(getInvoice('inv-1').paidAmount).toBe(0);
+      expect(journalEntries().length).toBe(0);
     });
 
     it('applies duplicate allocation lines to the same invoice as one allocation', async () => {

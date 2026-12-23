@@ -21,6 +21,7 @@ import { db } from '../lib/firebase';
 import { AuditService } from './AuditService';
 import { AuthorizationService } from './AuthorizationService';
 import type { ReadScopeKey } from './readScopes';
+import { isRegisteredScope } from './readScopes';
 import { runBusinessTransaction } from './TransactionContext';
 import { assertHardDeleteForbidden } from '../types/firebase/business_document';
 import { redactAuditMetadata } from './auditRedaction';
@@ -87,7 +88,23 @@ export class BaseService<T extends { id: string }> {
    * the flip will not need a second pass over every call site.
    */
   async getAll(options: { readScope?: ReadScopeKey } = {}): Promise<T[]> {
-    void options.readScope; // consumed by scripts/check-read-scopes.mjs
+    // Runtime half of the registry contract: the static guard
+    // (scripts/check-read-scopes.mjs) proves every DECLARED scope is reviewed,
+    // but a typo'd or unregistered name would otherwise be silently accepted
+    // here. Validating it makes the registry the authority at the call site too.
+    if (options.readScope && !isRegisteredScope(options.readScope)) {
+      throw new Error(
+        `Unregistered read scope "${options.readScope}" for collection "${this.collectionName}"`,
+      );
+    }
+    if (!options.readScope && import.meta.env.DEV) {
+      // The default limit does not exist yet (a separate step), so an unbounded
+      // whole-collection read is still possible; make it visible in development
+      // instead of being an invisible cost.
+      console.warn(
+        `[BaseService] whole-collection read of "${this.collectionName}" without a registered readScope`,
+      );
+    }
     const snapshot = await getDocs(this.getCollectionRef());
     return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
   }
@@ -143,6 +160,11 @@ export class BaseService<T extends { id: string }> {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
       createdBy: authCtx.userId,
+      // Active-list reads filter `where('deletedAt','==',null)`, and Firestore
+      // equality on null does NOT match an absent field: a document written
+      // without this key can never appear in `listActive`/`getAllActive`.
+      // `createWithAudit` always stamped it; this path did not.
+      deletedAt: data.deletedAt ?? null,
     });
     const newDoc = await getDoc(docRef);
     return { id: docRef.id, ...newDoc.data() } as T;
@@ -156,6 +178,8 @@ export class BaseService<T extends { id: string }> {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
       createdBy: authCtx.userId,
+      // See `create`: active-list queries require the field to exist as null.
+      deletedAt: data.deletedAt ?? null,
     });
     const newDoc = await getDoc(docRef);
     return { id, ...newDoc.data() } as T;

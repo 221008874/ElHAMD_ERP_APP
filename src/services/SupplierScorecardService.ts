@@ -5,6 +5,7 @@ import type { PurchaseOrder } from '../types/firebase/purchase_orders';
 import type { GoodsReceipt } from '../types/firebase/goods_receipts';
 import type { Ncr } from '../types/firebase/ncr';
 import type { SupplierInvoice } from '../types/firebase/supplier_invoices';
+import { tryToMillis, type DateLike } from './dateCompatibility';
 export interface SupplierScorecard {
   supplierId: string;
   purchaseOrders: number;
@@ -31,16 +32,8 @@ export interface SupplierScorecard {
 }
 
 function millis(value: unknown): number | null {
-  if (!value) return null;
-  if (value instanceof Date) return value.getTime();
-  if (typeof value === 'object') {
-    const o = value as { toMillis?: () => number; toDate?: () => Date; seconds?: number; getTime?: () => number };
-    if (typeof o.toMillis === 'function') return o.toMillis();
-    if (typeof o.toDate === 'function') return o.toDate().getTime();
-    if (typeof o.getTime === 'function') return o.getTime();
-    if (typeof o.seconds === 'number') return o.seconds * 1000;
-  }
-  return null;
+  // One codec for Date | Timestamp | seconds-object | number | string.
+  return tryToMillis(value as DateLike);
 }
 
 /** Firestore caps `in` at 30 disjunctions per query. */

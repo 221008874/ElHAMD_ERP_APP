@@ -87,10 +87,31 @@ export function tryToMillis(value: DateLike): number | null {
     const parsed = Date.parse(value);
     return Number.isNaN(parsed) ? null : parsed;
   }
-  // Firestore `Timestamp`, and anything else exposing `toDate()`.
-  if (typeof value === 'object' && typeof (value as { toDate?: unknown }).toDate === 'function') {
-    const date = (value as { toDate(): Date }).toDate();
-    return date instanceof Date && !Number.isNaN(date.getTime()) ? date.getTime() : null;
+  // Firestore `Timestamp`, and anything else exposing a date accessor. The
+  // order matters: `toMillis` is the cheapest exact read, `toDate` is the
+  // canonical one, and the remaining shapes cover legacy/hand-built values.
+  if (typeof value === 'object') {
+    const o = value as {
+      toMillis?: () => number;
+      toDate?: () => Date;
+      getTime?: () => number;
+      seconds?: number;
+    };
+    if (typeof o.toMillis === 'function') {
+      const ms = o.toMillis();
+      return Number.isFinite(ms) ? ms : null;
+    }
+    if (typeof o.toDate === 'function') {
+      const date = o.toDate();
+      return date instanceof Date && !Number.isNaN(date.getTime()) ? date.getTime() : null;
+    }
+    if (typeof o.getTime === 'function') {
+      const ms = o.getTime();
+      return Number.isFinite(ms) ? ms : null;
+    }
+    if (typeof o.seconds === 'number' && Number.isFinite(o.seconds)) {
+      return o.seconds * 1000;
+    }
   }
   return null;
 }

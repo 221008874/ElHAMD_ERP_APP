@@ -515,6 +515,129 @@ describe('MrpService', () => {
       expect(run.summary.totalNetRequirements).toBe(30);
     });
 
+    it('plans only the OUTSTANDING quantity of a partially delivered sales order', async () => {
+      mockProductionService.getOrdersByStatus.mockResolvedValue([]);
+      mockSalesService.getOrdersByStatus.mockImplementation(async (status: string) => (
+        status === 'partially_delivered'
+          ? [{
+            id: 'so-1',
+            soNumber: 'SO-0001',
+            items: [{ productId: 'finished-1', quantity: 10 }],
+            deliveredByProduct: { 'finished-1': 4 },
+          }]
+          : []
+      ));
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => (
+        pid === 'finished-1'
+          ? [makeBom('finished-1', [
+            { productId: 'raw-1', productCode: 'RM-001', productName: 'Steel', quantity: 2, unit: 'kg', unitCost: 5, wastePercentage: 0 },
+          ])]
+          : []
+      ));
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async () => []);
+
+      const run = await service.runMrp(mockProductionService, mockInventoryService);
+
+      // Outstanding = 10 ordered − 4 delivered = 6; gross = 6 × 2 = 12 (not 20).
+      expect(run.summary.totalGrossRequirements).toBe(12);
+    });
+
+    it('nets against still-open planned orders from a previous run', async () => {
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => {
+        if (status === 'pending') return [makeOrder('po-1', 'finished-1', 10)];
+        return [];
+      });
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => (
+        pid === 'finished-1'
+          ? [makeBom('finished-1', [
+            { productId: 'raw-1', productCode: 'RM-001', productName: 'Steel', quantity: 2, unit: 'kg', unitCost: 5, wastePercentage: 10 },
+          ])]
+          : []
+      ));
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async (pid: string) => (
+        pid === 'raw-1' ? [makeStockLevel('raw-1', 5)] : []
+      ));
+      // An earlier run already planned 10 units of raw-1 and nobody has
+      // cancelled or converted them.
+      mockStore.data[COLLECTIONS.MRP_PLANNED_ORDERS] = {
+        'mpo-1': { id: 'mpo-1', productId: 'raw-1', quantity: 10, status: 'pending', warehouseId: 'wh-1' },
+      };
+
+      const run = await service.runMrp(mockProductionService, mockInventoryService);
+
+      // Gross 22 − stock 5 − committed 10 = 7 net (not 17 re-planned).
+      expect(run.summary.totalNetRequirements).toBe(7);
+      // No new planned order for a fully covered component is created beyond
+      // the 7-unit one: the previous commitment is still counted.
+      expect(plannedOrderNumbers()).toHaveLength(2);
+    });
+
+    it('explodes a MANUFACTURED component into its own BOM (multi-level)', async () => {
+      mockStore.data[COLLECTIONS.PRODUCTS]!['sub-1'] = {
+        id: 'sub-1', code: 'SA-001', name: 'Sub Assembly', unit: 'قطعة', isActive: true,
+      };
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => (
+        status === 'pending' ? [makeOrder('po-1', 'finished-1', 10)] : []
+      ));
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => {
+        if (pid === 'finished-1') {
+          return [makeBom('finished-1', [
+            { productId: 'sub-1', productCode: 'SA-001', productName: 'Sub Assembly', quantity: 2, unit: 'قطعة', unitCost: 10 },
+          ])];
+        }
+        if (pid === 'sub-1') {
+          return [makeBom('sub-1', [
+            { productId: 'raw-1', productCode: 'RM-001', productName: 'Steel', quantity: 3, unit: 'kg', unitCost: 5 },
+          ])];
+        }
+        return [];
+      });
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async (pid: string) => (
+        pid === 'sub-1' ? [makeStockLevel('sub-1', 5)] : []
+      ));
+
+      const run = await service.runMrp(mockProductionService, mockInventoryService);
+
+      // FG 10 × 2 = 20 sub-assemblies, 5 in stock → net 15.
+      // Each sub-assembly needs 3 kg → 45 kg of raw-1 (not the full 60).
+      expect(run.componentsAnalyzed).toBe(2);
+      expect(run.summary.totalGrossRequirements).toBe(20 + 45);
+      expect(run.summary.totalNetRequirements).toBe(15 + 45);
+      expect(plannedOrderNumbers()).toHaveLength(2);
+      // Stock was netted once for the sub-assembly, and its BOM was exploded
+      // from the NET quantity only.
+      expect(mockInventoryService.getStockLevelsByProduct).toHaveBeenCalledWith('sub-1');
+    });
+
+    it('refuses a CYCLIC BOM instead of exploding forever', async () => {
+      mockStore.data[COLLECTIONS.PRODUCTS]!['sub-1'] = {
+        id: 'sub-1', code: 'SA-001', name: 'Sub Assembly', unit: 'قطعة', isActive: true,
+      };
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => (
+        status === 'pending' ? [makeOrder('po-1', 'finished-1', 10)] : []
+      ));
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => {
+        if (pid === 'finished-1') {
+          return [makeBom('finished-1', [
+            { productId: 'sub-1', productCode: 'SA-001', productName: 'Sub Assembly', quantity: 1, unit: 'قطعة', unitCost: 1 },
+          ])];
+        }
+        if (pid === 'sub-1') {
+          return [makeBom('sub-1', [
+            { productId: 'finished-1', productCode: 'FG-001', productName: 'Finished', quantity: 1, unit: 'قطعة', unitCost: 1 },
+          ])];
+        }
+        return [];
+      });
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async () => []);
+
+      await expect(service.runMrp(mockProductionService, mockInventoryService))
+        .rejects.toThrow(/BOM cycle detected \(finished-1 → sub-1 → finished-1\)/);
+      // The failed run is recorded as failed, not left running or marked done.
+      const runDocs = Object.values(mockStore.data[COLLECTIONS.MRP_RUNS] ?? {}) as Record<string, unknown>[];
+      expect(runDocs.some((r) => r.status === 'failed')).toBe(true);
+    });
+
     /*
       H4. The two sales reads and the forecast read were `.catch(() => [])`.
       Because a rejection became a VALUE, `Promise.all` resolved, the run

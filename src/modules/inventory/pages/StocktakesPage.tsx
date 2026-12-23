@@ -135,6 +135,9 @@ function varianceColor(v: number): string {
 export default function StocktakesPage() {
 const { hasPermission, firebaseUser } = useAuthStore();
 const canWrite = hasPermission('inventory:write');
+// Approving a count posts the inventory-value journal entry, so it needs the
+// accounting permissions on top of inventory:write (enforced by the service).
+const canApprove = canWrite && hasPermission('accounting:write') && hasPermission('accounting:post');
 // Separation of duties, mirrored from InventoryService.approveStocktake:
 // a stocktake cannot be approved by the user who created it. Surfacing it on
 // the button means the (expected) rejection is not discovered by clicking and
@@ -367,10 +370,14 @@ const isOwnStocktake = (t: Stocktake) =>
                 <>
                   <button
                     onClick={() => setApproveTarget(t)}
-                    disabled={approveTake.isPending || isOwnStocktake(t)}
-                    title={isOwnStocktake(t)
-                      ? 'لا يمكنك اعتماد جرد أنشأته بنفسك — اطلب من مستخدم آخر اعتماده'
-                      : 'اعتماد الجرد'}
+                    disabled={approveTake.isPending || isOwnStocktake(t) || !canApprove}
+                    title={
+                      isOwnStocktake(t)
+                        ? 'لا يمكنك اعتماد جرد أنشأته بنفسك — اطلب من مستخدم آخر اعتماده'
+                        : !canApprove
+                          ? 'اعتماد الجرد يحتاج صلاحيات المحاسبة (كتابة وترحيل القيود) لأنه يرحّل تسوية قيمة المخزون'
+                          : 'اعتماد الجرد'
+                    }
                     className={warmAction('success')}
                   >
                     اعتماد
@@ -403,7 +410,7 @@ const isOwnStocktake = (t: Stocktake) =>
       }),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canWrite, warehousesMap, freezeTake.isPending, approveTake.isPending, cancelTake.isPending, currentUserId],
+    [canWrite, canApprove, warehousesMap, freezeTake.isPending, approveTake.isPending, cancelTake.isPending, currentUserId],
   );
 
   const [sorting, setSorting] = useState<SortingState>([]);

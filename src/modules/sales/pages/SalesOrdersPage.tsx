@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, flexRender, type SortingState } from '@tanstack/react-table';
 import { useSalesOrders, useSalesDeliveries, useSalesQuotations, useSalesCustomers, useConfirmSalesOrder, useCancelSalesOrder, useCreateDelivery, useShortCloseSalesOrder, useCustomerExposure } from '../hooks/useSales';
@@ -49,6 +49,27 @@ export function salesOrderMatchesSearch(o: SalesOrder, rawSearch: string): boole
     .join(' ')
     .toLowerCase()
     .includes(trimmed.toLowerCase());
+}
+
+/**
+ * Remaining quantity per ORDER LINE after subtracting completed deliveries.
+ *
+ * Delivered totals are per PRODUCT, but an order can repeat a product across
+ * lines. Applying the whole product total to every line (the old behaviour)
+ * showed each line as fully delivered as soon as one was. The pool is consumed
+ * in line order instead.
+ */
+function remainingByLine(
+  items: Array<{ productId: string; quantity: number }>,
+  deliveredByProduct: Map<string, number> | undefined,
+): number[] {
+  const left = new Map(deliveredByProduct);
+  return items.map((item) => {
+    const delivered = left.get(item.productId) ?? 0;
+    const consumed = Math.min(delivered, item.quantity);
+    left.set(item.productId, delivered - consumed);
+    return Math.max(0, item.quantity - consumed);
+  });
 }
 
 // G06: exposure figure + over-limit badge fed by the existing
@@ -252,14 +273,27 @@ export default function SalesOrdersPage() {
   // from ?search= only; absent param keeps the default. A doc-id term
   // isolates via the exact-id branch of salesOrderMatchesSearch below.
   const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
+  // Follow LATER changes to ?search= (movement links, browser Back), not just
+  // the value present at mount. Typing does not change the URL, so this never
+  // overwrites what the user is entering.
+  useEffect(() => {
+    const term = searchParams.get('search');
+    if (term != null) setSearch(term);
+  }, [searchParams]);
   const [cancelTarget, setCancelTarget] = useState<SalesOrder | null>(null);
   const [createDeliveryTarget, setCreateDeliveryTarget] = useState<SalesOrder | null>(null);
   const [deliveryWarehouseId, setDeliveryWarehouseId] = useState('');
   const [deliveryRecipient, setDeliveryRecipient] = useState('');
   const [deliveryNotes, setDeliveryNotes] = useState('');
-  const [deliveryQuantities, setDeliveryQuantities] = useState<Record<string, number>>({});
+  const [deliveryQuantities, setDeliveryQuantities] = useState<Record<number, number>>({});
   const [shortCloseTarget, setShortCloseTarget] = useState<SalesOrder | null>(null);
   const [shortCloseReason, setShortCloseReason] = useState('');
+  // Credit-limit override: the service accepts (and audits) a reason, but a
+  // refusal used to be a dead end in the UI. Only an approver may override.
+  const [creditOverrideTarget, setCreditOverrideTarget] = useState<SalesOrder | null>(null);
+  const [creditOverrideReason, setCreditOverrideReason] = useState('');
+  const [creditOverrideError, setCreditOverrideError] = useState('');
+  const [deliveryCreditOverride, setDeliveryCreditOverride] = useState('');
   const [sorting, setSorting] = useState<SortingState>([]);
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
   const [printId, setPrintId] = useState<string | null>(null);
@@ -345,14 +379,10 @@ export default function SalesOrdersPage() {
 
   // DISPLAY ONLY: ordered vs delivered(completed) vs remaining per order (quantities only; units may differ per line).
   const progressOf = (o: SalesOrder) => {
-    const per = completedDeliveredBySO.get(o.id);
-    let ordered = 0;
-    let delivered = 0;
-    for (const it of o.items) {
-      ordered += it.quantity;
-      delivered += Math.min(per?.get(it.productId) ?? 0, it.quantity);
-    }
-    return { ordered, delivered, remaining: Math.max(0, ordered - delivered) };
+    const remaining = remainingByLine(o.items, completedDeliveredBySO.get(o.id));
+    const ordered = o.items.reduce((sum, it) => sum + it.quantity, 0);
+    const remainingTotal = remaining.reduce((sum, qty) => sum + qty, 0);
+    return { ordered, delivered: ordered - remainingTotal, remaining: remainingTotal };
   };
 
   const ageDaysOf = (o: SalesOrder) =>
@@ -360,26 +390,23 @@ export default function SalesOrdersPage() {
 
   const shortCloseLines = useMemo(() => {
     if (!shortCloseTarget) return [];
-    const per = completedDeliveredBySO.get(shortCloseTarget.id);
-    return shortCloseTarget.items.map((it) => {
-      const delivered = Math.min(per?.get(it.productId) ?? 0, it.quantity);
-      const remaining = Math.max(0, it.quantity - delivered);
-      return { ...it, delivered, remaining, remainingValue: remaining * it.unitPrice };
+    const remaining = remainingByLine(shortCloseTarget.items, completedDeliveredBySO.get(shortCloseTarget.id));
+    return shortCloseTarget.items.map((it, idx) => {
+      const left = remaining[idx] ?? it.quantity;
+      return { ...it, delivered: Math.max(0, it.quantity - left), remaining: left, remainingValue: left * it.unitPrice };
     });
   }, [shortCloseTarget, completedDeliveredBySO]);
   const shortCloseRemainingValue = shortCloseLines.reduce((s, l) => s + l.remainingValue, 0);
 
   const createDeliveryProgress = useMemo(() => {
-    const m = new Map<string, { delivered: number; remaining: number }>();
-    if (!createDeliveryTarget) return m;
+    if (!createDeliveryTarget) return { remainingByLine: [] as number[], deliveredByProduct: new Map<string, number>() };
     const per = completedDeliveredBySO.get(createDeliveryTarget.id);
-    for (const it of createDeliveryTarget.items) {
-      const delivered = per?.get(it.productId) ?? 0;
-      m.set(it.productId, { delivered, remaining: Math.max(0, it.quantity - delivered) });
-    }
-    return m;
+    return {
+      remainingByLine: remainingByLine(createDeliveryTarget.items, per),
+      deliveredByProduct: per ?? new Map<string, number>(),
+    };
   }, [createDeliveryTarget, completedDeliveredBySO]);
-  const createDeliveryHasPrior = [...createDeliveryProgress.values()].some((p) => p.delivered > 0);
+  const createDeliveryHasPrior = [...createDeliveryProgress.deliveredByProduct.values()].some((p) => p > 0);
   // G06: show the credit panel in the dialog only when the customer has a limit.
   const createDeliveryTargetHasLimit =
     !!createDeliveryTarget && creditLimitByCustomer.get(createDeliveryTarget.customerId) != null;
@@ -389,7 +416,7 @@ export default function SalesOrdersPage() {
     // The order's warehouse wins; otherwise fall back to the configured
     // system default (General Settings).
     setDeliveryWarehouseId(o.warehouseId || defaultWarehouseId || '');
-    const q: Record<string, number> = {};
+    const q: Record<number, number> = {};
     // Compute completed deliveries for this order to get remaining quantities
     const deliveredPer = new Map<string, number>();
     for (const d of deliveries ?? []) {
@@ -398,18 +425,17 @@ export default function SalesOrdersPage() {
         deliveredPer.set(it.productId, (deliveredPer.get(it.productId) ?? 0) + it.quantity);
       }
     }
-    for (const it of o.items) {
-      const delivered = deliveredPer.get(it.productId) ?? 0;
-      const remaining = Math.max(0, it.quantity - delivered);
-      q[it.productId] = remaining;
-    }
+    const remaining = remainingByLine(o.items, deliveredPer);
+    o.items.forEach((it, idx) => {
+      q[idx] = remaining[idx] ?? it.quantity;
+    });
     setDeliveryQuantities(q);
   };
 
   const handleCreateDelivery = async () => {
     if (!createDeliveryTarget || !user) return;
     const items = createDeliveryTarget.items
-      .map((it) => normalizeSalesLineForQuantity(it, deliveryQuantities[it.productId] ?? it.quantity))
+      .map((it, idx) => normalizeSalesLineForQuantity(it, deliveryQuantities[idx] ?? 0))
       .filter((it) => it.quantity > 0);
     if (items.length === 0) {
       toast({ type: 'error', title: 'خطأ', description: 'يجب تحديد كمية موجبة لسطر واحد على الأقل.' });
@@ -417,13 +443,16 @@ export default function SalesOrdersPage() {
     }
     try {
       await createDelivery.mutateAsync({
-        salesOrderId: createDeliveryTarget.id,
-        customerId: createDeliveryTarget.customerId,
-        items,
-        deliveredBy: user.id,
-        recipient: deliveryRecipient || undefined,
-        warehouseId: deliveryWarehouseId || createDeliveryTarget.warehouseId || '',
-        notes: deliveryNotes || undefined,
+        data: {
+          salesOrderId: createDeliveryTarget.id,
+          customerId: createDeliveryTarget.customerId,
+          items,
+          deliveredBy: user.id,
+          recipient: deliveryRecipient || undefined,
+          warehouseId: deliveryWarehouseId || createDeliveryTarget.warehouseId || '',
+          notes: deliveryNotes || undefined,
+        },
+        creditOverrideReason: deliveryCreditOverride.trim() || undefined,
       });
       toast({ type: 'success', title: 'تم إنشاء التوصيل', description: 'تم إنشاء طلب التوصيل بنجاح.' });
       setCreateDeliveryTarget(null);
@@ -431,13 +460,14 @@ export default function SalesOrdersPage() {
       setDeliveryRecipient('');
       setDeliveryNotes('');
       setDeliveryQuantities({});
+      setDeliveryCreditOverride('');
     } catch (e) {
       const raw = toUserMessage(e, { fallback: 'فشل إنشاء التوصيل.' });
       // G06: the service error carries numbers but no customer identity — wrap
       // it here (service message untouched, confirm/post paths unaffected).
       const description = /Credit limit exceeded/.test(raw)
         ? deliveryTargetExposure && deliveryTargetExposure.limit != null
-          ? `العميل "${customerName(createDeliveryTarget.customerId)}" تجاوز الحد الائتماني: المكشوف ${fmtCurrency(deliveryTargetExposure.total)} (ذمم ${fmtCurrency(deliveryTargetExposure.arOpen)} + طلبات ${fmtCurrency(deliveryTargetExposure.ordersOpen)}) + هذا الطلب ${fmtCurrency(createDeliveryTarget.total)} يتجاوز الحد ${fmtCurrency(deliveryTargetExposure.limit)}. حصّل المستحقات أو خفّض الكميات قبل إنشاء التوصيل.`
+          ? `العميل "${customerName(createDeliveryTarget.customerId)}" تجاوز الحد الائتماني: المكشوف ${fmtCurrency(deliveryTargetExposure.total)} (ذمم ${fmtCurrency(deliveryTargetExposure.arOpen)} + طلبات ${fmtCurrency(deliveryTargetExposure.ordersOpen)}) + هذا الطلب ${fmtCurrency(createDeliveryTarget.total)} يتجاوز الحد ${fmtCurrency(deliveryTargetExposure.limit)}. حصّل المستحقات أو خفّض الكميات${canApprove ? ' أو أدخل سبب تجاوز الحد' : ''} قبل إنشاء التوصيل.`
           : `العميل "${customerName(createDeliveryTarget.customerId)}" تجاوز الحد الائتماني — لا يمكن إنشاء التوصيل. ${raw}`
         : raw;
       toast({ type: 'error', title: 'خطأ', description });
@@ -462,14 +492,25 @@ export default function SalesOrdersPage() {
     return list.filter((o) => salesOrderMatchesSearch(o, search));
   }, [orders, search]);
 
-  const handleConfirm = useCallback(async (order: SalesOrder) => {
+  const handleConfirm = useCallback(async (order: SalesOrder, overrideReason?: string) => {
     try {
-      await confirmSalesOrder.mutateAsync(order.id);
+      await confirmSalesOrder.mutateAsync({ id: order.id, creditOverrideReason: overrideReason });
       toast({ type: 'success', title: 'تم تأكيد الطلب', description: `تم حجز المخزون للطلب ${order.soNumber}.` });
+      setCreditOverrideTarget(null);
+      setCreditOverrideReason('');
+      setCreditOverrideError('');
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تأكيد الطلب.' }) });
+      const raw = toUserMessage(e, { fallback: 'فشل تأكيد الطلب.' });
+      // Only an approver can override, and only a credit refusal is
+      // overridable - anything else stays a plain error toast.
+      if (canApprove && /Credit limit exceeded/.test(raw)) {
+        setCreditOverrideError(raw);
+        setCreditOverrideTarget(order);
+        return;
+      }
+      toast({ type: 'error', title: 'خطأ', description: raw });
     }
-  }, [confirmSalesOrder, toast]);
+  }, [confirmSalesOrder, toast, canApprove]);
 
   const handleCancel = useCallback(async () => {
     if (!cancelTarget) return;
@@ -576,9 +617,9 @@ export default function SalesOrdersPage() {
         const o = info.row.original;
         return (
           <div className="font-warm-body text-warm-body-sm">
-            {o.items.slice(0, 2).map((it) => (
+            {o.items.slice(0, 2).map((it, idx) => (
               <div
-                key={it.productId}
+                key={`${it.productId}-${idx}`}
                 title={`${it.productName} × ${it.quantity} ${it.unit}`}
                 className="max-w-[220px] truncate"
               >
@@ -666,7 +707,7 @@ export default function SalesOrdersPage() {
             <div className="whitespace-nowrap">
               الأمر <bdi className="font-warm-mono tabular-nums">{fmtCurrency(o.total)}</bdi>
             </div>
-            {o.total > limit && (
+            {o.total > limit + 0.005 && (
               <div className="inline-flex items-center gap-1 rounded-full bg-light-error-container px-2 py-0.5 font-warm-label text-warm-label-sm text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container">
                 <WarningIcon className="h-3 w-3" />
                 يتجاوز الحد
@@ -1033,15 +1074,16 @@ export default function SalesOrdersPage() {
         description={shortCloseTarget ? `سيتم إغلاق الطلب ${shortCloseTarget.soNumber} وإلغاء الكميات المتبقية. أدخل السبب:` : ''}
         confirmLabel="تأكيد الإغلاق"
         onConfirm={handleShortClose}
+        confirmDisabled={!shortCloseReason.trim()}
         isLoading={shortCloseOrder.isPending}
       >
         {shortCloseTarget && (
           <div className="mt-2 space-y-2 rounded border p-2 text-xs">
-            {shortCloseLines.map((l) => (
+            {shortCloseLines.map((l, idx) => (
               // `flex-wrap` + `basis-full` name: the truncating name, the
               // quantity line and nothing else used to sit in one
               // non-wrapping row inside a 240px dialog body.
-              <div key={l.productId} className="flex flex-wrap items-center justify-between gap-2">
+              <div key={`${l.productId}-${idx}`} className="flex flex-wrap items-center justify-between gap-2">
                 <span title={`${l.productName} (${l.productCode})`} className="min-w-0 flex-1 basis-full truncate sm:basis-0">{`${l.productName} (${l.productCode})`}</span>
                 <span className="whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">{`مطلوب ${l.quantity} • مسلّم ${l.delivered} • متبقي ${l.remaining} ${l.unit}`}</span>
               </div>
@@ -1064,6 +1106,44 @@ export default function SalesOrdersPage() {
         </div>
       </ConfirmDialog>
 
+      {/* Credit-limit override: opened only after a credit refusal, only for
+          approvers. The reason is required and is audited by the service. */}
+      <ConfirmDialog
+        open={!!creditOverrideTarget}
+        onOpenChange={(open) => {
+          if (!open) {
+            setCreditOverrideTarget(null);
+            setCreditOverrideReason('');
+            setCreditOverrideError('');
+          }
+        }}
+        title="تجاوز الحد الائتماني"
+        description={creditOverrideTarget ? `الطلب ${creditOverrideTarget.soNumber} يتجاوز الحد الائتماني للعميل. أدخل سبب التجاوز لإتمام التأكيد.` : ''}
+        confirmLabel="تأكيد مع التجاوز"
+        onConfirm={() => creditOverrideTarget && void handleConfirm(creditOverrideTarget, creditOverrideReason.trim())}
+        confirmDisabled={!creditOverrideReason.trim()}
+        isLoading={confirmSalesOrder.isPending}
+      >
+        <div className="space-y-3">
+          {creditOverrideError && (
+            <p className="rounded-warm bg-light-error-container/40 p-2 text-xs text-light-on-error-container dark:bg-dark-error-container/30 dark:text-dark-on-error-container">
+              {creditOverrideError}
+            </p>
+          )}
+          <div>
+            <label htmlFor="credit-override-reason" className="mb-1 block text-xs font-medium">سبب التجاوز *</label>
+            <textarea
+              id="credit-override-reason"
+              value={creditOverrideReason}
+              onChange={(e) => setCreditOverrideReason(e.target.value)}
+              placeholder="مثال: عميل رئيسي، موافقة الإدارة المالية"
+              rows={2}
+              className="w-full rounded-warm border bg-light-surface-container-lowest px-3 py-1.5 text-sm dark:bg-dark-surface-container"
+            />
+          </div>
+        </div>
+      </ConfirmDialog>
+
       <ConfirmDialog
         open={!!createDeliveryTarget}
         onOpenChange={(open) => {
@@ -1073,6 +1153,7 @@ export default function SalesOrdersPage() {
             setDeliveryRecipient('');
             setDeliveryNotes('');
             setDeliveryQuantities({});
+            setDeliveryCreditOverride('');
           }
         }}
         title="إنشاء طلب توصيل"
@@ -1092,33 +1173,48 @@ export default function SalesOrdersPage() {
                   <CreditExposureLine customerId={createDeliveryTarget.customerId} additional={createDeliveryTarget.total} />
                 </div>
               )}
+              {createDeliveryTargetHasLimit && canApprove && (
+                <div>
+                  <label htmlFor="delivery-credit-override" className="mb-1 block text-[11px] font-medium leading-snug">
+                    سبب تجاوز الحد الائتماني (اختياري — يُسجَّل في سجل التدقيق)
+                  </label>
+                  <textarea
+                    id="delivery-credit-override"
+                    value={deliveryCreditOverride}
+                    onChange={(e) => setDeliveryCreditOverride(e.target.value)}
+                    placeholder="مثال: عميل رئيسي، موافقة الإدارة المالية"
+                    rows={2}
+                    className="h-16 w-full rounded-warm border bg-light-surface-container-lowest px-2 py-1 text-xs dark:bg-dark-surface-container"
+                  />
+                </div>
+              )}
               {createDeliveryHasPrior && (
                 <p className="text-[11px] text-amber-700">
                   يوجد توصيلات سابقة لهذا الطلب — الكمية التراكمية (السابقة + هذه) يجب ألا تتجاوز المطلوب وإلا سيرفض الحفظ. تحقق من توفر المخزون والحد الائتماني قبل الإنشاء.
                 </p>
               )}
-              {createDeliveryTarget.items.map((it) => (
-                <div key={it.productId} className="flex flex-wrap items-center gap-2 text-xs">
+              {createDeliveryTarget.items.map((it, idx) => (
+                <div key={`${it.productId}-${idx}`} className="flex flex-wrap items-center gap-2 text-xs">
                   <span title={`${it.productName} (${it.productCode})`} className="min-w-0 flex-1 basis-full truncate sm:basis-0">{`${it.productName} (${it.productCode})`}</span>
                   <span className="whitespace-nowrap text-light-on-surface-variant dark:text-dark-on-surface-variant">{`طُلب ${it.quantity} ${it.unit}`}</span>
                   <input
                     type="number"
                     min={0}
-                    max={createDeliveryProgress.get(it.productId)?.remaining ?? it.quantity}
+                    max={createDeliveryProgress.remainingByLine[idx] ?? it.quantity}
                     step={1}
-                    value={deliveryQuantities[it.productId] ?? createDeliveryProgress.get(it.productId)?.remaining ?? 0}
-                    onChange={(e) => setDeliveryQuantities((prev) => ({ ...prev, [it.productId]: Math.max(0, Number(e.target.value) || 0) }))}
+                    value={deliveryQuantities[idx] ?? createDeliveryProgress.remainingByLine[idx] ?? 0}
+                    onChange={(e) => setDeliveryQuantities((prev) => ({ ...prev, [idx]: Math.max(0, Number(e.target.value) || 0) }))}
                     aria-label={`كمية التوصيل للمنتج ${it.productName}`}
                     className="h-10 w-full rounded border bg-light-surface-container-lowest dark:bg-dark-surface-container px-2 py-1 text-sm sm:w-20"
                   />
                 </div>
               ))}
               <div className="space-y-1 border-t pt-1 text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                {createDeliveryTarget.items.map((it) => {
-                  const p = createDeliveryProgress.get(it.productId);
+                {createDeliveryTarget.items.map((it, idx) => {
+                  const remaining = createDeliveryProgress.remainingByLine[idx] ?? it.quantity;
                   return (
-                    <div key={it.productId}>
-                      {it.productName}: مسلّم (مكتمل) {p?.delivered ?? 0} • متبقي {p?.remaining ?? it.quantity} {it.unit}
+                    <div key={`${it.productId}-${idx}`}>
+                      {it.productName}: مسلّم (مكتمل) {Math.max(0, it.quantity - remaining)} • متبقي {remaining} {it.unit}
                     </div>
                   );
                 })}

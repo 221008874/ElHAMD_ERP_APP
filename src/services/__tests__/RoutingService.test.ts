@@ -87,6 +87,33 @@ vi.mock('firebase/firestore', () => {
     orderBy: vi.fn(() => ({})), limit: vi.fn(() => ({})), startAfter: vi.fn(() => ({})),
     serverTimestamp: vi.fn(() => mockTimestamp),
     Timestamp: { now: vi.fn(() => mockTimestamp), fromDate: vi.fn((d: Date) => ({ toDate: () => d, valueOf: () => d.getTime() })) },
+    runTransaction: vi.fn(async (_db: unknown, cb: (txn: unknown) => Promise<unknown>) => {
+      const staged: Array<() => void> = [];
+      const txn = {
+        get: async (ref: { col: string; id: string }) => {
+          const d = mockStore.data[ref.col]?.[ref.id];
+          if (!d) return { id: ref.id, exists: () => false, data: () => undefined };
+          return { id: ref.id, exists: () => true, data: () => ({ ...d }) };
+        },
+        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          staged.push(() => {
+            if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+            mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+          });
+        },
+        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          staged.push(() => {
+            if (mockStore.data[ref.col]?.[ref.id]) {
+              mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+            }
+          });
+        },
+        delete: (ref: { col: string; id: string }) => { staged.push(() => { delete mockStore.data[ref.col]?.[ref.id]; }); },
+      };
+      const result = await cb(txn);
+      staged.forEach((op) => op());
+      return result;
+    }),
     writeBatch: vi.fn(() => {
       const ops: (() => void)[] = [];
       return {
@@ -267,5 +294,51 @@ describe('RoutingService standard costs', () => {
     await routingService.archiveRouting(first.id);
     await routingService.activateRouting(second.id);
     expect(stored(second.id).status).toBe('active');
+  });
+
+  // ── H3: activation is serialised through a contention document ─────────────
+  it('writes an activation claim and releases it on archive', async () => {
+    const routing = await routingService.createRouting({
+      productId: 'prod-1', name: 'Main', version: '1.0', steps: [step],
+    });
+    await routingService.activateRouting(routing.id);
+
+    const claimId = `prod-1__global`;
+    const claim = mockStore.data[COLLECTIONS.ROUTING_ACTIVATION_CLAIMS]![claimId] as { claims: Array<{ routingId: string }> };
+    expect(claim.claims.map((c) => c.routingId)).toEqual([routing.id]);
+
+    await routingService.archiveRouting(routing.id);
+    const after = mockStore.data[COLLECTIONS.ROUTING_ACTIVATION_CLAIMS]![claimId] as { claims: unknown[] };
+    expect(after.claims).toEqual([]);
+  });
+
+  it('blocks an activation that overlaps a committed claim, even with no active routing visible', async () => {
+    // The claim is the authority a concurrent activation collides on: the
+    // winner may not be visible through the (non-transactional) query yet.
+    mockStore.data[COLLECTIONS.ROUTING_ACTIVATION_CLAIMS] = {
+      'prod-1__global': {
+        id: 'prod-1__global', productId: 'prod-1', plantId: null,
+        claims: [{ routingId: 'other', name: 'Concurrent', version: '9.0', fromMs: -Number.MAX_SAFE_INTEGER, toMs: Number.MAX_SAFE_INTEGER }],
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      },
+    };
+    const routing = await routingService.createRouting({
+      productId: 'prod-1', name: 'Mine', version: '1.0', steps: [step],
+    });
+    await expect(routingService.activateRouting(routing.id))
+      .rejects.toThrow(/already has an active routing.*Concurrent v9\.0/);
+    expect(stored(routing.id).status).toBe('draft');
+  });
+
+  it('refuses to move an ACTIVE routing\'s plant or window in place', async () => {
+    const routing = await routingService.createRouting({
+      productId: 'prod-1', name: 'Main', version: '1.0', steps: [step],
+    });
+    await routingService.activateRouting(routing.id);
+    await expect(routingService.updateRouting(routing.id, { effectiveTo: mockTimestamp as never }))
+      .rejects.toThrow(/is active: archive it before changing its plant or effective window/);
+    // Content edits are still allowed.
+    await routingService.updateRouting(routing.id, { notes: 'tuned' });
+    expect(stored(routing.id).notes).toBe('tuned');
   });
 });
