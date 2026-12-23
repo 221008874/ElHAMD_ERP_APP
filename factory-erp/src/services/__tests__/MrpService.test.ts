@@ -725,6 +725,199 @@ describe('MrpService', () => {
       expect(run.salesOrdersProcessed).toBe(1);
       expect(run.forecastsProcessed).toBe(1);
     });
+
+    it('time-phases receipts: one dated after the need does not cover it', async () => {
+      const early = new Date(2026, 0, 5);
+      const late = new Date(2026, 0, 20);
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => (
+        status === 'pending'
+          ? [
+              { ...makeOrder('po-early', 'finished-1', 10), startDate: early },
+              { ...makeOrder('po-late', 'finished-1', 10), startDate: late },
+            ]
+          : []
+      ));
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => (
+        pid === 'finished-1'
+          ? [makeBom('finished-1', [
+            { productId: 'raw-1', productCode: 'RM-001', productName: 'Steel', quantity: 1, unit: 'kg', unitCost: 5 },
+          ])]
+          : []
+      ));
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async () => []);
+      const openPo = {
+        id: 'purchase-1',
+        poNumber: 'PO-1',
+        status: 'sent',
+        expectedDelivery: new Date(2026, 0, 10),
+        items: [{ productId: 'raw-1', productName: 'Steel', unit: 'kg', quantity: 10 }],
+      };
+      const purchaseOrders = {
+        getPurchaseOrdersByStatus: vi.fn(async (status: string) => (status === 'sent' ? [openPo] : [])),
+      };
+
+      const run = await service.runMrp(mockProductionService, mockInventoryService, { purchaseOrders });
+
+      // The 10-unit receipt arrives on Jan 10: too late for Jan 5 (net 10),
+      // exactly in time for Jan 20 (net 0).
+      expect(run.summary.totalNetRequirements).toBe(10);
+      const result = Object.values(mockStore.data[COLLECTIONS.MRP_RESULTS] ?? {})[0] as Record<string, unknown>;
+      expect(result.netRequirement).toBe(10);
+      expect(result.scheduledReceipts).toBe(10);
+      expect(result.exceptions).toContain('late_receipt');
+    });
+
+    it('plans to the item safety stock (minimumStockLevel), not just to zero', async () => {
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => (
+        status === 'pending' ? [makeOrder('po-1', 'finished-1', 4)] : []
+      ));
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => (
+        pid === 'finished-1'
+          ? [makeBom('finished-1', [
+            { productId: 'raw-1', productCode: 'RM-001', productName: 'Steel', quantity: 1, unit: 'kg', unitCost: 5 },
+          ])]
+          : []
+      ));
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async () => ([
+        { id: 'sl-raw-1', productId: 'raw-1', warehouseId: 'wh-1', availableQuantity: 5, reservedQuantity: 0, minimumStockLevel: 8 },
+      ]));
+
+      const run = await service.runMrp(mockProductionService, mockInventoryService);
+
+      // projected = 5 − 4 = 1, safety = 8 -> net 7 (not 0: stock covered the demand).
+      expect(run.summary.totalNetRequirements).toBe(7);
+      const result = Object.values(mockStore.data[COLLECTIONS.MRP_RESULTS] ?? {})[0] as Record<string, unknown>;
+      expect(result.safetyStock).toBe(8);
+      expect(result.netRequirement).toBe(7);
+      expect(result.suggestedOrderQuantity).toBe(7);
+      expect(result.exceptions).toContain('below_safety_stock');
+    });
+
+    it('offsets the planned release by the configured lead time', async () => {
+      const need = new Date(2026, 0, 20);
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => (
+        status === 'pending' ? [{ ...makeOrder('po-1', 'finished-1', 10), startDate: need }] : []
+      ));
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => (
+        pid === 'finished-1'
+          ? [makeBom('finished-1', [
+            { productId: 'raw-1', productCode: 'RM-001', productName: 'Steel', quantity: 1, unit: 'kg', unitCost: 5 },
+          ])]
+          : []
+      ));
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async () => []);
+
+      await service.runMrp(mockProductionService, mockInventoryService, { leadTimeDays: 5 });
+
+      const po = Object.values(mockStore.data[COLLECTIONS.MRP_PLANNED_ORDERS] ?? {})[0] as Record<string, unknown>;
+      expect((po.requiredByDate as Date).getTime()).toBe(need.getTime());
+      expect((po.suggestedOrderDate as Date).getTime()).toBe(need.getTime() - 5 * 86_400_000);
+      expect(po.leadTimeDays).toBe(5);
+    });
+
+    it('applies the fixed lot then the pack multiple', async () => {
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => (
+        status === 'pending' ? [makeOrder('po-1', 'finished-1', 10)] : []
+      ));
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => (
+        pid === 'finished-1'
+          ? [makeBom('finished-1', [
+            { productId: 'raw-1', productCode: 'RM-001', productName: 'Steel', quantity: 2, unit: 'kg', unitCost: 5 },
+          ])]
+          : []
+      ));
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async () => [makeStockLevel('raw-1', 3)]);
+
+      await service.runMrp(mockProductionService, mockInventoryService, {
+        lotSizing: 'fixed_lot',
+        fixedLotSize: 10,
+        orderMultiple: 6,
+      });
+
+      // net 17 -> fixed lot 10 -> 20 -> multiple 6 -> 24.
+      const po = Object.values(mockStore.data[COLLECTIONS.MRP_PLANNED_ORDERS] ?? {})[0] as Record<string, unknown>;
+      expect(po.quantity).toBe(24);
+    });
+
+    it('can plan forecasts whole when consumption is disabled', async () => {
+      mockProductionService.getOrdersByStatus.mockResolvedValue([]);
+      mockSalesService.getOrdersByStatus.mockImplementation(async (status: string) => (
+        status === 'approved'
+          ? [{
+            id: 'so-1',
+            soNumber: 'SO-1',
+            items: [{ productId: 'finished-1', quantity: 2 }],
+            deliveredByProduct: {},
+          }]
+          : []
+      ));
+      mockForecastService.listActive.mockImplementation(async () => [{ id: 'fc-1', productId: 'finished-1', quantity: 3 }]);
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => (
+        pid === 'finished-1'
+          ? [makeBom('finished-1', [
+            { productId: 'raw-1', productCode: 'RM-001', productName: 'Steel', quantity: 1, unit: 'kg', unitCost: 5 },
+          ])]
+          : []
+      ));
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async () => []);
+
+      const consumed = await service.runMrp(mockProductionService, mockInventoryService);
+      // 2 sold + (3 − 2) forecast left = 3.
+      expect(consumed.summary.totalGrossRequirements).toBe(3);
+
+      const whole = await service.runMrp(mockProductionService, mockInventoryService, { consumeForecasts: false });
+      // 2 sold + 3 forecast = 5.
+      expect(whole.summary.totalGrossRequirements).toBe(5);
+    });
+
+    it('flags a past-due release as an exception', async () => {
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => (
+        status === 'pending' ? [makeOrder('po-1', 'finished-1', 10)] : []
+      ));
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => (
+        pid === 'finished-1'
+          ? [makeBom('finished-1', [
+            { productId: 'raw-1', productCode: 'RM-001', productName: 'Steel', quantity: 1, unit: 'kg', unitCost: 5 },
+          ])]
+          : []
+      ));
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async () => []);
+
+      // Need = today, lead 14 -> the release date is two weeks in the past.
+      await service.runMrp(mockProductionService, mockInventoryService, { leadTimeDays: 14 });
+      const result = Object.values(mockStore.data[COLLECTIONS.MRP_RESULTS] ?? {})[0] as Record<string, unknown>;
+      expect(result.exceptions).toContain('past_due');
+    });
+
+    it('classifies planned orders as make or buy', async () => {
+      mockStore.data[COLLECTIONS.PRODUCTS]!['sub-1'] = {
+        id: 'sub-1', code: 'SA-001', name: 'Sub Assembly', unit: 'قطعة', isActive: true,
+      };
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => (
+        status === 'pending' ? [makeOrder('po-1', 'finished-1', 10)] : []
+      ));
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => {
+        if (pid === 'finished-1') {
+          return [makeBom('finished-1', [
+            { productId: 'sub-1', productCode: 'SA-001', productName: 'Sub Assembly', quantity: 1, unit: 'قطعة', unitCost: 10 },
+          ])];
+        }
+        if (pid === 'sub-1') {
+          return [makeBom('sub-1', [
+            { productId: 'raw-1', productCode: 'RM-001', productName: 'Steel', quantity: 2, unit: 'kg', unitCost: 5 },
+          ])];
+        }
+        return [];
+      });
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async () => []);
+
+      await service.runMrp(mockProductionService, mockInventoryService);
+
+      const planned = Object.values(mockStore.data[COLLECTIONS.MRP_PLANNED_ORDERS] ?? {}) as Record<string, unknown>[];
+      const byProduct = new Map(planned.map((row) => [row.productId, row]));
+      expect(byProduct.get('sub-1')?.orderType).toBe('manufacturing');
+      expect(byProduct.get('raw-1')?.orderType).toBe('purchase');
+    });
   });
 
   describe('approvePlannedOrder', () => {
@@ -810,6 +1003,23 @@ describe('MrpService', () => {
       const updated = await service.plannedOrders.getById('po-1');
       expect(updated!.status).toBe('converted_to_pr');
       expect(updated!.purchaseRequisitionId).toBe(result.prId);
+    });
+
+    it('refuses to convert a manufacturing planned order into a purchase requisition', async () => {
+      const col = COLLECTIONS.MRP_PLANNED_ORDERS;
+      if (!mockStore.data[col]) mockStore.data[col] = {};
+      mockStore.data[col]['po-1'] = {
+        id: 'po-1', orderNumber: 'PO-001', productId: 'p', productCode: 'C', productName: 'N',
+        quantity: 10, unit: 'kg', unitCost: 5, totalCost: 50, leadTimeDays: 14,
+        requiredByDate: mockTimestamp, suggestedOrderDate: mockTimestamp,
+        status: 'pending', orderType: 'manufacturing', sourceOrderIds: [], mrpRunId: 'run-1',
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      };
+      const createRequisitionInTxn = vi.fn();
+
+      await expect(service.convertToRequisition('po-1', { createRequisitionInTxn }))
+        .rejects.toThrow(/manufacturing planned order/);
+      expect(createRequisitionInTxn).not.toHaveBeenCalled();
     });
 
     it('should throw if planned order not found', async () => {

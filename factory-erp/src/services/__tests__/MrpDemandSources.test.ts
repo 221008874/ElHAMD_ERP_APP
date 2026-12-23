@@ -352,8 +352,10 @@ describe('MrpService effective BOM + demand sources', () => {
       getBomsByProduct: vi.fn(async () => [bom('bom-1', 'fg-1', undefined, [{ productId: 'comp-1', qty: 1 }])]),
     };
     const run = await service.runMrp(mockProd, mockInventory({}));
-    // 5 (production) + 2 (sales) + 3 (forecast) = 10
-    expect(run.summary.totalGrossRequirements).toBe(10);
+    // 5 (production) + 2 (sales) + 1 (forecast 3 consumed by the 2 sold) = 8.
+    // Forecast consumption (APICS) is on by default: a forecast is the demand
+    // ABOVE actual orders, so adding it whole would plan the same customer twice.
+    expect(run.summary.totalGrossRequirements).toBe(8);
     const results = resultsOf();
     expect(((results[0] as Record<string, unknown>).demandSources as string[]).sort()).toEqual(['forecast', 'production_order', 'sales_order']);
     expect(run.productionOrdersProcessed).toBe(1);
