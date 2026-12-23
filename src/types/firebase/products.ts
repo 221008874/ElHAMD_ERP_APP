@@ -75,6 +75,14 @@ export interface Product extends Timestamps {
   name: string;
   description?: string;
   categoryId: string;
+  /**
+   * Default supplier, for items the factory BUYS.
+   *
+   * Only meaningful for `itemType: 'raw_material'` (or an unclassified legacy
+   * row): a produced item (semi-finished or finished product) comes out of the
+   * factory's own lines and has no supplier. The product form hides the picker
+   * for produced items and clears any leftover value on save.
+   */
   supplierId?: string;
   unitPrice: number;
   costPrice: number;

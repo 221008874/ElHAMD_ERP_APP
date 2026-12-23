@@ -302,6 +302,14 @@ export default function ProductsPage() {
 
   const selectedCategoryId = form.watch('categoryId') || null;
   const { data: selectedCategory } = useCategory(selectedCategoryId);
+  /**
+   * Only a purchased item can have a supplier. A semi-finished or finished
+   * product is produced by the factory itself, so the picker is replaced by an
+   * explanation. `undefined` (legacy row, or a new form before the type is
+   * chosen) keeps the picker, since nothing says it is produced.
+   */
+  const selectedItemType = form.watch('itemType');
+  const supplierApplies = selectedItemType === undefined || selectedItemType === 'raw_material';
 
   const categoryRows = useMemo(
     () => (categorySearch.trim() ? categorySearchQuery.data?.data : categoryMapQuery.data?.data) ?? [],
@@ -439,6 +447,10 @@ export default function ProductsPage() {
     for (const field of nullableRefs) {
       if (!createPayload[field]) delete createPayload[field];
     }
+    // Produced items have no supplier: the picker is hidden for them, but a
+    // value chosen before the type was switched would otherwise be saved.
+    const supplierApplies = values.itemType === undefined || values.itemType === 'raw_material';
+    if (!supplierApplies) delete createPayload.supplierId;
     if (values.abcClass) createPayload.abcClass = values.abcClass; else delete createPayload.abcClass;
     if (values.packageSize == null) delete createPayload.packageSize;
     if (!values.packageUnit) delete createPayload.packageUnit;
@@ -447,7 +459,7 @@ export default function ProductsPage() {
       if (editingId) {
         const payload = {
           ...values,
-          ...(values.supplierId ? {} : { supplierId: deleteField() }),
+          ...(supplierApplies && values.supplierId ? {} : { supplierId: deleteField() }),
           ...(values.baseUnit ? {} : { baseUnit: deleteField() }),
           ...(values.abcClass ? {} : { abcClass: deleteField() }),
           ...(values.packageSize == null ? { packageSize: deleteField() } : {}),
@@ -667,7 +679,16 @@ export default function ProductsPage() {
     },
     { label: 'سعر الوحدة', value: fmtMoney(detailsProduct.unitPrice) },
     { label: 'تكلفة الوحدة', value: fmtMoney(detailsProduct.costPrice) },
-    { label: 'المورد الافتراضي', value: detailsProduct.supplierId ? (suppliersMap.get(detailsProduct.supplierId) ?? detailsProduct.supplierId) : '-' },
+    // A produced item has no supplier. Only a purchased (raw) or unclassified
+    // legacy item can show one.
+    ...(detailsProduct.itemType === 'semi_finished' || detailsProduct.itemType === 'finished_product'
+      ? []
+      : [{
+          label: 'المورد الافتراضي',
+          value: detailsProduct.supplierId
+            ? (suppliersMap.get(detailsProduct.supplierId) ?? detailsProduct.supplierId)
+            : '-',
+        }]),
     { label: 'فئة ABC', value: detailsProduct.abcClass ?? 'C (افتراضي)' },
     { label: 'الوصف', value: detailsProduct.description ?? '-' },
     { label: 'ملاحظات', value: detailsProduct.notes ?? '-' },
@@ -1071,13 +1092,21 @@ export default function ProductsPage() {
               error={form.formState.errors.baseUnit?.message}
               {...form.register('baseUnit')}
             />
-            <SelectField
-              label="المورد الافتراضي"
-              options={supplierOptions}
-              placeholder="بدون مورد"
-              error={form.formState.errors.supplierId?.message}
-              {...form.register('supplierId')}
-            />
+            {supplierApplies ? (
+              <SelectField
+                label="المورد الافتراضي"
+                options={supplierOptions}
+                placeholder="بدون مورد"
+                error={form.formState.errors.supplierId?.message}
+                {...form.register('supplierId')}
+              />
+            ) : (
+              <div className="flex flex-col justify-end">
+                <p className="rounded-warm border border-light-outline-variant bg-light-surface-container-low p-3 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">
+                  لا يوجد مورد لهذا الصنف — فهو يُنتَج داخل المصنع (نصف مصنّع أو منتج نهائي)، وليس مشترى.
+                </p>
+              </div>
+            )}
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {/* Pack size is part of the product model (the BOM cost sheet reads it
