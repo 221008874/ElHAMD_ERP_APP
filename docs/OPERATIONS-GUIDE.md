@@ -480,13 +480,15 @@ per day worked.
 |---|---|---|
 | **Create draft** | hr:write | One payslip per eligible employee, absences pulled from attendance. |
 | **Adjust** | hr:write | Extra deduction or bonus per person. **Resets when you recalculate.** |
-| **Recalculate** | hr:write | Re-reads current salaries and attendance. **Discards your manual adjustments** and drops anyone who has left. |
+| **Recalculate** | hr:write | Re-reads current salaries and attendance. **Discards your manual adjustments**, drops anyone who has left, ADDS anyone hired since the draft, and keeps each payslip's salary-expense account. |
 | **Approve** | hr:approve | **Irreversible.** Posts the accounting entry. |
 
 **Why approval is final:** the moment you approve, money has been promised and an
 accounting entry exists. Editing the payslips afterwards would make the payslips
 disagree with the accounts. So the system freezes them. If something was wrong,
-you create a **new run**.
+the posted entry must be reversed in accounting first; the app refuses a second
+approved run for the same period, so a re-run is a deliberate accounting
+correction, not an edit.
 
 #### The payroll accounting entry
 
@@ -501,6 +503,12 @@ credited to the liability, not expensed.** Withheld money was never the
 company's cost — the company is just holding it for the employee. Only the
 *employer's* share is a real additional cost, so only that is charged as an
 expense.
+
+**Paying the staff is a separate, explicit step.** HR records the liability
+(رواتب مستحقة), then an approved run can be settled from the same page:
+صرف الرواتب posts (مدين رواتب مستحقة / دائن النقدية أو البنك) and stamps the run
+as paid. It cannot be paid twice, and a run whose payroll entry was reversed is
+refused.
 
 **Before the first payroll works**, someone with Admin access must fill in
 Accounting Settings → الرواتب والموارد البشرية:

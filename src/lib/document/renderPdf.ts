@@ -73,6 +73,28 @@ function columnWidth(type: string | undefined): string {
 }
 
 /**
+ * Table widths for the current model.
+ *
+ * `DocumentColumn.width` is a relative layout weight (the XLSX renderer reads
+ * the same number as a character width). When any column declares one, the
+ * widths are distributed proportionally over the usable page width; otherwise
+ * the column type decides (fixed for numbers and dates, star for text).
+ * Ignoring the declaration made the same report lay out differently in PDF
+ * than in Excel for no stated reason.
+ */
+export function resolvePdfColumnWidths(model: CanonicalDocumentModel): Array<string | number> {
+  const declared = model.columns.some((c) => typeof c.width === 'number' && c.width > 0);
+  if (!declared) return model.columns.map((c) => columnWidth(c.type));
+
+  // A4 is 595pt wide / 842pt landscape; the margins below are the ones this
+  // renderer sets (pageMargins: [28, 30, 34, 28]).
+  const usable = (model.orientation === 'landscape' ? 842 : 595) - 28 - 34;
+  const weights = model.columns.map((c) => (typeof c.width === 'number' && c.width > 0 ? c.width : 1));
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  return weights.map((weight) => Math.max(36, Math.round((weight / total) * usable)));
+}
+
+/**
  * Build the pdfmake document definition. Pure and synchronous, so the whole
  * layout can be asserted without generating a PDF.
  */
@@ -85,19 +107,23 @@ export function buildPdfDocDefinition(
   const facts = buildFacts(model, identity);
   const footer = buildFooter(identity);
 
-  // ── 1. Letterhead: name + registration right, contact left, strong rule ──
+  // ── 1. Letterhead: contact left, name + registration right, strong rule ──
+  //
+  // pdfmake lays `columns` out LEFT TO RIGHT (it does no RTL reordering), so
+  // the identity block must be the LAST column to sit on the right edge of an
+  // Arabic page. The previous order put the name first (left) while every
+  // alignment inside it was `right`, i.e. the intent and the output disagreed.
   if (letterhead.name) {
     content.push({
       columns: [
+        {
+          stack: letterhead.contact.map((c) => ({ text: c, style: 'letterheadContact' })),
+        },
         {
           stack: [
             { text: letterhead.name, style: 'letterheadName' },
             ...letterhead.details.map((d) => ({ text: d, style: 'letterheadDetail' })),
           ],
-        },
-        {
-          stack: letterhead.contact.map((c) => ({ text: c, style: 'letterheadContact' })),
-          alignment: 'left' as const,
         },
       ],
       margin: [0, 0, 0, rhythm.afterLetterhead],
@@ -170,7 +196,7 @@ export function buildPdfDocDefinition(
   content.push({
     table: {
       headerRows: 1,
-      widths: reverseRow(model.columns.map((c) => columnWidth(c.type))),
+      widths: reverseRow(resolvePdfColumnWidths(model)),
       body,
       layout: 'lightHorizontalLines',
       dontBreakRows: true,
@@ -238,10 +264,13 @@ export function buildPdfDocDefinition(
     pageOrientation: model.orientation,
     pageMargins: [28, 30, 34, 28],
     footer: (currentPage: number, pageCount: number) => ({
+      // Same RTL ordering rule as the letterhead: the page number is the
+      // left-most item, the export id the right-most. Each column's own
+      // alignment only makes sense in this order.
       columns: [
-        { text: identity.exportId, style: 'pageFoot', alignment: 'right' },
-        { text: `${model.title} — ${identity.company?.name ?? ''}`.trim(), style: 'pageFoot', alignment: 'center' },
         { text: `صفحة ${currentPage} من ${pageCount}`, style: 'pageFoot', alignment: 'left' },
+        { text: `${model.title} — ${identity.company?.name ?? ''}`.trim(), style: 'pageFoot', alignment: 'center' },
+        { text: identity.exportId, style: 'pageFoot', alignment: 'right' },
       ],
       margin: [28, 6, 28, 0],
     }),

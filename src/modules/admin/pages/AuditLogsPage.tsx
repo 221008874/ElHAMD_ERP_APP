@@ -135,9 +135,13 @@ export default function AuditLogsPage() {
   // empty user picker, indistinguishable from "no users exist". Gated, and the
   // picker states the reason - the same treatment RolesPage gives the same read.
   const canReadUsers = hasPermission('users:read');
+  // `includeInactive`: audit entries are historical, so an actor who has since
+  // been deactivated is still a valid filter - dropping them made their entries
+  // unreachable by name. Soft-deleted accounts stay excluded.
   const { data: userList, isError: userListFailed } = useUserList({
     pageSize: 200,
     enabled: canReadUsers,
+    includeInactive: true,
   });
   // Unknown, not zero: the list is only meaningful when the caller may read
   // users AND the query actually succeeded.

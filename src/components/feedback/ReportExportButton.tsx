@@ -18,7 +18,7 @@ export function ReportExportButton({
   disabledReason,
 }: {
   canExport: boolean;
-  getData: () => BusinessReportData | null | undefined;
+  getData: () => BusinessReportData | null | undefined | Promise<BusinessReportData | null | undefined>;
   disabledReason?: string;
 }) {
   return (

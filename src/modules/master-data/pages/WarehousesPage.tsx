@@ -14,7 +14,7 @@ import {
   type Updater,
 } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
-import { useWarehouseList, useWarehouse, useCreateWarehouse, useUpdateWarehouse, useDeleteWarehouse } from '../../../hooks/useWarehouses';
+import { useWarehouseList, useWarehouse, useCreateWarehouse, useUpdateWarehouse, useDeleteWarehouse, useSetWarehouseActive } from '../../../hooks/useWarehouses';
 import { warehouseFormSchema, type WarehouseFormData } from '../../../schemas/warehouseSchema';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
@@ -231,6 +231,8 @@ export default function WarehousesPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
+  /** Warehouse whose active/inactive status is being toggled (confirm dialog). */
+  const [activeTarget, setActiveTarget] = useState<Warehouse | null>(null);
 
   const [pageSize, setPageSize] = useState(20);
   const { user, hasPermission } = useAuthStore();
@@ -251,6 +253,7 @@ export default function WarehousesPage() {
   const createMutation = useCreateWarehouse();
   const updateMutation = useUpdateWarehouse();
   const deleteMutation = useDeleteWarehouse();
+  const setActiveMutation = useSetWarehouseActive();
 
   const handleSearch = useCallback((value: string) => {
     setSearch(value);
@@ -396,6 +399,29 @@ export default function WarehousesPage() {
     }
   }, [deleteId, user, deleteMutation, toast]);
 
+  const handleSetActive = useCallback(async () => {
+    if (!activeTarget) return;
+    const next = !activeTarget.isActive;
+    try {
+      await setActiveMutation.mutateAsync({
+        id: activeTarget.id,
+        isActive: next,
+        userId: user?.id ?? '',
+        userEmail: user?.email ?? '',
+      });
+      toast({
+        type: 'success',
+        title: next ? 'تم التفعيل' : 'تم التعطيل',
+        description: next
+          ? `تم تفعيل المستودع "${activeTarget.name}".`
+          : `تم تعطيل المستودع "${activeTarget.name}" — لن يُقبل في حركات المخزون الجديدة.`,
+      });
+      setActiveTarget(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تغيير حالة المستودع.' }) });
+    }
+  }, [activeTarget, setActiveMutation, user, toast]);
+
   const columns = useMemo<ColumnDef<Warehouse>[]>(() => [
     {
       accessorKey: 'code',
@@ -451,6 +477,10 @@ export default function WarehousesPage() {
         ];
         if (canWrite) {
           items.push({ label: 'تعديل', onClick: () => openEdit(warehouse) });
+          items.push({
+            label: warehouse.isActive ? 'تعطيل' : 'تفعيل',
+            onClick: () => setActiveTarget(warehouse),
+          });
           items.push({ label: 'حذف', onClick: () => setDeleteId(warehouse.id), variant: 'destructive' });
         }
         return <ActionsMenu items={items} />;
@@ -514,11 +544,12 @@ export default function WarehousesPage() {
     },
   ] : [];
 
-  // Display-only: name + stored policy + consequence. Stock/location usage is
-  // NOT loaded on this page (blocked: no stock or location-count query here).
+  // The service checks usage (stock levels, open transfers, open purchase /
+  // production orders) and refuses the delete with a specific reason, so the
+  // dialog states the check instead of asking the user to perform it.
   const deleteWarehouse = (listData?.data ?? []).find((w) => w.id === deleteId) ?? null;
   const deleteDescription = deleteWarehouse
-    ? `سيتم حذف المستودع "${deleteWarehouse.name}" (${deleteWarehouse.code}, سياسة السالب: ${policyLabel(deleteWarehouse)}). قد يحتوي على مخزون أو أماكن تخزين — تحقق قبل الحذف (غير معروض هنا). يمكن استعادته لاحقاً.`
+    ? `سيتم حذف المستودع "${deleteWarehouse.name}" (${deleteWarehouse.code}, سياسة السالب: ${policyLabel(deleteWarehouse)}). لن يتم الحذف إذا كان يحتوي مخزوناً أو تحويلات أو أوامر شراء/إنتاج مفتوحة. يمكن استعادته لاحقاً.`
     : 'سيتم حذف هذا المستودع. يمكن استعادته لاحقاً.';
 
   const mutationLoading = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
@@ -780,7 +811,13 @@ export default function WarehousesPage() {
       >
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} title="يُنشأ تلقائياً، ويمكنك تعديله" />
+            <TextField
+              label="الكود"
+              error={form.formState.errors.code?.message}
+              disabled={!!editingId}
+              title={editingId ? 'لا يمكن تغيير كود المستودع بعد الإنشاء' : 'يُنشأ تلقائياً، ويمكنك تعديله'}
+              {...form.register('code')}
+            />
             <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
           </div>
           <fieldset className="space-y-4 rounded-warm-md border border-light-outline-variant p-4 dark:border-dark-outline-variant">
@@ -823,6 +860,24 @@ export default function WarehousesPage() {
         variant="destructive"
         onConfirm={handleDelete}
         isLoading={deleteMutation.isPending}
+      />
+
+      {/* Activate / deactivate confirm */}
+      <ConfirmDialog
+        open={!!activeTarget}
+        onOpenChange={(open) => { if (!open) setActiveTarget(null); }}
+        title={activeTarget?.isActive ? 'تعطيل المستودع' : 'تفعيل المستودع'}
+        description={
+          !activeTarget
+            ? ''
+            : activeTarget.isActive
+              ? `سيتم تعطيل المستودع "${activeTarget.name}" (${activeTarget.code}). لن يُقبل في حركات المخزون أو أوامر الشراء الجديدة، وتبقى أرصدته كما هي. يمكن تفعيله لاحقاً.`
+              : `سيتم تفعيل المستودع "${activeTarget.name}" (${activeTarget.code}) وسيعود متاحاً لحركات المخزون.`
+        }
+        confirmLabel={activeTarget?.isActive ? 'تعطيل' : 'تفعيل'}
+        variant={activeTarget?.isActive ? 'destructive' : 'default'}
+        onConfirm={handleSetActive}
+        isLoading={setActiveMutation.isPending}
       />
 
       {/* Details drawer */}

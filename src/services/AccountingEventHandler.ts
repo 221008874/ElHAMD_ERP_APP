@@ -804,16 +804,17 @@ class AccountingEventHandler {
     // Normalise + validate the split BEFORE any write. Accepting only the
     // documented shape means a malformed `data` payload cannot produce a partial
     // entry that silently debits less than the payable it credits.
-    const splits: Array<{ accountId: string; amount: number }> = [];
+    const splits: Array<{ accountId: string; costCenterId?: string; amount: number }> = [];
     const rawSplits = d.expenseByAccount;
     if (Array.isArray(rawSplits)) {
       for (const raw of rawSplits) {
         if (!raw || typeof raw !== 'object') continue;
         const rec = raw as Record<string, unknown>;
         const accountId = typeof rec.accountId === 'string' ? rec.accountId.trim() : '';
+        const costCenterId = typeof rec.costCenterId === 'string' ? rec.costCenterId.trim() : '';
         const amount = numberOrZero(rec.amount);
         if (!accountId || amount <= 0) continue;
-        splits.push({ accountId, amount });
+        splits.push({ accountId, ...(costCenterId ? { costCenterId } : {}), amount });
       }
     }
     if (splits.length === 0) {
@@ -842,6 +843,10 @@ class AccountingEventHandler {
         debit: amount,
         credit: 0,
         description: `كشف رواتب ${runNumber} — الرواتب الإجمالية`,
+        // Per-employee cost centre, aggregated by the caller into one split per
+        // (account, centre). Without this dimension the payroll never appears in
+        // a cost-centre-filtered report, even though the employee carries one.
+        ...(split.costCenterId ? { dimensions: { costCenterId: split.costCenterId } } : {}),
       });
     }
 

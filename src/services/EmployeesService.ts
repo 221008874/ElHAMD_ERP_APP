@@ -143,17 +143,17 @@ export class EmployeesService extends CodedMasterDataService<Employee> {
     // validated whenever it is supplied, and also when the stored value is
     // missing, so an edit to an un-migrated employee cannot slip through with
     // the account still unset (which would then block payroll approval).
-    if (
-      Object.prototype.hasOwnProperty.call(incoming, 'payrollExpenseAccountId')
-        ? incoming.payrollExpenseAccountId
-        : after.payrollExpenseAccountId
-    ) {
-      await requirePayrollExpenseAccount(
-        ctx,
-        Object.prototype.hasOwnProperty.call(incoming, 'payrollExpenseAccountId')
-          ? incoming.payrollExpenseAccountId
-          : after.payrollExpenseAccountId,
-      );
+    //
+    // A supplied-but-EMPTY value is validated too (and therefore refused): the
+    // old `incoming ? ... : ...` truthiness test treated `''` as "not supplied",
+    // so an update could silently clear the account the employee's payroll
+    // depends on.
+    const incomingHasAccount = Object.prototype.hasOwnProperty.call(incoming, 'payrollExpenseAccountId');
+    const accountValue = incomingHasAccount
+      ? incoming.payrollExpenseAccountId
+      : after.payrollExpenseAccountId;
+    if (incomingHasAccount || accountValue) {
+      await requirePayrollExpenseAccount(ctx, accountValue);
     }
     if (Object.prototype.hasOwnProperty.call(incoming, 'salary')) {
       assertSalaryIsSane(incoming.salary);
@@ -166,18 +166,33 @@ export class EmployeesService extends CodedMasterDataService<Employee> {
     }
   }
 
+  /**
+   * Every employee matching the constraints, page by page.
+   *
+   * A capped single read silently returns a subset once the roster passes the
+   * cap, which for payroll means people simply never get paid. The loop is the
+   * bound (headcount), not an arbitrary limit; `queryPaginated` always sets one.
+   */
+  private async readAllEmployees(constraints: QueryConstraint[]): Promise<Employee[]> {
+    const all: Employee[] = [];
+    let cursor: unknown;
+    for (;;) {
+      const page = await this.queryPaginated({ constraints, limitCount: 500, cursor });
+      all.push(...page.data);
+      if (!page.hasMore || page.lastCursor == null) break;
+      cursor = page.lastCursor;
+    }
+    return all;
+  }
+
   /** Employees a payroll run may include: not soft-deleted, `isActive`, and payroll-eligible status. */
   async listPayrollEligible(): Promise<Employee[]> {
-    // Capped rather than unbounded: this feeds the attendance sheet, and an
-    // uncapped `where(deletedAt == null)` read on a collection this size is the
-    // pattern `readBudget.guard` (M10/H5) exists to prevent. 500 is well above a
-    // factory headcount; a bigger workforce needs paged reads.
-    const rows = await this.query({ constraints: [where('deletedAt', '==', null)], limitCount: 500 });
-    return rows.filter((row) => row.isActive !== false && isEmployeePayrollEligible(row.status));
+    const all = await this.readAllEmployees([where('deletedAt', '==', null)]);
+    return all.filter((row) => row.isActive !== false && isEmployeePayrollEligible(row.status));
   }
 
   async listByStatus(status: EmployeeStatus): Promise<Employee[]> {
-    const rows = await this.query({ constraints: [where('status', '==', status)] });
+    const rows = await this.readAllEmployees([where('status', '==', status)]);
     return rows.filter((row) => row.deletedAt == null);
   }
 
@@ -248,6 +263,30 @@ export class EmployeesService extends CodedMasterDataService<Employee> {
   /** Contractual monthly gross for an employee, from their salary components. */
   grossFor(employee: Pick<Employee, 'salary'>): number {
     return monthlyGross(employee.salary);
+  }
+
+  /**
+   * Best-effort 1:1 between a login account and an employee record.
+   *
+   * Two employee documents pointing at one `userId` would pay the same person
+   * twice and reconcile to one identity. The rules cannot express a cross-
+   * document uniqueness check and the client SDK cannot query inside a
+   * transaction, so this is a pre-check before the create transaction: it closes
+   * the ordinary path (a second employee form picking the same account), while a
+   * truly concurrent double-submit could still race past it. A claim document
+   * (`employee_user_claims/{userId}`) would close that race too; it is not
+   * introduced here because employee creation is a rare, single-user action.
+   */
+  override async createWithAudit(
+    data: Record<string, unknown>,
+    userId: string,
+    userEmail: string,
+  ): Promise<Employee> {
+    const loginAccountId = typeof data.userId === 'string' ? data.userId.trim() : '';
+    if (loginAccountId && await this.isUserIdTaken(loginAccountId)) {
+      throw new Error(`حساب الدخول مرتبط بموظف آخر بالفعل: ${loginAccountId}`);
+    }
+    return super.createWithAudit(data, userId, userEmail);
   }
 
   /** Cross-collection check used by the employee form to reject a reused account. */

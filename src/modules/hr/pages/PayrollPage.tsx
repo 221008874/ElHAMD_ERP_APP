@@ -2,6 +2,7 @@ import { useMemo, useState, useCallback, type ReactNode } from 'react';
 import { useAuthStore } from '../../../stores/authStore';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
+import { SelectField } from '../../../components/forms/SelectField';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { useToast } from '../../../components/feedback/toast/Toast';
@@ -12,9 +13,11 @@ import {
   useCreatePayrollDraft,
   usePayrollRuns,
   useRecomputePayrollDraft,
+  useSettlePayrollRun,
   useUpdatePayslip,
 } from '../../../hooks/usePayroll';
-import { payrollPeriodKey, type PayrollRun } from '../../../types/firebase/payroll_runs';
+import { payrollPeriodKey, type PayrollPaymentMethod, type PayrollRun } from '../../../types/firebase/payroll_runs';
+import { parseDateOnly, toDateInputValue } from '../../../services/dateCompatibility';
 import { arDate, fmtNum as arNum } from '../../../lib/arLocale';
 import { toUserMessage } from '../../../lib/errorMessages';
 
@@ -144,10 +147,18 @@ export default function PayrollPage() {
   const [deduction, setDeduction] = useState('');
   const [addition, setAddition] = useState('');
   const [pageIndex, setPageIndex] = useState(0);
+  const [settleId, setSettleId] = useState<string | null>(null);
+  const [settleMethod, setSettleMethod] = useState<PayrollPaymentMethod>('bank');
+  const [settleDate, setSettleDate] = useState(() => toDateInputValue(new Date()));
 
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('hr:write');
   const canApprove = hasPermission('hr:approve');
+  // Approval posts a journal entry, so the service requires the accounting
+  // authorities too. Offering the button to an approver without them produced a
+  // click that could only fail.
+  const hasPostingAuthority = hasPermission('accounting:write') && hasPermission('accounting:post');
+  const canPostApproval = canApprove && hasPostingAuthority;
   const { toast } = useToast();
 
   const { data: runs, isLoading, error, refetch } = usePayrollRuns();
@@ -166,6 +177,7 @@ export default function PayrollPage() {
   const recompute = useRecomputePayrollDraft();
   const approve = useApprovePayrollRun();
   const updateSlip = useUpdatePayslip();
+  const settle = useSettlePayrollRun();
 
   const selected = useMemo<PayrollRun | null>(
     () => runs?.find((run) => run.id === selectedId) ?? null,
@@ -174,19 +186,27 @@ export default function PayrollPage() {
 
   // Stated up front rather than as a failure on submit: an approval that cannot
   // post should be discovered before the user reviews 40 payslips.
-  const payrollConfigured = Boolean(
-    settings?.defaultPayrollExpenseAccountId && settings?.defaultPayrollPayableAccountId,
-  );
+  //
+  // Only the PAYABLE account is a hard requirement. The salary-expense account is
+  // per employee (`employees.payrollExpenseAccountId`); keying this banner off the
+  // company-wide default showed a red "read-only" warning on a run that would
+  // approve fine, and stayed silent when an employee was the one unassigned.
+  const payrollConfigured = Boolean(settings?.defaultPayrollPayableAccountId);
   const autoPostOn = settings?.autoPostEnabled === true;
   const ratesUnset =
     settings?.payrollSocialInsuranceEmployeeRate === undefined
     || settings?.payrollSocialInsuranceEmployerRate === undefined;
 
   const handleCreate = useCallback(async () => {
+    const parsedPayDate = parseDateOnly(payDate);
+    if (!parsedPayDate) {
+      toast({ type: 'error', title: 'خطأ', description: 'تاريخ الاستحقاق غير صالح.' });
+      return;
+    }
     try {
       const run = await createDraft.mutateAsync({
         period,
-        payDate: new Date(payDate),
+        payDate: parsedPayDate,
         userId: user?.id ?? '',
         userEmail: user?.email ?? '',
       });
@@ -217,8 +237,29 @@ export default function PayrollPage() {
     }
   }, [confirmApprove, approve, user, toast]);
 
-  const handleSaveSlip = useCallback(async () => {
-    if (!selected || !editingSlip) return;
+  const handleSettle = useCallback(async () => {
+    if (!settleId) return;
+    const parsedDate = parseDateOnly(settleDate);
+    if (!parsedDate) {
+      toast({ type: 'error', title: 'خطأ', description: 'تاريخ الصرف غير صالح.' });
+      return;
+    }
+    try {
+      await settle.mutateAsync({
+        runId: settleId,
+        paymentMethod: settleMethod,
+        paymentDate: parsedDate,
+        userId: user?.id ?? '',
+        userEmail: user?.email ?? '',
+      });
+      toast({ type: 'success', title: 'تم الصرف', description: 'تم تسجيل صرف الرواتب وترحيل قيد الصرف.' });
+      setSettleId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تسجيل صرف الرواتب.' }) });
+    }
+  }, [settleId, settleDate, settleMethod, settle, user, toast]);
+
+  const handleSaveSlip = useCallback(async () => {    if (!selected || !editingSlip) return;
     try {
       await updateSlip.mutateAsync({
         runId: selected.id,
@@ -419,13 +460,31 @@ export default function PayrollPage() {
                               إعادة احتساب
                             </button>
                           )}
-                          {canApprove && isDraft && (
+                          {canPostApproval && isDraft && (
                             <button
                               type="button"
                               onClick={() => { setSelectedId(run.id); setConfirmApprove(run.id); }}
                               className={`${rowActionBase} bg-light-primary text-light-on-primary hover:bg-light-primary-container dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container`}
                             >
                               اعتماد وترحيل
+                            </button>
+                          )}
+                          {!isDraft && run.paymentEntryId && (
+                            <span className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-warm bg-light-success-container px-gutter-sm font-warm-label text-warm-label-sm text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container">
+                              تم الصرف
+                            </span>
+                          )}
+                          {canPostApproval && !isDraft && !run.paymentEntryId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedId(run.id);
+                                setSettleId(run.id);
+                                setSettleDate(toDateInputValue(new Date()));
+                              }}
+                              className={`${rowActionBase} border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-on-surface dark:hover:bg-dark-surface-container`}
+                            >
+                              صرف الرواتب
                             </button>
                           )}
                         </div>
@@ -468,6 +527,11 @@ export default function PayrollPage() {
               </button>
             </div>
           </div>
+          {totalRuns >= 100 && (
+            <p className="border-t border-light-outline-variant px-gutter-md py-gutter-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:border-dark-outline-variant dark:text-dark-on-surface-variant">
+              يتم عرض أحدث 100 كشف رواتب فقط.
+            </p>
+          )}
         </section>
       )}
 
@@ -477,8 +541,8 @@ export default function PayrollPage() {
           <div className="flex items-center gap-gutter-sm rounded-warm-md border border-light-error/40 bg-light-error-container p-gutter-md font-warm-body text-warm-body-md text-light-on-error-container dark:border-dark-error/40 dark:bg-dark-error-container dark:text-dark-on-error-container">
             <BankIcon className="h-5 w-5 shrink-0" />
             <span>
-              العرض للقراءة فقط: يجب تعريف حساب مصروف الرواتب وحساب الرواتب المستحقة من
-              إعدادات المحاسبة قبل اعتماد أي كشف رواتب.
+              لا يمكن اعتماد أي كشف رواتب: يجب تعريف حساب الرواتب المستحقة من إعدادات المحاسبة.
+              حساب مصروف الراتب يُحدَّد لكل موظف من صفحة الموظفين.
             </span>
           </div>
         )}
@@ -492,6 +556,15 @@ export default function PayrollPage() {
           <div className="flex items-center gap-gutter-sm rounded-warm-md border border-light-info/40 bg-light-info-container p-gutter-md font-warm-body text-warm-body-md text-light-on-info-container dark:border-dark-info/40 dark:bg-dark-info-container dark:text-dark-on-info-container">
             <InfoIcon className="h-5 w-5 shrink-0" />
             <span>لم تُحدَّد نسب الاشتراكات — سيُحتسب صافي الراتب دون خصم أي اشتراك.</span>
+          </div>
+        )}
+        {canApprove && !hasPostingAuthority && (
+          <div className="flex items-center gap-gutter-sm rounded-warm-md border border-light-warning/40 bg-light-warning-container p-gutter-md font-warm-body text-warm-body-md text-light-on-warning-container dark:border-dark-warning/40 dark:bg-dark-warning-container dark:text-dark-on-warning-container">
+            <AlertIcon className="h-5 w-5 shrink-0" />
+            <span>
+              لديك صلاحية اعتماد الرواتب لكنك تفتقد صلاحية الترحيل المحاسبي
+              (accounting:write / accounting:post) — لن يظهر زر الاعتماد.
+            </span>
           </div>
         )}
       </div>
@@ -515,12 +588,24 @@ export default function PayrollPage() {
               />
             </div>
             {selected.status === 'approved' && (
-              <div className="flex items-center gap-1.5 font-warm-body text-warm-body-sm text-light-success dark:text-dark-success">
-                <VerifiedIcon className="h-[18px] w-[18px]" />
-                <span>
-                  معتمد بتاريخ <bdi dir="ltr" className="font-warm-mono">{arDate(selected.approvedAt, '-')}</bdi>
-                  {' — '}القيد رقم <bdi dir="ltr" className="font-warm-mono font-semibold">{selected.entryNumber ?? '-'}</bdi>
-                </span>
+              <div className="flex flex-col items-end gap-1 font-warm-body text-warm-body-sm text-light-success dark:text-dark-success">
+                <div className="flex items-center gap-1.5">
+                  <VerifiedIcon className="h-[18px] w-[18px]" />
+                  <span>
+                    معتمد بتاريخ <bdi dir="ltr" className="font-warm-mono">{arDate(selected.approvedAt, '-')}</bdi>
+                    {' — '}القيد رقم <bdi dir="ltr" className="font-warm-mono font-semibold">{selected.entryNumber ?? '-'}</bdi>
+                  </span>
+                </div>
+                {selected.paymentEntryId && (
+                  <div className="flex items-center gap-1.5">
+                    <BankIcon className="h-[18px] w-[18px]" />
+                    <span>
+                      مصروف بتاريخ <bdi dir="ltr" className="font-warm-mono">{arDate(selected.paidAt, '-')}</bdi>
+                      {' — '}قيد الصرف <bdi dir="ltr" className="font-warm-mono font-semibold">{selected.paymentEntryNumber ?? '-'}</bdi>
+                      {' '}({selected.paymentMethod === 'cash' ? 'نقداً' : 'بنكياً'})
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -660,6 +745,40 @@ export default function PayrollPage() {
         onConfirm={handleApprove}
         isLoading={approve.isPending}
       />
+
+      {/* Payroll disbursement: Dr payroll payable / Cr cash or bank. */}
+      <FormDialog
+        open={settleId !== null}
+        onOpenChange={(open) => { if (!open) setSettleId(null); }}
+        title="صرف الرواتب"
+        onSave={handleSettle}
+        saveLabel="تسجيل الصرف"
+        isLoading={settle.isPending}
+        size="sm"
+      >
+        <div className="flex flex-col gap-gutter-md">
+          <p className="rounded-warm bg-light-surface-container-low p-3 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">
+            سيتم ترحيل قيد: <span className="font-warm-label">مدين رواتب مستحقة / دائن النقدية أو البنك</span>.
+            لا يمكن صرف الكشف أكثر من مرة.
+          </p>
+          <SelectField
+            label="طريقة الصرف"
+            options={[
+              { value: 'bank', label: 'بنكي' },
+              { value: 'cash', label: 'نقدي' },
+            ]}
+            value={settleMethod}
+            onChange={(event) => setSettleMethod(event.target.value as PayrollPaymentMethod)}
+          />
+          <TextField
+            label="تاريخ الصرف"
+            type="date"
+            dir="ltr"
+            value={settleDate}
+            onChange={(event) => setSettleDate(event.target.value)}
+          />
+        </div>
+      </FormDialog>
 
       {/* Payslip edit */}
       <FormDialog

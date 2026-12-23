@@ -5,6 +5,12 @@ import { useDebouncedValue } from './useDebouncedValue';
 
 export interface EntityListParams {
   search?: string;
+  /**
+   * Which field the prefix search targets. The list service's own search field
+   * is the default; a page whose records are found by number as often as by
+   * name (products: code) can ask for another one.
+   */
+  searchField?: string;
   cursor?: unknown;
   pageSize?: number;
   includeInactive?: boolean;
@@ -23,8 +29,17 @@ export interface EntityListResult<T> {
   totalCount?: number;
 }
 
+/**
+ * A base entity service that MAY expose the audited status change
+ * (`MasterDataService.setActive`). Optional so the same hook factory still
+ * serves services without a status field.
+ */
+export type ActivatableEntityService<T extends { id: string }> = BaseEntityService<T> & {
+  setActive?: (id: string, isActive: boolean, userId: string, userEmail: string) => Promise<void>;
+};
+
 export function makeEntityHooks<T extends { id: string }>(
-  service: BaseEntityService<T>,
+  service: ActivatableEntityService<T>,
   queryKey: string,
   searchField = 'name',
   // Sort field for list queries. Defaults to the search field: sorting by a
@@ -39,6 +54,9 @@ export function makeEntityHooks<T extends { id: string }>(
     const debouncedSearch = useDebouncedValue(params.search, 300);
     const enabled = params.enabled ?? true;
     const queryParams: EntityListParams = { ...params, search: debouncedSearch };
+    // A range filter and the ordering must be on the SAME field, so the chosen
+    // search field is the order field unless the entity declares its own.
+    const effectiveSearchField = queryParams.searchField ?? searchField;
     return useQuery({
       queryKey: [...LIST_KEY, queryParams],
       queryFn: async (): Promise<EntityListResult<T>> => {
@@ -46,8 +64,8 @@ export function makeEntityHooks<T extends { id: string }>(
           search: queryParams.search,
           cursor: queryParams.cursor,
           pageSize: queryParams.pageSize ?? 20,
-          searchField,
-          orderByField: orderByField ?? searchField,
+          searchField: effectiveSearchField,
+          orderByField: orderByField ?? effectiveSearchField,
           includeInactive: queryParams.includeInactive,
           includeDeleted: queryParams.includeDeleted,
         });
@@ -100,5 +118,25 @@ export function makeEntityHooks<T extends { id: string }>(
     });
   }
 
-  return { useList, useById, useCreate, useUpdate, useDelete };
+  /**
+   * Activate/deactivate. Only meaningful for entities exposing `setActive`
+   * (master data); the mutation refuses clearly for the rest rather than
+   * writing a field the document does not have.
+   */
+  function useSetActive() {
+    const queryClient = useQueryClient();
+    return useMutation({
+      mutationFn: async (input: { id: string; isActive: boolean; userId: string; userEmail: string }) => {
+        if (!service.setActive) {
+          throw new Error('هذا السجل لا يدعم تغيير حالة التفعيل');
+        }
+        return service.setActive(input.id, input.isActive, input.userId, input.userEmail);
+      },
+      onSuccess: () => {
+        queryClient.invalidateQueries({ queryKey: [queryKey] });
+      },
+    });
+  }
+
+  return { useList, useById, useCreate, useUpdate, useDelete, useSetActive };
 }

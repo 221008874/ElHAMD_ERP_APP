@@ -1,12 +1,8 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useId } from 'react';
 import { Download, FileDown, FileSpreadsheet, FileText, Printer } from 'lucide-react';
-import {
-  exportBusinessDocument,
-  prepareGovernedExport,
-  type ExportFormat,
-} from '../../../lib/document/exportDocument';
+import { useGovernedExport } from '../../../lib/document/useGovernedExport';
 import { DocumentPrintDialog } from '../../../lib/document/DocumentPrintDialog';
-import type { GovernedExport } from '../../../lib/document/exportDocument';
+import type { ExportFormat } from '../../../lib/document/exportDocument';
 import type { BusinessReportData } from '../../../lib/document/model';
 
 interface Choice {
@@ -37,59 +33,17 @@ export function DeliveryExportMenu({
   onExported,
 }: {
   /** Resolved at export time so the menu never exports a stale snapshot. */
-  getData: () => BusinessReportData | null | undefined;
+  getData: () => BusinessReportData | null | undefined | Promise<BusinessReportData | null | undefined>;
   canExport?: boolean;
   disabledReason?: string;
   onExported?: (format: ExportFormat, ok: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState<ExportFormat | null>(null);
-  const [printDoc, setPrintDoc] = useState<GovernedExport | null>(null);
   const menuId = useId();
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  const choose = useCallback(
-    async (format: ExportFormat) => {
-      setOpen(false);
-      if (!canExport) return;
-      const data = getData();
-      if (!data) return;
-      setBusy(format);
-      try {
-        if (format === 'print') {
-          const governed = await prepareGovernedExport(data, 'print');
-          if (governed) {
-            setPrintDoc(governed);
-            onExported?.(format, true);
-          } else {
-            onExported?.(format, false);
-          }
-          return;
-        }
-        const outcome = await exportBusinessDocument(data, format);
-        onExported?.(format, outcome.ok);
-      } finally {
-        setBusy(null);
-      }
-    },
-    [canExport, getData, onExported],
-  );
+  const { open, toggle, busy, choose, printDoc, closePrint, containerRef } = useGovernedExport({
+    getData,
+    canExport,
+    onExported,
+  });
 
   const label = busy
     ? CHOICES.find((c) => c.format === busy)?.label ?? 'جارٍ التصدير…'
@@ -99,7 +53,7 @@ export function DeliveryExportMenu({
     <div ref={containerRef} className="relative inline-block">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
         disabled={!canExport || busy !== null}
         title={canExport ? 'تصدير التوصيلات (Excel / PDF / CSV / طباعة)' : disabledReason}
         aria-haspopup="menu"
@@ -142,7 +96,7 @@ export function DeliveryExportMenu({
           open
           model={printDoc.model}
           identity={printDoc.identity}
-          onClose={() => setPrintDoc(null)}
+          onClose={closePrint}
         />
       )}
     </div>

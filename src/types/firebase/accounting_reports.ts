@@ -207,3 +207,30 @@ export interface DunningRow {
   noticesSent: number;
   lastNoticeAt?: Date;
 }
+
+/** One invoice behind the VAT summary totals. */
+export interface VatDetailRow {
+  invoiceId: string;
+  invoiceNumber: string;
+  /** Output tax comes from customer invoices, input tax from supplier ones. */
+  kind: 'output' | 'input';
+  date: Date | null;
+  counterparty: string;
+  taxAmount: number;
+  total: number;
+}
+
+/**
+ * The VAT return figures plus the invoice-level detail they were summed from.
+ * `rows` always reconciles to `outputVat` / `inputVat` by construction: both
+ * are accumulated in the same loop over the same in-range, non-cancelled
+ * invoices.
+ */
+export interface VatSummaryData {
+  outputVat: number;
+  inputVat: number;
+  netVat: number;
+  outputInvoices: number;
+  inputInvoices: number;
+  rows: VatDetailRow[];
+}

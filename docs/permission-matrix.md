@@ -316,10 +316,22 @@ Maps all 53 permissions to Firestore collections and allowed operations.
 |------------|------|--------|--------|--------|
 | `hr:read` | ✓ | — | — | — |
 | `hr:write` | — | ✓ | ✓ (draft only) | — |
-| `hr:approve` | ✓ | — | ✓ (→ approved, then frozen) | — |
+| `hr:approve` | ✓ | — | ✓ (→ approved, then post/paid fields only) | — |
 | no perm | — | — | — | — |
 
 *Two authorities, mirroring `procurement:write` vs `procurement:approve`: `hr:write` prepares a draft run, `hr:approve` releases the money. Approval is the only write that posts a journal entry, and it happens inside the run's own transaction. Once `status == 'approved'`, `payslips`, `totals`, `payDate` and `currency` are all immutable — an approved run's journal entry is already in the ledger, so editing the detail would silently desynchronise the two. `period` and `runNumber` are immutable from the start. `allow delete: if false`.*
+
+---
+
+## Payroll Period Claims (`/payroll_period_claims/{YYYY-MM}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `hr:read` | ✓ | — | — | — |
+| `hr:approve` | ✓ | ✓ | ✓ | — |
+| no perm | — | — | — | — |
+
+*Contention documents that serialise "one approved run per period" inside the approval transaction. The client SDK cannot read a query transactionally, so two concurrent approvals could both pass a query-based check; both transactions instead read and write the same claim document, and Firestore serialises them. Written only by approval, never deleted.*
 
 ---
 

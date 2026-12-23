@@ -120,10 +120,13 @@ export function resolveSourceDocument(
       }
 
     // A payroll run's journal entry links back to the run that produced it, so
-    // the GL stays traceable to the payslips behind it.
+    // the GL stays traceable to the payslips behind it. A payroll disbursement
+    // (the settlement of the payable) links to the same screen.
     case 'hr':
       return {
-        label: `كشف رواتب — ${sourceDocumentId.slice(0, 8)}`,
+        label: sourceDocumentType === 'payroll_payment'
+          ? `صرف رواتب — ${sourceDocumentId.slice(0, 8)}`
+          : `كشف رواتب — ${sourceDocumentId.slice(0, 8)}`,
         route: `/hr/payroll`,
       };
 

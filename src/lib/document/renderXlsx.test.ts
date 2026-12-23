@@ -183,6 +183,48 @@ describe('XLSX renderer', () => {
     }
   });
 
+  it('sanitises an illegal sheet name instead of throwing', async () => {
+    const model = buildCanonicalDocument({ ...data(), title: 'تقرير/المبيعات: 2026 [نسخة]' });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const workbook = buildXlsxWorkbook(ExcelJS, model, identity);
+    const business = workbook.worksheets[0]!;
+    expect(business.name).toBe('تقرير-المبيعات- 2026 -نسخة-');
+    expect(business.name).not.toMatch(/[\\/*?:[\]]/);
+  });
+
+  it('writes totals as numbers from the COLUMN type, even with no data rows', async () => {
+    // The first data row used to supply the totals cell's type; with zero rows
+    // there is no first row, so a numeric total silently became text.
+    const model = buildCanonicalDocument({
+      ...data(),
+      rows: [],
+      totals: { label: 'الإجمالي', values: { debit: 200, credit: 0 } },
+    });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const business = buildXlsxWorkbook(ExcelJS, model, identity).worksheets[0]!;
+    const totalsRow = findRow(business, (v) => v[1] === 'الإجمالي')!;
+    const debit = totalsRow.getCell(6);
+    expect(debit.value).toBe(200);
+    expect(debit.numFmt).toBe('#,##0.00');
+  });
+
+  it('keeps a percent total numeric instead of dropping it to text', async () => {
+    const model = buildCanonicalDocument({
+      ...data(),
+      columns: [
+        { key: 'item', label: 'البند' },
+        { key: 'pct', label: 'النسبة', type: 'percent', aggregate: 'sum' },
+      ],
+      rows: [{ item: 'أ', pct: 10 }, { item: 'ب', pct: 20 }],
+    });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const business = buildXlsxWorkbook(ExcelJS, model, identity).worksheets[0]!;
+    const totalsRow = findRow(business, (v) => v[1] === 'الإجمالي')!;
+    const percent = totalsRow.getCell(2);
+    expect(percent.value).toBe(30);
+    expect(percent.numFmt).toBe('0.00"%"');
+  });
+
   it('round-trips through the real xlsx writer', async () => {
     const { model, identity, workbook } = await build();
     const buffer = await workbook.xlsx.writeBuffer();

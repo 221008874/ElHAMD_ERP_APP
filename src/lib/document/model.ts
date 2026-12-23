@@ -46,6 +46,12 @@ export interface DocumentColumn {
   /** Relative layout weight. Omit to auto-size from content. */
   width?: number;
   /**
+   * Currency spoken by تفقيط when this column is the document's one monetary
+   * total, e.g. "جنيه مصري". Only read when `type` is `'currency'` -- a numeric
+   * quantity total must never be labelled with a currency.
+   */
+  currencyName?: string;
+  /**
    * How the totals row aggregates this column. `sum` adds the numeric values;
    * `count` counts non-empty cells; `none` leaves the cell empty.
    * Defaults to `none` for text-like types and `sum` for numeric ones.
@@ -135,7 +141,8 @@ const NUMERIC_TYPES: ReadonlySet<DocumentValueType> = new Set<DocumentValueType>
   'percent',
 ]);
 
-function defaultAlign(type: DocumentValueType): DocumentAlign {
+/** Logical alignment for a column type when the column does not declare one. */
+export function defaultAlign(type: DocumentValueType): DocumentAlign {
   switch (type) {
     case 'integer':
     case 'number':
@@ -258,7 +265,13 @@ export function formatCellValue(raw: unknown, type: DocumentValueType): string {
   if (typeof raw === 'object') {
     const d = toDate(raw);
     if (d) return formatDateUtc(d);
-    return '';
+    // A nested map/array has no scalar rendering. Returning '' made it vanish
+    // from every export format with no signal; JSON keeps it visible.
+    try {
+      return JSON.stringify(raw);
+    } catch {
+      return '';
+    }
   }
   return String(raw);
 }
@@ -350,7 +363,11 @@ export function buildCanonicalDocument(data: BusinessReportData): CanonicalDocum
     meta: normaliseMeta(data.meta),
     rowCount: rows.length,
     requireReportExportPermission: data.requireReportExportPermission ?? false,
-    filename: data.filename,
+    // Sanitised ONCE here: the filename is used as-is by the PDF renderer and
+    // the browser download, while XLSX used to sanitise it again for its own
+    // path. A title-derived name may contain `/`, `:` or `?`, which is illegal
+    // on Windows and in a download attribute.
+    filename: safeFilename(data.filename),
   };
   if (data.subtitle) model.subtitle = data.subtitle;
   if (data.reportCode) model.reportCode = data.reportCode;
@@ -456,7 +473,15 @@ export function withInferredTypes(
     if (column.type) return column;
     const values = rows.map((r) => r[column.key]).filter((v) => v !== null && v !== undefined && v !== '');
     if (values.length === 0) return column;
-    if (values.every((v) => toNumber(v) !== null)) return { ...column, type: 'number' };
+    // REAL numbers only. Numeric-looking STRINGS are identifiers far more often
+    // than amounts (phone numbers, tax ids, barcodes, zero-padded codes): typing
+    // them as numbers applied thousands grouping and dropped leading zeros
+    // ("01001234567" -> "10,001,234,567"). Booleans are excluded for the same
+    // reason -- formatCellValue renders them as نعم/لا, but toNumber would turn
+    // them into 1/0 first.
+    if (values.every((v) => typeof v === 'number' && Number.isFinite(v))) {
+      return { ...column, type: 'number' };
+    }
     if (values.every((v) => toDate(v) !== null && typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v))) {
       return { ...column, type: 'date' };
     }

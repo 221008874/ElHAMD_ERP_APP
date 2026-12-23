@@ -670,8 +670,28 @@ export default function WarehouseLayoutPage() {
       >
         <TextField label="اسم الرف" value={binForm.name} onChange={(e) => setBinForm({ ...binForm, name: e.target.value })} placeholder="مثال: A-01-03" />
         <TextField label="كود الرف" value={binForm.code} onChange={(e) => setBinForm({ ...binForm, code: e.target.value })} placeholder="مثال: A0103" disabled title="يُنشأ تلقائياً" />
-        <SelectField label="المنطقة" options={zoneOptions} value={binForm.zoneId} onChange={(e) => setBinForm({ ...binForm, zoneId: e.target.value })} placeholder="اختر المنطقة" />
-        <SelectField label="المستودع" options={warehouseOptions} value={binForm.warehouseId} onChange={(e) => setBinForm({ ...binForm, warehouseId: e.target.value })} placeholder="اختر المستودع" />
+        <SelectField
+          label="المنطقة"
+          options={zoneOptions}
+          value={binForm.zoneId}
+          onChange={(e) => {
+            const zoneId = e.target.value;
+            const zone = (zonesData?.data ?? []).find((z) => z.id === zoneId);
+            // A bin lives INSIDE a zone, so its warehouse is derived from the
+            // zone and never picked independently (the service refuses a bin
+            // filed under another warehouse's zone).
+            setBinForm({ ...binForm, zoneId, warehouseId: zone?.warehouseId ?? '' });
+          }}
+          placeholder="اختر المنطقة"
+        />
+        <SelectField
+          label="المستودع (يُحدَّد من المنطقة)"
+          options={warehouseOptions}
+          value={binForm.warehouseId}
+          onChange={() => {}}
+          disabled
+          placeholder="اختر المنطقة أولاً"
+        />
         {/* B38: `grid-cols-3` (الممر / الحامل / الرف) had no responsive variant.
             Inside a `max-w-lg` FormDialog at a 320px viewport each track was 69px,
             leaving ~45px of usable typing space per field, and the native text

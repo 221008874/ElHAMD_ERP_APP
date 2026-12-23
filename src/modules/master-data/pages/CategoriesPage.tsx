@@ -13,7 +13,8 @@ import {
   type Updater,
 } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
-import { useCategoryList, useCategory, useCreateCategory, useUpdateCategory, useDeleteCategory } from '../../../hooks/useCategories';
+import { useCategoryList, useCategory, useCreateCategory, useUpdateCategory, useDeleteCategory, useCategoryOptions, useSetCategoryActive } from '../../../hooks/useCategories';
+import { CATEGORY_PICKER_MAX_LIMIT } from '../../../services/CategoriesService';
 import { categoryFormSchema, type CategoryFormData } from '../../../schemas/categorySchema';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
@@ -22,6 +23,7 @@ import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
+import { SelectField } from '../../../components/forms/SelectField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { arDate } from '../../../lib/arLocale';
 import type { Category } from '../../../types/firebase/categories';
@@ -153,6 +155,8 @@ export default function CategoriesPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
+  /** Category whose active/inactive status is being toggled (confirm dialog). */
+  const [activeTarget, setActiveTarget] = useState<Category | null>(null);
 
   const [pageSize, setPageSize] = useState(20);
   const { user, hasPermission } = useAuthStore();
@@ -170,6 +174,7 @@ export default function CategoriesPage() {
   const createMutation = useCreateCategory();
   const updateMutation = useUpdateCategory();
   const deleteMutation = useDeleteCategory();
+  const setActiveMutation = useSetCategoryActive();
 
   const handleSearch = useCallback((value: string) => {
     setSearch(value);
@@ -194,18 +199,36 @@ export default function CategoriesPage() {
 
   const form = useForm<CategoryFormData>({
     resolver: zodResolver(categoryFormSchema),
-    defaultValues: { name: '', description: '' },
+    defaultValues: { name: '', description: '', parentId: '' },
   });
+
+  // The parent picker (create only) and the parent column both read this one
+  // capped page; a parent outside it falls back to its id in a tooltip.
+  const { data: categoryOptionsPage } = useCategoryOptions({ pageSize: CATEGORY_PICKER_MAX_LIMIT });
+  const categoryNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of categoryOptionsPage?.data ?? []) map.set(c.id, c.name);
+    return map;
+  }, [categoryOptionsPage]);
+  const parentOptions = useMemo(
+    () => [...categoryNameById.entries()].map(([value, label]) => ({ value, label })),
+    [categoryNameById],
+  );
+  const parentLabelOf = useCallback((parentId: string | undefined) => {
+    if (!parentId) return { label: '—', title: undefined as string | undefined };
+    const known = categoryNameById.get(parentId);
+    return known ? { label: known, title: undefined } : { label: '—', title: parentId };
+  }, [categoryNameById]);
 
   const openCreate = useCallback(() => {
     setEditingId(null);
-    form.reset({ name: '', description: '' });
+    form.reset({ name: '', description: '', parentId: '' });
     setFormOpen(true);
   }, [form]);
 
   const openEdit = useCallback((cat: Category) => {
     setEditingId(cat.id);
-    form.reset({ name: cat.name, description: cat.description ?? '' });
+    form.reset({ name: cat.name, description: cat.description ?? '', parentId: cat.parentId ?? '' });
     setFormOpen(true);
   }, [form]);
 
@@ -251,12 +274,17 @@ export default function CategoriesPage() {
     const valid = await form.trigger();
     if (!valid) return;
     const values = form.getValues();
+    // An EMPTY parent is omitted entirely: `parentId: ''` would make the service
+    // validate a category with an empty id (and on edit, differ from the stored
+    // `undefined` and be refused as a parent change).
+    const { parentId, ...rest } = values;
+    const payload = { ...rest, ...(parentId ? { parentId } : {}) };
     const userId = user?.id ?? '';
     const userEmail = user?.email ?? '';
 
     if (editingId) {
       try {
-        await updateMutation.mutateAsync({ id: editingId, values: values as unknown as Record<string, unknown>, userId, userEmail });
+        await updateMutation.mutateAsync({ id: editingId, values: payload as Record<string, unknown>, userId, userEmail });
         toast({ type: 'success', title: 'تم الحفظ', description: `تم تحديث الفئة "${values.name}" بنجاح.` });
       } catch (e) {
         toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حفظ الفئة.' }) });
@@ -264,7 +292,7 @@ export default function CategoriesPage() {
       }
     } else {
       try {
-        await createMutation.mutateAsync({ values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
+        await createMutation.mutateAsync({ values: { ...payload, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
         toast({ type: 'success', title: 'تم الحفظ', description: `تمت إضافة الفئة "${values.name}" بنجاح.` });
       } catch (e) {
         toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حفظ الفئة.' }) });
@@ -286,6 +314,29 @@ export default function CategoriesPage() {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حذف الفئة.' }) });
     }
   }, [deleteId, user, deleteMutation, toast, listData]);
+
+  const handleSetActive = useCallback(async () => {
+    if (!activeTarget) return;
+    const next = !activeTarget.isActive;
+    try {
+      await setActiveMutation.mutateAsync({
+        id: activeTarget.id,
+        isActive: next,
+        userId: user?.id ?? '',
+        userEmail: user?.email ?? '',
+      });
+      toast({
+        type: 'success',
+        title: next ? 'تم التفعيل' : 'تم التعطيل',
+        description: next
+          ? `تم تفعيل الفئة "${activeTarget.name}".`
+          : `تم تعطيل الفئة "${activeTarget.name}" — لن تظهر في قوائم الاختيار.`,
+      });
+      setActiveTarget(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تغيير حالة الفئة.' }) });
+    }
+  }, [activeTarget, setActiveMutation, user, toast]);
 
   const columns = useMemo<ColumnDef<Category>[]>(() => [
     {
@@ -310,6 +361,16 @@ export default function CategoriesPage() {
       },
     },
     {
+      id: 'parent',
+      header: 'الفئة الأعلى',
+      cell: ({ row }) => {
+        const { label, title } = parentLabelOf(row.original.parentId);
+        return title
+          ? <span title={title} className="block max-w-[160px] truncate">{label}</span>
+          : label;
+      },
+    },
+    {
       id: 'status',
       header: 'الحالة',
       cell: ({ row }) => (
@@ -331,12 +392,16 @@ export default function CategoriesPage() {
         ];
         if (canWrite) {
           items.push({ label: 'تعديل', onClick: () => openEdit(category) });
+          items.push({
+            label: category.isActive ? 'تعطيل' : 'تفعيل',
+            onClick: () => setActiveTarget(category),
+          });
           items.push({ label: 'حذف', onClick: () => setDeleteId(category.id), variant: 'destructive' });
         }
         return <ActionsMenu items={items} />;
       },
     },
-  ], [canWrite, openEdit]);
+  ], [canWrite, openEdit, parentLabelOf]);
 
   const pageCount = listData?.hasMore ? page + 2 : page + 1;
   const displayPageCount = Math.max(pageCount, 1);
@@ -375,6 +440,7 @@ export default function CategoriesPage() {
   const detailsFields: DetailField[] = detailsCategory ? [
     { label: 'الاسم', value: detailsCategory.name },
     { label: 'الوصف', value: detailsCategory.description ?? '-' },
+    { label: 'الفئة الأعلى', value: parentLabelOf(detailsCategory.parentId).label },
     { label: 'الحالة', value: <StatusBadge status={detailsCategory.isActive ? 'active' : 'inactive'} /> },
     { label: 'أنشئ في', value: arDate(detailsCategory.createdAt, '-') },
     { label: 'آخر تحديث', value: arDate(detailsCategory.updatedAt, '-') },
@@ -382,12 +448,12 @@ export default function CategoriesPage() {
 
   const mutationLoading = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
-  // Display-only: name the record + usage consequence. Product-usage count is
-  // NOT loaded on this page (blocked: would need a products-by-categoryId
-  // query), so the dialog states that explicitly instead of implying a check.
+  // The service refuses the delete while products or child categories still
+  // reference this category, so the dialog states the check instead of asking
+  // the user to perform it.
   const deleteCategory = (listData?.data ?? []).find((c) => c.id === deleteId) ?? null;
   const deleteDescription = deleteCategory
-    ? `سيتم حذف الفئة "${deleteCategory.name}". قد تكون هذه الفئة مستخدمة في منتجات — تحقق من صفحة المنتجات قبل الحذف (عدد المنتجات المرتبطة غير معروض هنا). يمكن استعادتها لاحقاً.`
+    ? `سيتم حذف الفئة "${deleteCategory.name}". لن يتم الحذف إذا كانت تحتوي فئات فرعية أو مرتبطة بمنتجات. يمكن استعادتها لاحقاً.`
     : 'سيتم حذف هذه الفئة. يمكن استعادتها لاحقاً.';
 
   const rangeFrom = rows.length === 0 ? 0 : page * pageSize + 1;
@@ -684,6 +750,22 @@ export default function CategoriesPage() {
       >
         <>
           <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
+          {/* The category tree was unreachable from the UI: `parentId` existed in
+              the model, the service and the rules, but no screen ever set it.
+              The parent is immutable after creation (the service refuses a move
+              and the rules pin the field), so the edit dialog shows it locked. */}
+          <SelectField
+            label={editingId ? 'الفئة الأعلى (لا يمكن تغييرها)' : 'الفئة الأعلى (اختياري)'}
+            options={parentOptions}
+            placeholder="بدون فئة أعلى"
+            disabled={!!editingId}
+            {...form.register('parentId')}
+          />
+          {!editingId && (
+            <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              الفئة الأعلى تُنشئ تصنيفاً هرمياً (فئة داخلها فئات). لا يمكن تغييرها بعد الإنشاء.
+            </p>
+          )}
           <TextAreaField label="الوصف" error={form.formState.errors.description?.message} {...form.register('description')} />
         </>
       </FormDialog>
@@ -698,6 +780,24 @@ export default function CategoriesPage() {
         variant="destructive"
         onConfirm={handleDelete}
         isLoading={deleteMutation.isPending}
+      />
+
+      {/* Activate / deactivate confirm */}
+      <ConfirmDialog
+        open={!!activeTarget}
+        onOpenChange={(open) => { if (!open) setActiveTarget(null); }}
+        title={activeTarget?.isActive ? 'تعطيل الفئة' : 'تفعيل الفئة'}
+        description={
+          !activeTarget
+            ? ''
+            : activeTarget.isActive
+              ? `سيتم تعطيل الفئة "${activeTarget.name}". لن تظهر في قوائم اختيار الفئات (مثل نموذج المنتج)، وتبقى بياناتها ومنتجاتها كما هي. يمكن تفعيلها لاحقاً.`
+              : `سيتم تفعيل الفئة "${activeTarget.name}". يجب أن تكون الفئة الأعلى (إن وجدت) نشطة.`
+        }
+        confirmLabel={activeTarget?.isActive ? 'تعطيل' : 'تفعيل'}
+        variant={activeTarget?.isActive ? 'destructive' : 'default'}
+        onConfirm={handleSetActive}
+        isLoading={setActiveMutation.isPending}
       />
 
       {/* Details drawer */}

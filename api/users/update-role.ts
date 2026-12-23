@@ -84,6 +84,41 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       return;
     }
 
+    // Offboarding floor, the role-change half of it.
+    //
+    // `UsersService` refuses to deactivate or soft-delete the LAST active owner
+    // because `owner` is bootstrap-only and cannot be re-granted from the
+    // application. A demotion removes that account just as surely - and the
+    // subset rule in `evaluateRoleAssignment` does not stop it, because it
+    // checks only the role being ASSIGNED, never the target's current one. A
+    // delegated role manager could therefore demote the last owner to an
+    // ordinary role. This endpoint is the only path that can change `roleId`
+    // (`firestore.rules` freezes it on every client write), so the guard
+    // belongs here.
+    //
+    // Same READ-then-WRITE limitation as the client-side floor: the count is a
+    // query, and Firestore transactions cannot run queries, so two concurrent
+    // demotions could both pass. Documented rather than papered over.
+    const currentData = (current.data() ?? {}) as Record<string, unknown>;
+    const targetIsActiveOwner = currentData.roleId === 'owner'
+      && currentData.isActive === true
+      && currentData.deletedAt == null;
+    if (targetIsActiveOwner && body.roleId !== 'owner') {
+      const owners = await db.collection('users').where('roleId', '==', 'owner').get();
+      const remainingOwners = owners.docs.filter((docSnapshot) => {
+        if (docSnapshot.id === body.uid) return false;
+        const data = (docSnapshot.data() ?? {}) as Record<string, unknown>;
+        return data.isActive === true && data.deletedAt == null;
+      }).length;
+      if (remainingOwners === 0) {
+        respond(res, 409, {
+          error: 'This change would remove the last active owner account, which cannot be recovered '
+            + 'from the application. Promote or activate a second owner first.',
+        });
+        return;
+      }
+    }
+
     // Claim first, document second. The custom claim is what the API and
     // firestore.rules enforce, so writing it first keeps the failure mode
     // fail-closed: if the document write below fails, the API already denies

@@ -50,9 +50,13 @@ export default function RolesPage() {
   // Read-only display signal for the delete dialog: users holding each role.
   // Counting users needs `users:read`; without it the list query is not
   // permitted, so the count is unknown (NOT zero) and must not be shown.
+  // `includeInactive`: a deactivated account still HOLDS the role, so a count
+  // that dropped it would understate the blast radius of deactivating the role
+  // (or of its deletion) and the per-role totals would disagree with the roster.
   const { data: userList, isError: userListFailed } = useUserList({
     pageSize: 500,
     enabled: canReadUsers,
+    includeInactive: true,
   });
 
   const createMutation = useMutation({

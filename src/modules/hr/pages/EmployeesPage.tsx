@@ -35,7 +35,8 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
-import { accountOption, ensureOption, userOption } from '../../../lib/selectLabels';
+import { accountOption, costCenterOption, ensureOption, userOption } from '../../../lib/selectLabels';
+import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { isEmployeePayrollEligible, monthlyGross, type Employee, type EmployeeStatus } from '../../../types/firebase/employees';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { toUserMessage } from '../../../lib/errorMessages';
@@ -132,6 +133,11 @@ export default function EmployeesPage() {
   // `EmployeesService` refuses anything else; filtering here means the wrong
   // choice is not offerable in the first place.
   const { data: chart } = useChartOfAccounts();
+  // Cost centres are a real reference collection, so the form offers them
+  // instead of asking for a raw document id. The read shape is the bounded
+  // picker page (single-field `name` index), the same one every other dropdown
+  // uses.
+  const { data: costCenterList } = useCostCenterList({ pageSize: 200 });
 
   const createMutation = useCreateEmployee();
   const updateMutation = useUpdateEmployee();
@@ -257,7 +263,7 @@ export default function EmployeesPage() {
       bankName: values.bankName || undefined,
       iban: values.iban || undefined,
       notes: values.notes || undefined,
-      endDate: values.endDate ?? undefined,
+      endDate: values.endDate ?? null,
       salary: {
         basic: values.salary.basic,
         ...(values.salary.housingAllowance ? { housingAllowance: values.salary.housingAllowance } : {}),
@@ -330,6 +336,27 @@ export default function EmployeesPage() {
       return (chart ?? []).find((a) => a.id === id)?.name ?? 'حساب غير متاح';
     },
     [chart],
+  );
+
+  // Keep the stored centre visible even when it no longer qualifies (inactive or
+  // outside the picker page): dropping it would render the placeholder, which
+  // reads as "nothing selected" and would clear the field on the next save.
+  const selectedCostCenterId = form.watch('costCenterId');
+  const costCenterOptions = useMemo(() => {
+    const options = (costCenterList?.data ?? []).map(costCenterOption);
+    const selected = selectedCostCenterId
+      ? options.find((option) => option.value === selectedCostCenterId)
+        ?? { value: selectedCostCenterId, label: selectedCostCenterId }
+      : undefined;
+    return ensureOption(options, selected);
+  }, [costCenterList, selectedCostCenterId]);
+
+  const costCenterLabel = useCallback(
+    (id: string | undefined): string => {
+      if (!id) return '—';
+      return (costCenterList?.data ?? []).find((center) => center.id === id)?.name ?? id;
+    },
+    [costCenterList],
   );
 
   const openDetails = useCallback((id: string) => setDetailsId(id), []);
@@ -460,6 +487,9 @@ export default function EmployeesPage() {
     { label: 'نوع التعاقد', value: EMPLOYMENT_TYPE_LABEL[detailsEmployee.employmentType] ?? detailsEmployee.employmentType },
     { label: 'تاريخ التعيين', value: arDate(detailsEmployee.hireDate, '—') },
     { label: 'تاريخ انتهاء الخدمة', value: detailsEmployee.endDate ? arDate(detailsEmployee.endDate, '—') : '—' },
+    { label: 'مركز التكلفة', value: costCenterLabel(detailsEmployee.costCenterId) },
+    { label: 'البنك', value: detailsEmployee.bankName ?? '—' },
+    { label: 'رقم الآيبان', value: <bdi dir="ltr" className="font-warm-mono">{detailsEmployee.iban ?? '—'}</bdi> },
     { label: 'الراتب الأساسي', value: money(detailsEmployee.salary?.basic ?? 0, detailsEmployee.currency) },
     { label: 'بدل السكن', value: money(detailsEmployee.salary?.housingAllowance ?? 0, detailsEmployee.currency) },
     { label: 'بدل النقل', value: money(detailsEmployee.salary?.transportAllowance ?? 0, detailsEmployee.currency) },
@@ -776,7 +806,13 @@ export default function EmployeesPage() {
             <TextField label="بدل السكن" type="number" placeholder="0" className={warmField} {...form.register('salary.housingAllowance', { valueAsNumber: true })} />
             <TextField label="بدل النقل" type="number" placeholder="0" className={warmField} {...form.register('salary.transportAllowance', { valueAsNumber: true })} />
             <TextField label="بدلات أخرى" type="number" placeholder="0" className={warmField} {...form.register('salary.otherAllowances', { valueAsNumber: true })} />
-            <TextField label="مركز التكلفة" placeholder="CC-PROD-01" className={warmField} {...form.register('costCenterId')} />
+            <SelectField
+              label="مركز التكلفة"
+              options={costCenterOptions}
+              placeholder="بدون مركز تكلفة"
+              triggerClassName={warmTrigger}
+              {...form.register('costCenterId')}
+            />
             <SelectField
               label="حساب مصروف الراتب"
               options={payrollAccountOptions}

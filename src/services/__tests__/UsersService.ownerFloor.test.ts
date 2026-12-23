@@ -263,6 +263,17 @@ describe('UsersService owner floor', () => {
     ).rejects.toThrow(LAST_OWNER);
   });
 
+  it('does not count for isActive: true, which cannot remove an owner', async () => {
+    // Only `isActive: false` removes access. Counting for a reactivation (or a
+    // no-op) would refuse the last owner's own `isActive: true` write.
+    mockUserQuery.mockResolvedValue([owner('owner-1')]);
+    await expect(
+      newService().updateWithAudit('owner-1', { isActive: true }, 'actor-1', 'actor@example.com'),
+    ).resolves.toBeUndefined();
+    expect(mockUserQuery).not.toHaveBeenCalled();
+    expect(mockRunBusinessTransaction).toHaveBeenCalledTimes(1);
+  });
+
   it('runs the count only for isActive payloads, not for profile edits', async () => {
     // UsersPage reuses updateWithAudit for displayName/phone. A full users scan
     // on every profile save would be a real cost against the daily read budget.

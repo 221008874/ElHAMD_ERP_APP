@@ -74,7 +74,8 @@ export interface Employee extends Timestamps {
   department?: string;
   employmentType: EmploymentType;
   hireDate: Date;
-  endDate?: Date;
+  /** Nullable so the form can CLEAR it: `undefined` is dropped by the Firestore client. */
+  endDate?: Date | null;
   status: EmployeeStatus;
   salary: EmployeeSalary;
   /** Defaults to the base currency when absent. */
@@ -117,7 +118,7 @@ export interface EmployeeCreate {
   department?: string;
   employmentType: EmploymentType;
   hireDate: Date;
-  endDate?: Date;
+  endDate?: Date | null;
   status: EmployeeStatus;
   salary: EmployeeSalary;
   currency?: string;
@@ -142,7 +143,7 @@ export interface EmployeeUpdate {
   department?: string;
   employmentType?: EmploymentType;
   hireDate?: Date;
-  endDate?: Date;
+  endDate?: Date | null;
   status?: EmployeeStatus;
   salary?: EmployeeSalary;
   currency?: string;

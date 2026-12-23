@@ -2677,6 +2677,24 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
     await assertSucceeds(updateDoc(doc(adminDb(), 'users', 'u-normal'), { isActive: true, updatedAt: serverTimestamp(), updatedBy: 'admin-user' }));
   });
 
+  it('should deny a hard delete even to a holder of users:delete', async () => {
+    // Offboarding is the SOFT delete (an update that sets deletedAt), which the
+    // UI can restore. A document delete would destroy the audit identity and
+    // make restore impossible, so the rule refuses it outright.
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'users', 'u-hard-delete'),
+      userCreateData('u-hard-delete', { email: 'd@x.com', displayName: 'D', roleId: 'manager-role', firebaseUid: 'u-hard-delete', isActive: true }),
+    ));
+    // `hr-role` holds users:delete (seeded above), so this refusal is the
+    // delete rule itself, not a missing permission.
+    const hrDb = testEnv.authenticatedContext('hr-user', { roleId: 'hr-role' }).firestore();
+    await assertFails(deleteDoc(doc(hrDb, 'users', 'u-hard-delete')));
+    // The supported offboarding path still works.
+    await assertSucceeds(updateDoc(doc(adminDb(), 'users', 'u-hard-delete'), {
+      deletedAt: serverTimestamp(), isActive: false, updatedAt: serverTimestamp(), updatedBy: 'admin-user',
+    }));
+  });
+
   it('should deny backdating updatedAt on a profile edit', async () => {
     await assertFails(updateDoc(doc(adminDb(), 'users', 'u-normal'), { displayName: 'Backdated', updatedAt: new Date('2020-01-01') }));
   });

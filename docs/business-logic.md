@@ -297,9 +297,11 @@ releases the money. `admin-role` and `manager-role` hold all three,
 
 ### Payroll runs (`/hr/payroll`, `PayrollService`)
 
-- **Lifecycle:** `draft` → `approved`, terminal. A correction is a new run, not an
-  edit; once approved, `payslips`/`totals`/`payDate` are frozen in the rules so the
-  detail cannot drift from the posted entry.
+- **Lifecycle:** `draft` → `approved`, terminal. A correction is not an edit:
+  once approved, `payslips`/`totals`/`payDate` are frozen in the rules so the
+  detail cannot drift from the posted entry. The posted entry must be reversed in
+  accounting and an adjustment prepared; approval also takes a transactional
+  period claim, so a second approved run for the same period is refused.
 - **Payslips are embedded in the run document** (the opposite of attendance's
   chunking) because a run is one indivisible accounting fact. `assertPayslipsFit`
   refuses near Firestore's 1 MiB limit rather than silently truncating.
@@ -328,6 +330,11 @@ was never company cost, it is held for the employee. Only the *employer* share i
 additional cost, so only that line is debited to an expense. Accounts are
 configured in Accounting Settings (`5300` / `2130` are the seeded fits) rather
 than hardcoded, and approval refuses — loudly — when they are unset.
+
+Settlement is a second, explicit entry on the same run: `Dr payroll payable /
+Cr cash (or bank)` for the payable amount approval booked. It is one transaction
+with the run's `paidAt`/`paymentEntryId` and is refused twice, or when the payroll
+entry has been reversed.
 
 ---
 

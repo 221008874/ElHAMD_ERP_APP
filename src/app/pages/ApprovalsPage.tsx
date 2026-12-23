@@ -64,7 +64,9 @@ export default function ApprovalsPage() {
   const purchaseOrdersQuery = usePurchaseOrderList({ status: 'draft', pageSize: 200 });
   const { data: suppliersData } = useSupplierList({ pageSize: 200 });
   const canReadUsers = hasPermission(Permissions.USERS_READ);
-  const { data: usersData } = useUserList({ pageSize: 500, enabled: canReadUsers });
+  // `includeInactive`: this resolves the REQUESTER of pending items, which may
+  // be a deactivated account; the active-only default would blank their name.
+  const { data: usersData } = useUserList({ pageSize: 500, enabled: canReadUsers, includeInactive: true });
 
   const supplierNameById = useMemo(
     () => new Map((suppliersData?.data ?? []).map((supplier) => [supplier.id, supplier.name] as const)),

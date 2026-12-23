@@ -20,8 +20,52 @@ const store = vi.hoisted(() => ({
   counter: 0,
 }));
 
+const mockAuthCtx = vi.hoisted(() => ({ userId: 'user-1', userEmail: 'u@example.com' }));
+
+vi.mock('../AuthorizationService', () => ({
+  AuthorizationService: { requirePermission: vi.fn().mockResolvedValue(mockAuthCtx) },
+}));
+
+/**
+ * The occupancy write is a read-modify-write, so it runs in a transaction.
+ * This mock applies the staged writes on commit, like the real one.
+ */
+vi.mock('../TransactionContext', () => ({
+  runBusinessTransaction: async ({ operation }: { operation: (ctx: Record<string, unknown>) => Promise<unknown> }) => {
+    const staged: Array<() => void> = [];
+    const ctx = {
+      userId: 'user-1',
+      docRef: (col: string, id: string) => ({ col, id }),
+      get: async (ref: { col: string; id: string }) => {
+        const row = (store.docs[ref.col] ?? []).find((r) => r.id === ref.id);
+        return { id: ref.id, exists: () => !!row, data: () => (row ? { ...row } : undefined) };
+      },
+      update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+        staged.push(() => {
+          const row = (store.docs[ref.col] ?? []).find((r) => r.id === ref.id);
+          if (row) Object.assign(row, data);
+        });
+      },
+      set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+        staged.push(() => { (store.docs[ref.col] ??= []).push({ ...data, id: ref.id }); });
+      },
+      collectionRef: (col: string) => ({ id: col }),
+      addAuditEntry: () => {},
+    };
+    const result = await operation(ctx);
+    staged.forEach((op) => op());
+    return result;
+  },
+}));
+
 vi.mock('firebase/firestore', () => ({
   where: (field: string, _op: string, value: unknown) => ({ field, op: '==', value }),
+  // Deterministic-enough id generator for `doc(collectionRef)`.
+  doc: (first: { collectionName?: string; id: string }, second?: string, third?: string) => {
+    store.counter += 1;
+    if (second === undefined) return { col: first.collectionName ?? first.id, id: `gen-${store.counter}` };
+    return { col: second, id: third ?? `gen-${store.counter}` };
+  },
 }));
 
 vi.mock('../BaseService', () => ({
@@ -80,6 +124,10 @@ beforeEach(() => {
   store.paginated = {};
   store.audits = [];
   store.counter = 0;
+  // The layout hangs off a real warehouse: createZone refuses one that is
+  // missing or inactive, and createBin refuses a zone from another warehouse.
+  store.docs.warehouses = [{ id: 'wh-1', name: 'Main', isActive: true }];
+  store.docs.warehouse_zones = [{ id: 'z1', warehouseId: 'wh-1', code: 'STR' }];
   zones = new WarehouseZoneService();
   bins = new WarehouseBinService();
 });
@@ -123,6 +171,20 @@ describe('WarehouseZoneService', () => {
     await expect(zones.updateZone('ghost', { name: 'x' } as never)).rejects.toThrow('Zone not found');
   });
 
+  it('refuses a zone whose warehouse is missing or inactive', async () => {
+    await expect(zones.createZone({ warehouseId: 'wh-x', name: 'X', code: 'X', type: 'storage' } as never))
+      .rejects.toThrow(/المستودع غير موجود أو غير نشط/);
+    store.docs.warehouses = [{ id: 'wh-1', name: 'Main', isActive: false }];
+    await expect(zones.createZone({ warehouseId: 'wh-1', name: 'X', code: 'X', type: 'storage' } as never))
+      .rejects.toThrow(/غير نشط/);
+  });
+
+  it('refuses a duplicate zone code inside the same warehouse', async () => {
+    store.queries.warehouse_zones = [{ id: 'z9', code: 'RCV' }];
+    await expect(zones.createZone({ warehouseId: 'wh-1', name: 'Receiving', code: 'RCV', type: 'receiving' } as never))
+      .rejects.toThrow(/مستخدم بالفعل/);
+  });
+
   it('deactivates through the audited path', async () => {
     store.docs.warehouse_zones = [{ id: 'z1', code: 'RCV', isActive: true }];
     await zones.deactivateZone('z1', 'user-1', 'u@example.com');
@@ -140,6 +202,18 @@ describe('WarehouseBinService', () => {
   it('honours explicit false flags', async () => {
     const bin = await bins.createBin({ warehouseId: 'wh-1', zoneId: 'z1', name: 'NQ', code: 'NQ', isPickable: false, isReceivable: false } as never);
     expect(bin).toMatchObject({ isPickable: false, isReceivable: false });
+  });
+
+  it('refuses a bin filed under another warehouse\'s zone', async () => {
+    store.docs.warehouse_zones = [{ id: 'z2', warehouseId: 'wh-2', code: 'OTHER' }];
+    await expect(bins.createBin({ warehouseId: 'wh-1', zoneId: 'z2', name: 'B', code: 'B-1' } as never))
+      .rejects.toThrow(/تنتمي إلى مستودع آخر/);
+  });
+
+  it('refuses a duplicate bin code inside the same zone', async () => {
+    store.queries.warehouse_bins = [{ id: 'b9', code: 'A-01' }];
+    await expect(bins.createBin({ warehouseId: 'wh-1', zoneId: 'z1', name: 'A', code: 'A-01' } as never))
+      .rejects.toThrow(/مستخدم بالفعل/);
   });
 
   it('adds and subtracts occupancy', async () => {
@@ -171,6 +245,7 @@ describe('WarehouseBinService', () => {
   });
 
   it('falls back to "Unknown" when the warehouse document is gone', async () => {
+    store.docs.warehouses = [];
     store.docs.warehouse_bins = [{ id: 'b1', warehouseId: 'wh-1', zoneId: 'z1', code: 'A-01' }];
     store.docs.warehouse_zones = [{ id: 'z1', code: 'STR' }];
     expect((await bins.getBinLocation('b1'))!.fullPath).toBe('Unknown / STR / A-01');
@@ -189,7 +264,7 @@ describe('WarehouseBinService', () => {
     expect(store.audits[0]).toMatchObject({ collection: 'warehouse_bins', id: 'b1' });
   });
 
-  it('sets up a whole layout: one zone per definition, its bins under it', async () => {
+  it('sets up a whole layout atomically: one zone per definition, its bins under it', async () => {
     const result = await bins.setupWarehouseLayout('wh-1', {
       zones: [
         { name: 'Receiving', code: 'RCV', type: 'receiving', bins: [{ name: 'R1', code: 'R-01' }, { name: 'R2', code: 'R-02' }] },
@@ -201,5 +276,28 @@ describe('WarehouseBinService', () => {
     expect(result.bins).toHaveLength(3);
     expect(result.bins[0]).toMatchObject({ zoneId: result.zones[0]!.id, code: 'R-01' });
     expect(result.bins[2]).toMatchObject({ zoneId: result.zones[1]!.id, code: 'S-01', aisle: 'A', shelf: '2' });
+    // Every document landed in the store through the one transaction
+    // (plus the zone seeded by beforeEach).
+    expect(store.docs.warehouse_zones).toHaveLength(3);
+    expect(store.docs.warehouse_bins).toHaveLength(3);
+  });
+
+  it('writes NOTHING when one zone of the layout is invalid', async () => {
+    // Duplicate code inside the payload: refused before the transaction opens.
+    await expect(bins.setupWarehouseLayout('wh-1', {
+      zones: [
+        { name: 'A', code: 'DUP', type: 'storage', bins: [] },
+        { name: 'B', code: 'DUP', type: 'storage', bins: [] },
+      ],
+    } as never)).rejects.toThrow(/مكرر/);
+    expect(store.docs.warehouse_zones).toHaveLength(1); // only the seeded z1
+
+    // And a code already stored in the warehouse is refused too.
+    store.queries.warehouse_zones = [{ id: 'z1', code: 'EXISTING' }];
+    await expect(bins.setupWarehouseLayout('wh-1', {
+      zones: [{ name: 'A', code: 'EXISTING', type: 'storage', bins: [{ name: 'X', code: 'X-1' }] }],
+    } as never)).rejects.toThrow(/مستخدم بالفعل/);
+    expect(store.docs.warehouse_zones).toHaveLength(1);
+    expect(store.docs.warehouse_bins).toBeUndefined();
   });
 });

@@ -54,6 +54,39 @@ export interface PaginatedResult<T> {
   lastCursor?: unknown;
 }
 
+export interface CollectAllPagesResult<T> {
+  rows: T[];
+  /**
+   * False when the page cap was reached while the query still had more. The
+   * caller must surface this (a note in the document), never truncate silently.
+   */
+  complete: boolean;
+}
+
+/**
+ * Read every page of a paginated query, in order.
+ *
+ * Export is the one place that legitimately needs the whole result set: a file
+ * that silently contains only the page the user happened to be looking at is a
+ * wrong report, not a smaller one. The cap is a read-budget guard, and
+ * `complete` makes hitting it explicit.
+ */
+export async function collectAllPages<T>(
+  fetchPage: (cursor: unknown) => Promise<PaginatedResult<T>>,
+  options: { maxPages?: number } = {},
+): Promise<CollectAllPagesResult<T>> {
+  const maxPages = options.maxPages ?? 50;
+  const rows: T[] = [];
+  let cursor: unknown;
+  for (let index = 0; index < maxPages; index += 1) {
+    const page = await fetchPage(cursor);
+    rows.push(...page.data);
+    if (!page.hasMore || !page.lastCursor) return { rows, complete: true };
+    cursor = page.lastCursor;
+  }
+  return { rows, complete: false };
+}
+
 export class BaseService<T extends { id: string }> {
   protected collectionName: string;
   protected db: Firestore;

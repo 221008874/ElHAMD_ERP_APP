@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { inventoryService } from '../../../services/InventoryService';
 import { productionService } from '../../../services/ProductionService';
@@ -12,15 +12,17 @@ import { useAuthStore } from '../../../stores/authStore';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { CompanyIdentityHeader } from '../../../components/layout/CompanyIdentityHeader';
-import { AccountingReportsTab, ExportCsvButton } from '../components/AccountingReportComponents';
+import { AccountingReportsTab, ReportExportButton } from '../components/AccountingReportComponents';
+import { SearchInput, SummaryTile } from '../components/ReportWidgets';
+import { summarizeProductionOrders, summarizePurchaseOrders, summarizeQuality, summarizeStockLevels } from '../services/reportAggregates';
 import type { Permission } from '../../../constants/permissions';
-import type { ProductionOrder } from '../../../types/firebase/production_orders';
 // C15/D22: one numeral system for the whole module — the two bare
 // `toLocaleString()` calls here rendered Latin digits while every accounting
 // report rendered Arabic-Indic.
 import { fmtCurrency, fmtNum } from '../../../lib/arLocale';
 import { toUserMessage } from '../../../lib/errorMessages';
 import { toDateInputValue } from '../../../services/dateCompatibility';
+import { collectAllPages } from '../../../services/BaseService';
 
 type ReportTab = 'overview' | 'stock' | 'production' | 'quality' | 'procurement' | 'accounting';
 
@@ -140,7 +142,7 @@ export default function ReportsPage() {
         <>
           {activeTab === 'overview' && (
             <TabBody isLoading={kpisLoading} error={kpisError}>
-              <OverviewTab kpis={kpis} />
+              <OverviewTab kpis={kpis} canExport={canExport} allowedTabs={allowed.filter((t) => t.allowed).map((t) => t.key)} onOpenTab={setActiveTab} />
             </TabBody>
           )}
           {activeTab === 'stock' && <StockTab canExport={canExport} />}
@@ -154,15 +156,30 @@ export default function ReportsPage() {
   );
 }
 
-function OverviewTab({ kpis }: { kpis: ReturnType<typeof useFactoryKpis>['data'] }) {
+function OverviewTab({
+  kpis,
+  canExport,
+  allowedTabs,
+  onOpenTab,
+}: {
+  kpis: ReturnType<typeof useFactoryKpis>['data'];
+  canExport: boolean;
+  allowedTabs: ReportTab[];
+  onOpenTab: (tab: ReportTab) => void;
+}) {
   if (!kpis) return null;
 
   // Domains the account cannot read arrive as null (see AnalyticsService);
   // their sections are omitted rather than rendered as misleading zeros.
-  const sections = [
+  // `tab` links a section to the report tab holding its detail (null when no
+  // tab covers the domain). An individual metric may also be null when the
+  // domain was readable but the figure was not computable; it renders as '—'
+  // rather than as a misleading zero.
+  const sections: Array<{ title: string; tab: ReportTab | null; items: Array<{ label: string; value: string | number | null }> }> = [
     ...(kpis.inventory
       ? [{
           title: 'المخزون',
+          tab: 'stock' as ReportTab | null,
           items: [
             { label: 'إجمالي المنتجات', value: kpis.inventory.totalProducts },
             { label: 'عناصر المخزون', value: fmtNum(kpis.inventory.totalItems) },
@@ -174,6 +191,7 @@ function OverviewTab({ kpis }: { kpis: ReturnType<typeof useFactoryKpis>['data']
     ...(kpis.production
       ? [{
           title: 'الإنتاج',
+          tab: 'production' as ReportTab | null,
           items: [
             { label: 'قوائم مواد نشطة', value: kpis.production.activeBoms },
             { label: 'أوامر معلقة', value: kpis.production.pendingOrders },
@@ -185,6 +203,7 @@ function OverviewTab({ kpis }: { kpis: ReturnType<typeof useFactoryKpis>['data']
     ...(kpis.procurement
       ? [{
           title: 'المشتريات',
+          tab: 'procurement' as ReportTab | null,
           items: [
             { label: 'طلبات مفتوحة', value: kpis.procurement.openRequisitions },
             { label: 'بانتظار الموافقة', value: kpis.procurement.pendingApprovals },
@@ -196,6 +215,7 @@ function OverviewTab({ kpis }: { kpis: ReturnType<typeof useFactoryKpis>['data']
     ...(kpis.quality
       ? [{
           title: 'الجودة',
+          tab: 'quality' as ReportTab | null,
           items: [
             { label: 'تقارير عدم مطابقة مفتوحة', value: kpis.quality.openNcrs },
             { label: 'تقارير عدم مطابقة حرجة', value: kpis.quality.criticalNcrs },
@@ -208,6 +228,7 @@ function OverviewTab({ kpis }: { kpis: ReturnType<typeof useFactoryKpis>['data']
     ...(kpis.maintenance
       ? [{
           title: 'الصيانة',
+          tab: null,
           items: [
             { label: 'أوامر صيانة مفتوحة', value: kpis.maintenance.openWorkOrders },
             { label: 'أوامر متأخرة', value: kpis.maintenance.overdueWorkOrders },
@@ -219,6 +240,7 @@ function OverviewTab({ kpis }: { kpis: ReturnType<typeof useFactoryKpis>['data']
     ...(kpis.mrp
       ? [{
           title: 'تخطيط المتطلبات',
+          tab: null,
           items: [
             { label: 'عدد تشغيلات تخطيط المواد', value: kpis.mrp.totalRuns },
             { label: 'أوامر مخططة معلقة', value: kpis.mrp.pendingPlannedOrders },
@@ -228,16 +250,52 @@ function OverviewTab({ kpis }: { kpis: ReturnType<typeof useFactoryKpis>['data']
       : []),
   ];
 
+  const exportRows = sections.flatMap((section) =>
+    section.items.map((item) => ({ section: section.title, metric: item.label, value: item.value })),
+  );
+
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-warm-headline text-warm-headline-sm">مؤشرات الأداء الحالية</h2>
+        <ReportExportButton
+          canExport={canExport}
+          getData={() =>
+            toGovernedReportData(
+              exportRows,
+              [
+                { key: 'section', label: 'القسم' },
+                { key: 'metric', label: 'المؤشر' },
+                { key: 'value', label: 'القيمة' },
+              ],
+              'factory-overview-report',
+              {
+                reportName: 'نظرة عامة على المصنع',
+                meta: { 'وقت التوليد': kpis.generatedAt.toLocaleString('ar-EG') },
+              },
+            )
+          }
+        />
+      </div>
       {sections.map((section) => (
         <div key={section.title}>
-          <h2 className="mb-3 text-lg font-semibold">{section.title}</h2>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-lg font-semibold">{section.title}</h3>
+            {section.tab && allowedTabs.includes(section.tab) && (
+              <button
+                type="button"
+                onClick={() => onOpenTab(section.tab as ReportTab)}
+                className="text-xs text-light-primary hover:underline dark:text-dark-primary"
+              >
+                فتح تقرير {section.title} ←
+              </button>
+            )}
+          </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {section.items.map((item) => (
               <div key={item.label} className="rounded-warm-lg border bg-light-surface-container-lowest dark:bg-dark-surface-container p-3">
                 <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{item.label}</p>
-                <p className="mt-1 text-xl font-bold">{item.value}</p>
+                <p className="mt-1 text-xl font-bold">{item.value ?? '—'}</p>
               </div>
             ))}
           </div>
@@ -265,6 +323,18 @@ function StockTab({ canExport }: { canExport: boolean }) {
   });
   const { productName, warehouseName } = useReferenceData();
   const levels = query.data?.data;
+  const [search, setSearch] = useState('');
+  // One pass over the loaded page feeds both the tiles and the table filter:
+  // the numbers on the tiles always describe exactly the rows the search shows.
+  const summary = useMemo(() => summarizeStockLevels(levels ?? []), [levels]);
+  const visible = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return levels ?? [];
+    return (levels ?? []).filter((l) =>
+      [productName(l.productId), warehouseName(l.warehouseId), l.batchNumber, l.lotNumber, l.locationBin, l.serialNumber]
+        .some((value) => (value ?? '').toLowerCase().includes(term)),
+    );
+  }, [levels, search, productName, warehouseName]);
 
   const goToPage = (next: number) => {
     if (next < 0) return;
@@ -280,13 +350,28 @@ function StockTab({ canExport }: { canExport: boolean }) {
   return (
     <TabBody isLoading={query.isLoading} error={query.error}>
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <h2 className="font-semibold">مستويات المخزون</h2>
-          <ExportCsvButton
+          <div className="flex flex-wrap items-center gap-2">
+            <SearchInput value={search} onChange={setSearch} placeholder="بحث بالمنتج أو المستودع أو الدفعة" label="بحث في مستويات المخزون" />
+          <ReportExportButton
             canExport={canExport}
-            getData={() =>
-              toGovernedReportData(
-                (levels ?? []).map((l) => ({
+            getData={async () => {
+              // Export the whole filtered set, not the page on screen: page
+              // cursors are a browsing device, and a file that silently stops at
+              // row 100 is a wrong report rather than a smaller one.
+              const { rows, complete } = await collectAllPages((cursor) =>
+                inventoryService.listStockLevels({ pageSize: PAGE_SIZE, cursor }),
+              );
+              const term = search.trim().toLowerCase();
+              const filtered = term
+                ? rows.filter((l) =>
+                    [productName(l.productId), warehouseName(l.warehouseId), l.batchNumber, l.lotNumber, l.locationBin, l.serialNumber]
+                      .some((value) => (value ?? '').toLowerCase().includes(term)),
+                  )
+                : rows;
+              return toGovernedReportData(
+                filtered.map((l) => ({
                    // The id is not a name: resolve exactly what the table shows.
                    product: productName(l.productId),
                    warehouse: warehouseName(l.warehouseId),
@@ -310,10 +395,25 @@ function StockTab({ canExport }: { canExport: boolean }) {
                   { key: 'expiryDate', label: 'الانتهاء' },
                 ],
                 'stock-levels-report',
-                { reportName: 'تقرير مستويات المخزون' },
-              )
-            }
+                {
+                  reportName: 'تقرير مستويات المخزون',
+                  meta: {
+                    'عدد الصفوف': filtered.length,
+                    ...(term ? { 'البحث': search.trim() } : {}),
+                    ...(complete ? {} : { 'تنبيه': `تم تصدير أول ${filtered.length} صف فقط (حد القراءة)` }),
+                  },
+                },
+              );
+            }}
           />
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <SummaryTile label="إجمالي الكمية" value={fmtNum(summary.totalQuantity)} hint={`${fmtNum(summary.items)} بند مخزون في الصفحة`} tone="primary" />
+          <SummaryTile label="مخزون منخفض" value={fmtNum(summary.lowStock)} hint="عند الحد الأدنى أو أقل" tone={summary.lowStock > 0 ? 'warning' : 'success'} />
+          <SummaryTile label="مخزون سالب" value={fmtNum(summary.negative)} hint="يتطلب جردًا وتسوية" tone={summary.negative > 0 ? 'error' : 'success'} />
+          <SummaryTile label="منتهي الصلاحية" value={fmtNum(summary.expired)} hint="تاريخ الانتهاء مضى" tone={summary.expired > 0 ? 'error' : 'success'} />
+          <SummaryTile label="ينتهي خلال ٣٠ يومًا" value={fmtNum(summary.expiringSoon)} hint="جدّد أو استهلك أولًا" tone={summary.expiringSoon > 0 ? 'warning' : 'success'} />
         </div>
         <div className="overflow-x-auto rounded-warm-lg border">
           <table className="w-full min-w-[680px] text-sm">
@@ -327,7 +427,7 @@ function StockTab({ canExport }: { canExport: boolean }) {
               </tr>
             </thead>
             <tbody>
-              {(levels ?? []).map((l) => (
+              {visible.map((l) => (
                 <tr key={l.id} className="border-b hover:bg-muted/30">
                   <td className="px-3 py-2">{productName(l.productId)}</td>
                   <td className="px-3 py-2">{warehouseName(l.warehouseId)}</td>
@@ -338,6 +438,13 @@ function StockTab({ canExport }: { canExport: boolean }) {
                   <td className="px-3 py-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">{l.batchNumber || l.lotNumber || '-'}</td>
                 </tr>
               ))}
+              {visible.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="px-3 py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    لا توجد بنود مطابقة في هذه الصفحة.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -345,7 +452,7 @@ function StockTab({ canExport }: { canExport: boolean }) {
           page={page}
           hasMore={!!query.data?.hasMore}
           onPageChange={goToPage}
-          note={`عرض ${levels?.length ?? 0} عنصر من مستويات المخزون — حد ${PAGE_SIZE} لكل صفحة`}
+          note={`عرض ${visible.length} من ${levels?.length ?? 0} عنصر في الصفحة — حد ${PAGE_SIZE} لكل صفحة`}
         />
       </div>
     </TabBody>
@@ -354,80 +461,6 @@ function StockTab({ canExport }: { canExport: boolean }) {
 
 /** Rows shown in the planned-vs-actual comparison (the table below lists them all). */
 const COMPARISON_ROWS = 6;
-
-interface ProductionSummary {
-  plannedUnits: number;
-  producedUnits: number;
-  scrappedUnits: number;
-  scrapRatePct: number | null;
-  totalProductionCost: number;
-  costedOrders: number;
-  totalVariance: number;
-  varianceOrders: number;
-}
-
-/**
- * Aggregate the loaded production-orders page. Every figure is derived from
- * fields the order already carries (planned `quantity`, cumulative
- * `producedQuantity` / `scrappedQuantity`, and the cost figures populated on
- * completion) so nothing is invented: when the source field is absent the
- * metric stays unavailable (null / zero orders) instead of a fake zero.
- */
-function summarizeProductionOrders(orders: ProductionOrder[]): ProductionSummary {
-  let plannedUnits = 0;
-  let producedUnits = 0;
-  let scrappedUnits = 0;
-  let totalProductionCost = 0;
-  let costedOrders = 0;
-  let totalVariance = 0;
-  let varianceOrders = 0;
-  for (const order of orders) {
-    plannedUnits += order.quantity ?? 0;
-    producedUnits += order.producedQuantity ?? 0;
-    scrappedUnits += order.scrappedQuantity ?? 0;
-    if (order.totalProductionCost != null) {
-      totalProductionCost += order.totalProductionCost;
-      costedOrders += 1;
-    }
-    if (order.productionVariance != null) {
-      totalVariance += order.productionVariance;
-      varianceOrders += 1;
-    }
-  }
-  const outputBase = producedUnits + scrappedUnits;
-  return {
-    plannedUnits,
-    producedUnits,
-    scrappedUnits,
-    scrapRatePct: outputBase > 0 ? (scrappedUnits / outputBase) * 100 : null,
-    totalProductionCost,
-    costedOrders,
-    totalVariance,
-    varianceOrders,
-  };
-}
-
-const KPI_TONE_CLASS = {
-  primary: 'text-light-primary dark:text-dark-primary',
-  success: 'text-light-success dark:text-dark-success',
-  warning: 'text-light-warning dark:text-dark-warning',
-  error: 'text-light-error dark:text-dark-error',
-  neutral: 'text-light-on-surface dark:text-dark-on-surface',
-} as const;
-
-type KpiTone = keyof typeof KPI_TONE_CLASS;
-
-function WarmKpiCard({ label, value, hint, tone = 'neutral' }: { label: string; value: string; hint: string; tone?: KpiTone }) {
-  return (
-    <div className="rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
-      <p className="mb-gutter-xs font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{label}</p>
-      <p className={`font-warm-mono text-warm-headline-md tabular-nums ${KPI_TONE_CLASS[tone]}`}>
-        <bdi dir="ltr">{value}</bdi>
-      </p>
-      <p className="mt-gutter-xs font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{hint}</p>
-    </div>
-  );
-}
 
 function PlannedVsActualBar({
   orderNumber,
@@ -475,12 +508,20 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
   });
   const { productName } = useReferenceData();
   const orders = query.data?.data;
+  const [search, setSearch] = useState('');
+  const visible = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return orders ?? [];
+    return (orders ?? []).filter((o) =>
+      [o.orderNumber, productName(o.productId), o.status].some((value) => (value ?? '').toLowerCase().includes(term)),
+    );
+  }, [orders, search, productName]);
 
   // Real figures only: the summary aggregates the loaded page of orders, and
   // the comparison pairs each order's planned `quantity` with its cumulative
   // `producedQuantity`.
-  const summary = summarizeProductionOrders(orders ?? []);
-  const comparison = (orders ?? []).slice(0, COMPARISON_ROWS);
+  const summary = summarizeProductionOrders(visible);
+  const comparison = visible.slice(0, COMPARISON_ROWS);
   const varianceLabel =
     summary.varianceOrders > 0
       ? `${summary.totalVariance > 0 ? '+' : summary.totalVariance < 0 ? '-' : ''}${fmtCurrency(Math.abs(summary.totalVariance))}`
@@ -503,35 +544,38 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
         <section aria-labelledby="production-summary-heading" className="space-y-gutter-md">
           <div className="flex flex-wrap items-center justify-between gap-gutter-md">
             <h2 id="production-summary-heading" className="font-warm-headline text-warm-headline-sm">ملخص كفاءة الإنتاج</h2>
-            <button
-              type="button"
-              onClick={() => query.refetch()}
-              disabled={query.isFetching}
-              className="inline-flex min-h-[44px] items-center gap-gutter-xs rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-lg font-warm-label text-warm-label-md text-light-on-surface transition-colors duration-100 hover:bg-light-surface-container-high disabled:opacity-50 dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
-            >
-              تحديث التقرير
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <SearchInput value={search} onChange={setSearch} placeholder="بحث برقم الأمر أو المنتج أو الحالة" label="بحث في أوامر الإنتاج" />
+              <button
+                type="button"
+                onClick={() => query.refetch()}
+                disabled={query.isFetching}
+                className="inline-flex min-h-[44px] items-center gap-gutter-xs rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-lg font-warm-label text-warm-label-md text-light-on-surface transition-colors duration-100 hover:bg-light-surface-container-high disabled:opacity-50 dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
+              >
+                تحديث التقرير
+              </button>
+            </div>
           </div>
           <div className="grid grid-cols-1 gap-gutter-lg sm:grid-cols-2 xl:grid-cols-4">
-            <WarmKpiCard
+            <SummaryTile
               label="إجمالي الوحدات المنتجة"
               value={fmtNum(summary.producedUnits)}
               hint={`من ${fmtNum(summary.plannedUnits)} وحدة مخططة`}
               tone="primary"
             />
-            <WarmKpiCard
+            <SummaryTile
               label="إجمالي قيمة الإنتاج"
               value={summary.costedOrders > 0 ? fmtCurrency(summary.totalProductionCost) : '—'}
               hint={summary.costedOrders > 0 ? `من ${fmtNum(summary.costedOrders)} أمر بتكلفة محتسبة` : 'لا توجد أوامر بتكلفة محتسبة بعد'}
               tone="primary"
             />
-            <WarmKpiCard
+            <SummaryTile
               label="نسبة الهدر والفاقد"
               value={summary.scrapRatePct === null ? '—' : `${fmtNum(summary.scrapRatePct, { maximumFractionDigits: 1 })}%`}
               hint={`وحدات الهدر: ${fmtNum(summary.scrappedUnits)}`}
               tone={summary.scrapRatePct === null ? 'neutral' : summary.scrapRatePct <= 5 ? 'success' : 'warning'}
             />
-            <WarmKpiCard
+            <SummaryTile
               label="انحراف التكلفة المعيارية"
               value={varianceLabel}
               hint="الفرق بين التكلفة الفعلية والمعيارية"
@@ -539,7 +583,7 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
             />
           </div>
           <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            تُحسب المؤشرات من أوامر الإنتاج في الصفحة الحالية (حتى {PAGE_SIZE} أمر).
+            تُحسب المؤشرات من {search.trim() ? 'الأوامر المطابقة للبحث' : 'أوامر الإنتاج'} في الصفحة الحالية (حتى {PAGE_SIZE} أمر).
           </p>
         </section>
 
@@ -579,7 +623,7 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
                   />
                 ))}
               </div>
-              {(orders?.length ?? 0) > COMPARISON_ROWS && (
+              {visible.length > COMPARISON_ROWS && (
                 <p className="pt-gutter-md font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   تُعرض أول {COMPARISON_ROWS} أوامر — بقية الأوامر في الجدول أدناه.
                 </p>
@@ -590,11 +634,22 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
 
         <div className="flex items-center justify-between">
           <h2 className="font-warm-headline text-warm-headline-sm">أوامر الإنتاج</h2>
-          <ExportCsvButton
+          <ReportExportButton
             canExport={canExport}
-            getData={() =>
-              toGovernedReportData(
-                (orders ?? []).map((o) => ({
+            getData={async () => {
+              // Whole result set (with the same search filter as the table),
+              // not the visible page.
+              const { rows, complete } = await collectAllPages((cursor) =>
+                productionService.listProductionOrders({ pageSize: PAGE_SIZE, cursor }),
+              );
+              const term = search.trim().toLowerCase();
+              const filtered = term
+                ? rows.filter((o) =>
+                    [o.orderNumber, productName(o.productId), o.status].some((value) => (value ?? '').toLowerCase().includes(term)),
+                  )
+                : rows;
+              return toGovernedReportData(
+                filtered.map((o) => ({
                   orderNumber: o.orderNumber,
                   product: productName(o.productId),
                   status: o.status,
@@ -627,9 +682,16 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
                   { key: 'createdBy', label: 'أنشئ بواسطة' },
                 ],
                 'production-orders-report',
-                { reportName: 'تقرير أوامر الإنتاج' },
-              )
-            }
+                {
+                  reportName: 'تقرير أوامر الإنتاج',
+                  meta: {
+                    'عدد الصفوف': filtered.length,
+                    ...(term ? { 'البحث': search.trim() } : {}),
+                    ...(complete ? {} : { 'تنبيه': `تم تصدير أول ${filtered.length} أمر فقط (حد القراءة)` }),
+                  },
+                },
+              );
+            }}
           />
         </div>
         <div className="overflow-x-auto rounded-warm-lg border">
@@ -647,7 +709,7 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
               </tr>
             </thead>
             <tbody>
-              {(orders ?? []).map((o) => (
+              {visible.map((o) => (
                 <tr key={o.id} className="border-b hover:bg-muted/30">
                   <td className="px-3 py-2 font-medium">{o.orderNumber}</td>
                   <td className="px-3 py-2">{productName(o.productId)}</td>
@@ -669,6 +731,13 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
                   </td>
                 </tr>
               ))}
+              {visible.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="px-3 py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    لا توجد أوامر مطابقة في هذه الصفحة.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -676,7 +745,7 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
           page={page}
           hasMore={!!query.data?.hasMore}
           onPageChange={goToPage}
-          note={`عرض ${orders?.length ?? 0} أمر — حد ${PAGE_SIZE} لكل صفحة`}
+          note={`عرض ${visible.length} من ${orders?.length ?? 0} أمر في الصفحة — حد ${PAGE_SIZE} لكل صفحة`}
         />
       </div>
     </TabBody>
@@ -707,6 +776,29 @@ function QualityTab({ canExport }: { canExport: boolean }) {
 
   const inspections = inspectionsQuery.data?.data;
   const ncrs = ncrsQuery.data?.data;
+  const [inspectionSearch, setInspectionSearch] = useState('');
+  const [ncrSearch, setNcrSearch] = useState('');
+  const visibleInspections = useMemo(() => {
+    const term = inspectionSearch.trim().toLowerCase();
+    if (!term) return inspections ?? [];
+    return (inspections ?? []).filter((i) =>
+      [i.inspectionNumber, i.inspectionType, i.status, i.result, userNameOf(usersMap, i.inspectorId)]
+        .some((value) => (value ?? '').toLowerCase().includes(term)),
+    );
+  }, [inspections, inspectionSearch, usersMap]);
+  const visibleNcrs = useMemo(() => {
+    const term = ncrSearch.trim().toLowerCase();
+    if (!term) return ncrs ?? [];
+    return (ncrs ?? []).filter((n) =>
+      [n.ncrNumber, n.title, n.severity, n.status, n.source, n.productId ? productName(String(n.productId)) : '']
+        .some((value) => (value ?? '').toLowerCase().includes(term)),
+    );
+  }, [ncrs, ncrSearch, productName]);
+  // The tiles describe exactly the rows the searches leave visible.
+  const qualitySummary = useMemo(
+    () => summarizeQuality(visibleInspections, visibleNcrs),
+    [visibleInspections, visibleNcrs],
+  );
 
   const goInspections = (next: number) => {
     if (next < 0) return;
@@ -732,14 +824,54 @@ function QualityTab({ canExport }: { canExport: boolean }) {
   return (
     <TabBody isLoading={inspectionsQuery.isLoading || ncrsQuery.isLoading} error={inspectionsQuery.error ?? ncrsQuery.error}>
       <div className="space-y-6">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <SummaryTile
+            label="الفحوصات"
+            value={fmtNum(qualitySummary.inspections)}
+            hint={`مقبول ${fmtNum(qualitySummary.pass)} · مرفوض ${fmtNum(qualitySummary.fail)} · مشروط ${fmtNum(qualitySummary.conditional)}`}
+            tone="primary"
+          />
+          <SummaryTile
+            label="فحوصات معلقة"
+            value={fmtNum(qualitySummary.pending)}
+            hint="بانتظار نتيجة"
+            tone={qualitySummary.pending > 0 ? 'warning' : 'success'}
+          />
+          <SummaryTile
+            label="تقارير عدم مطابقة مفتوحة"
+            value={fmtNum(qualitySummary.openNcrs)}
+            hint={`من أصل ${fmtNum(qualitySummary.ncrs)} تقرير في الصفحة`}
+            tone={qualitySummary.openNcrs > 0 ? 'warning' : 'success'}
+          />
+          <SummaryTile
+            label="تقارير حرجة مفتوحة"
+            value={fmtNum(qualitySummary.criticalNcrs)}
+            hint="تحتاج إجراءً تصحيحيًا فوريًا"
+            tone={qualitySummary.criticalNcrs > 0 ? 'error' : 'success'}
+          />
+        </div>
         <div>
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-3">
             <h2 className="font-semibold">الفحوصات</h2>
-            <ExportCsvButton
+            <div className="flex flex-wrap items-center gap-2">
+              <SearchInput value={inspectionSearch} onChange={setInspectionSearch} placeholder="بحث برقم الفحص أو النوع أو النتيجة" label="بحث في الفحوصات" />
+            <ReportExportButton
               canExport={canExport}
-              getData={() =>
-                toGovernedReportData(
-                  ((inspections ?? []) as unknown as Array<Record<string, unknown>>).map((i) => ({
+              getData={async () => {
+                // Whole result set (same search filter as the table), not the
+                // visible page.
+                const { rows, complete } = await collectAllPages((cursor) =>
+                  qualityService.listInspectionsPage({ pageSize: SMALL_PAGE_SIZE, cursor }),
+                );
+                const term = inspectionSearch.trim().toLowerCase();
+                const filtered = term
+                  ? rows.filter((i) =>
+                      [i.inspectionNumber, i.inspectionType, i.status, i.result, userNameOf(usersMap, i.inspectorId)]
+                        .some((value) => (value ?? '').toLowerCase().includes(term)),
+                    )
+                  : rows;
+                return toGovernedReportData(
+                  (filtered as unknown as Array<Record<string, unknown>>).map((i) => ({
                     inspectionNumber: i.inspectionNumber,
                     type: i.inspectionType,
                     status: i.status,
@@ -758,10 +890,18 @@ function QualityTab({ canExport }: { canExport: boolean }) {
                     { key: 'performedDate', label: 'المكتمل' },
                   ],
                   'quality-inspections-report',
-                  { reportName: 'تقرير الفحوصات' },
-                )
-              }
+                  {
+                    reportName: 'تقرير الفحوصات',
+                    meta: {
+                      'عدد الصفوف': filtered.length,
+                      ...(term ? { 'البحث': inspectionSearch.trim() } : {}),
+                      ...(complete ? {} : { 'تنبيه': `تم تصدير أول ${filtered.length} فحص فقط (حد القراءة)` }),
+                    },
+                  },
+                );
+              }}
             />
+            </div>
           </div>
           <div className="overflow-x-auto rounded-warm-lg border">
             <table className="w-full min-w-[680px] text-sm">
@@ -775,7 +915,7 @@ function QualityTab({ canExport }: { canExport: boolean }) {
                 </tr>
               </thead>
               <tbody>
-                {(inspections ?? []).map((i) => (
+                {visibleInspections.map((i) => (
                   <tr key={i.id} className="border-b hover:bg-muted/30">
                     <td className="px-3 py-2 font-medium">{i.inspectionNumber}</td>
                     <td className="px-3 py-2">{i.inspectionType}</td>
@@ -784,6 +924,13 @@ function QualityTab({ canExport }: { canExport: boolean }) {
                     <td className="px-3 py-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">{userNameOf(usersMap, i.inspectorId)}</td>
                   </tr>
                 ))}
+                {visibleInspections.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-3 py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      لا توجد فحوصات مطابقة في هذه الصفحة.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -791,18 +938,32 @@ function QualityTab({ canExport }: { canExport: boolean }) {
             page={inspectionsPage}
             hasMore={!!inspectionsQuery.data?.hasMore}
             onPageChange={goInspections}
-            note={`الفحوصات — حد ${SMALL_PAGE_SIZE} لكل صفحة`}
+            note={`الفحوصات — ${visibleInspections.length} من ${inspections?.length ?? 0} في الصفحة (حد ${SMALL_PAGE_SIZE})`}
           />
         </div>
 
         <div>
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-3">
             <h2 className="font-semibold">NCRs</h2>
-            <ExportCsvButton
+            <div className="flex flex-wrap items-center gap-2">
+              <SearchInput value={ncrSearch} onChange={setNcrSearch} placeholder="بحث برقم التقرير أو العنوان أو الخطورة" label="بحث في تقارير عدم المطابقة" />
+            <ReportExportButton
               canExport={canExport}
-              getData={() =>
-                toGovernedReportData(
-                  ((ncrs ?? []) as unknown as Array<Record<string, unknown>>).map((n) => ({
+              getData={async () => {
+                // Whole result set (same search filter as the table), not the
+                // visible page.
+                const { rows, complete } = await collectAllPages((cursor) =>
+                  qualityService.listNcrsPage({ pageSize: SMALL_PAGE_SIZE, cursor }),
+                );
+                const term = ncrSearch.trim().toLowerCase();
+                const filtered = term
+                  ? rows.filter((n) =>
+                      [n.ncrNumber, n.title, n.severity, n.status, n.source, n.productId ? productName(String(n.productId)) : '']
+                        .some((value) => (value ?? '').toLowerCase().includes(term)),
+                    )
+                  : rows;
+                return toGovernedReportData(
+                  (filtered as unknown as Array<Record<string, unknown>>).map((n) => ({
                     ncrNumber: n.ncrNumber,
                     title: n.title,
                     severity: n.severity,
@@ -825,10 +986,18 @@ function QualityTab({ canExport }: { canExport: boolean }) {
                     { key: 'disposition', label: 'الإجراء' },
                   ],
                   'quality-ncrs-report',
-                  { reportName: 'تقرير حالات عدم المطابقة' },
-                )
-              }
+                  {
+                    reportName: 'تقرير حالات عدم المطابقة',
+                    meta: {
+                      'عدد الصفوف': filtered.length,
+                      ...(term ? { 'البحث': ncrSearch.trim() } : {}),
+                      ...(complete ? {} : { 'تنبيه': `تم تصدير أول ${filtered.length} تقرير فقط (حد القراءة)` }),
+                    },
+                  },
+                );
+              }}
             />
+            </div>
           </div>
           <div className="overflow-x-auto rounded-warm-lg border">
             <table className="w-full min-w-[680px] text-sm">
@@ -842,7 +1011,7 @@ function QualityTab({ canExport }: { canExport: boolean }) {
                 </tr>
               </thead>
               <tbody>
-                {(ncrs ?? []).map((n) => (
+                {visibleNcrs.map((n) => (
                   <tr key={n.id} className="border-b hover:bg-muted/30">
                     <td className="px-3 py-2 font-medium">{n.ncrNumber}</td>
                     <td className="px-3 py-2">{n.title}</td>
@@ -851,6 +1020,13 @@ function QualityTab({ canExport }: { canExport: boolean }) {
                     <td className="px-3 py-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">{n.source}</td>
                   </tr>
                 ))}
+                {visibleNcrs.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-3 py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      لا توجد تقارير مطابقة في هذه الصفحة.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -858,7 +1034,7 @@ function QualityTab({ canExport }: { canExport: boolean }) {
             page={ncrsPage}
             hasMore={!!ncrsQuery.data?.hasMore}
             onPageChange={goNcrs}
-            note={`تقارير عدم المطابقة — حد ${SMALL_PAGE_SIZE} لكل صفحة`}
+            note={`تقارير عدم المطابقة — ${visibleNcrs.length} من ${ncrs?.length ?? 0} في الصفحة (حد ${SMALL_PAGE_SIZE})`}
           />
         </div>
       </div>
@@ -878,6 +1054,16 @@ function ProcurementTab({ canExport }: { canExport: boolean }) {
   const { hasPermission } = useAuthStore();
   const usersMap = useUsersMap(!!hasPermission('users:read'));
   const purchaseOrders = query.data?.data;
+  const [search, setSearch] = useState('');
+  const summary = useMemo(() => summarizePurchaseOrders(purchaseOrders ?? []), [purchaseOrders]);
+  const visible = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return purchaseOrders ?? [];
+    return (purchaseOrders ?? []).filter((po) =>
+      [po.poNumber, supplierName(po.supplierId), po.status, userNameOf(usersMap, po.orderedBy)]
+        .some((value) => (value ?? '').toLowerCase().includes(term)),
+    );
+  }, [purchaseOrders, search, supplierName, usersMap]);
 
   const goToPage = (next: number) => {
     if (next < 0) return;
@@ -893,13 +1079,27 @@ function ProcurementTab({ canExport }: { canExport: boolean }) {
   return (
     <TabBody isLoading={query.isLoading} error={query.error}>
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <h2 className="font-semibold">أوامر الشراء</h2>
-          <ExportCsvButton
+          <div className="flex flex-wrap items-center gap-2">
+            <SearchInput value={search} onChange={setSearch} placeholder="بحث برقم الأمر أو المورد أو الحالة" label="بحث في أوامر الشراء" />
+          <ReportExportButton
             canExport={canExport}
-            getData={() =>
-              toGovernedReportData(
-                (purchaseOrders ?? []).map((po) => ({
+            getData={async () => {
+              // Whole result set (same search filter as the table), not the
+              // visible page.
+              const { rows, complete } = await collectAllPages((cursor) =>
+                procurementService.listPurchaseOrders({ pageSize: PAGE_SIZE, cursor }),
+              );
+              const term = search.trim().toLowerCase();
+              const filtered = term
+                ? rows.filter((po) =>
+                    [po.poNumber, supplierName(po.supplierId), po.status, userNameOf(usersMap, po.orderedBy)]
+                      .some((value) => (value ?? '').toLowerCase().includes(term)),
+                  )
+                : rows;
+              return toGovernedReportData(
+                filtered.map((po) => ({
                   orderNumber: po.poNumber,
                   supplier: supplierName(po.supplierId),
                   status: po.status,
@@ -916,10 +1116,24 @@ function ProcurementTab({ canExport }: { canExport: boolean }) {
                   { key: 'createdBy', label: 'أنشئ بواسطة' },
                 ],
                 'purchase-orders-report',
-                { reportName: 'تقرير أوامر الشراء' },
-              )
-            }
+                {
+                  reportName: 'تقرير أوامر الشراء',
+                  meta: {
+                    'عدد الصفوف': filtered.length,
+                    ...(term ? { 'البحث': search.trim() } : {}),
+                    ...(complete ? {} : { 'تنبيه': `تم تصدير أول ${filtered.length} أمر فقط (حد القراءة)` }),
+                  },
+                },
+              );
+            }}
           />
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <SummaryTile label="قيمة أوامر الشراء" value={fmtCurrency(summary.totalValue)} hint={`${fmtNum(summary.orders)} أمر في الصفحة`} tone="primary" />
+          <SummaryTile label="أوامر مفتوحة" value={fmtNum(summary.open)} hint="لم تُستلم أو تُغلق بعد" tone={summary.open > 0 ? 'warning' : 'success'} />
+          <SummaryTile label="مكتملة" value={fmtNum(summary.completed)} hint="تم استلامها بالكامل" tone="success" />
+          <SummaryTile label="متأخرة عن التسليم" value={fmtNum(summary.overdue)} hint="تجاوزت موعد التسليم المتوقع" tone={summary.overdue > 0 ? 'error' : 'success'} />
         </div>
         <div className="overflow-x-auto rounded-warm-lg border">
           <table className="w-full min-w-[680px] text-sm">
@@ -933,7 +1147,7 @@ function ProcurementTab({ canExport }: { canExport: boolean }) {
               </tr>
             </thead>
             <tbody>
-              {(purchaseOrders ?? []).map((po) => (
+              {visible.map((po) => (
                 <tr key={po.id} className="border-b hover:bg-muted/30">
                   <td className="px-3 py-2 font-medium">{po.poNumber}</td>
                   <td className="px-3 py-2">{supplierName(po.supplierId)}</td>
@@ -942,6 +1156,13 @@ function ProcurementTab({ canExport }: { canExport: boolean }) {
                   <td className="whitespace-nowrap px-3 py-2 text-light-on-surface-variant dark:text-dark-on-surface-variant"><bdi dir="ltr">{po.expectedDelivery?.toDate().toLocaleDateString('ar-EG') ?? '—'}</bdi></td>
                 </tr>
               ))}
+              {visible.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="px-3 py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    لا توجد أوامر شراء مطابقة في هذه الصفحة.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -949,7 +1170,7 @@ function ProcurementTab({ canExport }: { canExport: boolean }) {
           page={page}
           hasMore={!!query.data?.hasMore}
           onPageChange={goToPage}
-          note={`عرض ${purchaseOrders?.length ?? 0} أمر شراء — حد ${PAGE_SIZE} لكل صفحة`}
+          note={`عرض ${visible.length} من ${purchaseOrders?.length ?? 0} أمر شراء في الصفحة — حد ${PAGE_SIZE} لكل صفحة`}
         />
       </div>
     </TabBody>

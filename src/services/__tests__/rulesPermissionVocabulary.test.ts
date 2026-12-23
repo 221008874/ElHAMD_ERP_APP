@@ -29,22 +29,33 @@ const PERMISSION_LITERAL = /'([a-z]+:[a-z]+)'/g;
  *
  * Scoped to the call arguments on purpose: a bare 'a:b' literal scan also picks
  * up module specifiers such as 'node:http'.
+ *
+ * COMMENTS are stripped first. Prose like "a bare `hasPerm('inventory:write')`
+ * let any holder …" contains the call syntax without a guaranteed closing
+ * paren, and an unbalanced one made the depth count swallow every later call —
+ * so a permission that IS consulted could be classified as inert depending on
+ * how the comment around it was worded.
  */
+function stripComments(source: string): string {
+  return source.replace(/\/\/[^\n]*/g, '');
+}
+
 function permissionLiteralsIn(source: string, names: readonly string[]): Set<string> {
+  const text = stripComments(source);
   const found = new Set<string>();
   for (const name of names) {
-    let index = source.indexOf(`${name}(`);
+    let index = text.indexOf(`${name}(`);
     while (index !== -1) {
       const start = index + name.length + 1;
       let depth = 1;
       let i = start;
-      for (; i < source.length && depth > 0; i++) {
-        if (source[i] === '(') depth++;
-        else if (source[i] === ')') depth--;
+      for (; i < text.length && depth > 0; i++) {
+        if (text[i] === '(') depth++;
+        else if (text[i] === ')') depth--;
       }
-      const args = source.slice(start, i - 1);
+      const args = text.slice(start, i - 1);
       for (const match of args.matchAll(PERMISSION_LITERAL)) found.add(match[1]!);
-      index = source.indexOf(`${name}(`, i);
+      index = text.indexOf(`${name}(`, i);
     }
   }
   return found;
@@ -92,6 +103,7 @@ const INERT_BY_DESIGN: Record<string, string> = {
   // Firestore"); company_settings now also admits it for the report letterhead,
   // so it is consulted and the classification was removed.
   'reports:export': 'enforced by the /api/reports/export function, not by Firestore',
+  'users:delete': 'hard deletes are denied in rules; the permission gates the audited soft delete (UsersService.deleteUser) and identity removal through the Admin SDK',
 };
 
 describe('firestore.rules permission vocabulary', () => {
