@@ -1,0 +1,20 @@
+{
+  "$comment": "Read budget for the three fixed scenarios in src/tests/readBudget.scenarios.test.ts. Measured with the test-only in-memory Firestore read meter (src/tests/readMeter.ts): `requests` = SDK I/O calls, `documents` = billable document reads. `before` = Phase 1 starting point measured 2026-12-24. `budget` = regression ceiling (must never exceed the measured Phase 1 starting point). This is NOT a real-project measurement; real-project spot checks are recorded separately in the Phase 1 report.",
+  "capturedAt": "2026-12-24",
+  "environment": "unit-test in-memory Firestore meter",
+  "note": "Phase 1 baseline measured 2026-12-24. `dashboard-load` shows 39 requests vs earlier 38 measurement - this discrepancy is under investigation and may be due to test-mock state differences. Real-project spot-checks recommended before Phase 2 remediation.",
+  "scenarios": {
+    "dashboard-load": {
+      "before": { "requests": 39, "documents": 585 },
+      "budget": { "requests": 39, "documents": 585 }
+    },
+    "accounting-statements": {
+      "before": { "requests": 15, "documents": 703 },
+      "budget": { "requests": 15, "documents": 703 }
+    },
+    "list-navigation": {
+      "before": { "requests": 3, "documents": 52 },
+      "budget": { "requests": 3, "documents": 52 }
+    }
+  }
+}
