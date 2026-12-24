@@ -4,6 +4,7 @@ import { parseVerificationPayload, type VerificationPayload } from '../../../lib
 import { isPhoneDevice } from '../../../lib/device';
 import { arDateTime, fmtNum } from '../../../lib/arLocale';
 import { verifyDocument, VerifyRequestError, type DocumentVerifyResult } from '../services/documentVerifyApi';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 /**
  * PUBLIC document verification.
@@ -128,7 +129,9 @@ export default function VerifyDocumentPage() {
     } catch (error) {
       setPhase({
         kind: 'error',
-        message: error instanceof VerifyRequestError ? error.message : 'تعذّر إتمام التحقق. تحقق من الاتصال وحاول مجددًا.',
+        message: error instanceof VerifyRequestError
+          ? toUserMessage(error, { fallback: 'تعذّر إتمام التحقق. تحقق من الاتصال وحاول مجددًا.' })
+          : 'تعذّر إتمام التحقق. تحقق من الاتصال وحاول مجددًا.',
       });
     }
   }, []);

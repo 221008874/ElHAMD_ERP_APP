@@ -352,9 +352,12 @@ function enumerate(file, crossMap = new Map()) {
       }
     }
     if (current) {
-      let wm;
-      whereRe.lastIndex = 0;
-      while ((wm = whereRe.exec(line))) current.wheres.push({ field: wm[1], op: wm[2] });
+      const isCountLike = /\.\s*(count|countSetup|sum|average|min|max)\s*\(/.test(line);
+      if (!isCountLike) {
+        let wm;
+        whereRe.lastIndex = 0;
+        while ((wm = whereRe.exec(line))) current.wheres.push({ field: wm[1], op: wm[2] });
+      }
       orderByFieldRe.lastIndex = 0;
       let om;
       while ((om = orderByFieldRe.exec(line))) {

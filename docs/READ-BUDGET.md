@@ -251,7 +251,7 @@ make a bucket look better.
 | `src/services/ProcurementService.ts:110` | `getRequisitionsByStatus` | query | ? | status ==, orderBy createdAt | `SINGLE_EQ` |
 | `src/services/ProcurementService.ts:118` | `getPurchaseOrdersByStatus` | query | purchase_orders | status ==, orderBy createdAt | `SINGLE_EQ` |
 | `src/services/ProcurementService.ts:551` | `existingPOs` | query | purchase_orders | requisitionId == | `SINGLE_EQ` |
-| `src/services/ProcurementService.ts:1895` | `getPurchaseReturnsForNcr` | query | ? | ncrId ==, orderBy createdAt | `PARENT_SCOPED` |
+| `src/services/ProcurementService.ts:1912` | `getPurchaseReturnsForNcr` | query | ? | ncrId ==, orderBy createdAt | `PARENT_SCOPED` |
 | `src/services/ProductionCostSummaryService.ts:25` | `orders` | query | ? | status == | `SINGLE_EQ` |
 | `src/services/ProductionCostSummaryService.ts:80` | `orders` | query | ? | status == | `SINGLE_EQ` |
 | `src/services/ProductionService.ts:117` | `getBomsByProduct` | query | boms | productId == | `PARENT_SCOPED` |
@@ -267,7 +267,7 @@ make a bucket look better.
 | `src/services/ProductsService.ts:212` | `openSales` | query | sales_orders | status in | `IN_LIST` |
 | `src/services/ProductsService.ts:220` | `openPos` | query | purchase_orders | status in | `IN_LIST` |
 | `src/services/ProductsService.ts:236` | `openProd` | query | production_orders | status in | `IN_LIST` |
-| `src/services/QualityService.ts:121` | `existing` | query | ? | referenceId == | `SINGLE_EQ` |
+| `src/services/QualityService.ts:120` | `existing` | query | ? | referenceId == | `SINGLE_EQ` |
 | `src/services/RolesService.ts:122` | `readProvisionedUsers` | query | users | deletedAt == | `SINGLE_EQ` |
 | `src/services/RoutingService.ts:234` | `all` | query | production_routings | productId == + status ==, orderBy createdAt | `MULTI` |
 | `src/services/RoutingService.ts:261` | `getRoutingsByProduct` | query | production_routings | productId ==, orderBy createdAt | `PARENT_SCOPED` |
@@ -278,8 +278,8 @@ make a bucket look better.
 | `src/services/SalesService.ts:612` | `getQuotationsByStatus` | query | ? | status == | `SINGLE_EQ` |
 | `src/services/SalesService.ts:694` | `getOrdersByStatus` | query | sales_orders | status == | `SINGLE_EQ` |
 | `src/services/SalesService.ts:735` | `getOrdersByCustomer` | query | sales_orders | customerId == | `PARENT_SCOPED` |
-| `src/services/SalesService.ts:2571` | `getPickListsByDelivery` | query | ? | deliveryId ==, orderBy createdAt | `PARENT_SCOPED` |
-| `src/services/SalesService.ts:3028` | `getSalesReturnsForNcr` | query | ? | ncrId ==, orderBy createdAt | `PARENT_SCOPED` |
+| `src/services/SalesService.ts:2616` | `getPickListsByDelivery` | query | ? | deliveryId ==, orderBy createdAt | `PARENT_SCOPED` |
+| `src/services/SalesService.ts:3073` | `getSalesReturnsForNcr` | query | ? | ncrId ==, orderBy createdAt | `PARENT_SCOPED` |
 | `src/services/SerialNumberService.ts:105` | `getSerialNumbersByLot` | query | serial_numbers | lotNumber ==, orderBy serialNumber | `SINGLE_EQ` |
 | `src/services/SerialNumberService.ts:114` | `getSerialNumbersByProduct` | query | serial_numbers | no filter, orderBy serialNumber | `NO_FILTER` |
 | `src/services/SerialNumberService.ts:121` | `getAvailableSerialNumbers` | query | serial_numbers | productId == + warehouseId == + status == + qualityStatus ==, orderBy serialNumber | `MULTI` |

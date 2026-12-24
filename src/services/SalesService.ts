@@ -1598,6 +1598,44 @@ export class SalesService {
     });
   }
 
+  /**
+   * Snapshot the lot identities carried by each delivery line, keyed by line
+   * index. A delivery consumes the aggregate stock level and the picked
+   * allocations, so the lot/serial numbers are only recoverable from the
+   * document if they are recorded with the completion itself. This snapshot
+   * is what a later return or an audit reads to know which physical units
+   * left.
+   *
+   * Same line order as the delivery items, so index i maps to items[i].
+   */
+  private snapshotDeliveryLotAllocations(
+    items: LineItem[],
+    completed: LineItem[],
+  ): Array<Array<{ lotId: string; quantity: number }>> {
+    return items.map((item, index) => {
+      const allocations = completed[index]?.lotAllocations?.length
+        ? completed[index]!.lotAllocations
+        : item.lotAllocations;
+      if (!allocations || allocations.length === 0) return [];
+      return allocations
+        .filter((allocation) => Number.isFinite(allocation.quantity) && allocation.quantity > 0)
+        .map((allocation) => ({ lotId: allocation.lotId, quantity: allocation.quantity }));
+    });
+  }
+
+  /** Same shape for serial-controlled lines: the serial ids that left. */
+  private snapshotDeliverySerialNumberIds(
+    items: LineItem[],
+    completed: LineItem[],
+  ): string[][] {
+    return items.map((item, index) => {
+      const ids = completed[index]?.serialNumberIds?.length
+        ? completed[index]!.serialNumberIds
+        : item.serialNumberIds;
+      return ids ?? [];
+    });
+  }
+
   async completeDelivery(id: string): Promise<void> {
     await AuthorizationService.requireAllPermissions([
       Permissions.SALES_WRITE,
@@ -2084,6 +2122,13 @@ export class SalesService {
 
         ctx.update(deliveryRef, {
           items: completedDeliveryItems,
+          // t: snapshot the lot and serial identities of this delivery with
+          // the completion itself. The aggregate stock and the pick
+          // allocations were consumed, so without this the only record of
+          // which units left the warehouse would be the movements and the
+          // ledger.
+          lotAllocationsByItem: this.snapshotDeliveryLotAllocations(delivery.items, completedDeliveryItems),
+          serialNumberIdsByItem: this.snapshotDeliverySerialNumberIds(delivery.items, completedDeliveryItems),
           status: 'completed',
           completedBy: ctx.userId,
           completedAt: serverTimestamp(),
