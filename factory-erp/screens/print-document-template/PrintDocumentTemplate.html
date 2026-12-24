@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" class="overflow-x-clip">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>┘à╪╣╪د┘è┘╪ر ╪د┘╪╖╪ذ╪د╪╣╪ر ┘ê╪د┘┘à╪│╪ز┘╪»╪د╪ز ╪د┘╪▒╪│┘à┘è╪ر A4 ظ¤ ELHAMD ERP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <style>
+    /* Self-hosted / system font stack (no external font CDN) */
+    :root {
+      --font-headline: 'Alexandria', 'Noto Sans Arabic', system-ui, -apple-system, 'Segoe UI', Tahoma, Arial, sans-serif;
+      --font-body: 'Noto Sans Arabic', system-ui, -apple-system, 'Segoe UI', Tahoma, Arial, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    body { font-family: var(--font-body); }
+    .font-headline { font-family: var(--font-headline); }
+    .font-mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    [hidden] { display: none !important; }
+
+    /* Print-ready A4 paper dimensions */
+    .a4-portrait { max-width: 794px; }
+    .a4-landscape { max-width: 1123px; }
+
+    /* Black & white photocopy simulation on screen */
+    .bw-mode, .bw-mode * {
+      color: #000000 !important;
+      border-color: #000000 !important;
+      box-shadow: none !important;
+    }
+    .bw-mode { background-color: #FFFFFF !important; }
+    .bw-mode .sheet-band { background-color: #FFFFFF !important; }
+    .bw-mode .sheet-zebra:nth-child(even) { background-color: #F4F4F4 !important; }
+
+    @page { size: A4; margin: 11mm; }
+    @media print {
+      .no-print { display: none !important; }
+      html, body { background: #FFFFFF !important; color: #000000 !important; padding: 0 !important; margin: 0 !important; }
+      .preview-scrim { position: static !important; background: none !important; padding: 0 !important; }
+      .a4-sheet {
+        max-width: none !important;
+        width: 100% !important;
+        border: none !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
+        margin: 0 !important;
+      }
+      .a4-sheet * { color: #000000 !important; border-color: #000000 !important; }
+      .sheet-band { background-color: #FFFFFF !important; }
+      thead { display: table-header-group; }
+      tr { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface min-h-screen overflow-x-clip">
+
+  <!-- Background App Chrome (demonstrates dark-mode app chrome behind the white paper sheet) -->
+  <div class="no-print min-h-screen flex flex-col">
+    <header class="h-16 px-6 border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center font-headline font-bold">╪ص</div>
+        <span class="font-headline font-bold text-title-sm">ELHAMD ERP ظ¤ ┘à╪▒┘â╪▓ ╪د┘╪ز┘é╪د╪▒┘è╪▒ ┘ê╪د┘┘à╪│╪ز┘╪»╪د╪ز ╪د┘╪▒╪│┘à┘è╪ر</span>
+      </div>
+      <div class="flex items-center gap-3">
+        <button type="button" onclick="document.documentElement.classList.toggle('dark')" class="min-h-[44px] px-4 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container font-label text-label-sm inline-flex items-center gap-2">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <span>╪ز╪ذ╪»┘è┘ ┘à╪╕┘ç╪▒ ╪د┘╪ز╪╖╪ذ┘è┘é</span>
+        </button>
+      </div>
+    </header>
+  </div>
+
+  <!-- Modal Scrim Over App Chrome -->
+  <div class="preview-scrim fixed inset-0 z-30 bg-black/60 overflow-y-auto p-3 sm:p-6 flex flex-col items-center">
+    <!-- Centered Preview Panel -->
+    <div class="w-full max-w-[1180px] rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col">
+
+      <!-- Modal Toolbar (all touch targets >= 44px) -->
+      <div class="no-print px-4 sm:px-6 py-3 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3 flex-wrap">
+          <div class="flex flex-col">
+            <div class="flex items-center gap-2">
+              <span id="toolbar-title" class="font-headline font-bold text-title-md">╪»┘╪ز╪▒ ╪د┘╪ث╪│╪ز╪د╪░ ╪د┘╪╣╪د┘à</span>
+              <span class="px-2 py-0.5 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">┘à╪╣╪د┘è┘╪ر ╪د┘╪╖╪ذ╪د╪╣╪ر</span>
+            </div>
+            <span id="toolbar-orient" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">A4 Portrait (210 ├ù 297 mm)</span>
+          </div>
+
+          <!-- Document Family Selector (All 26 Documents) -->
+          <select id="doc-select" onchange="selectDoc(this.value)" aria-label="╪د╪«╪ز╪▒ ╪د┘┘à╪│╪ز┘╪» ╪ث┘ê ╪د┘╪ز┘é╪▒┘è╪▒" class="min-h-[44px] px-3 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-body text-body-sm max-w-[290px]">
+            <optgroup label="╪ث. ╪د┘┘é┘ê╪د╪خ┘à ┘ê╪د┘╪ز┘é╪د╪▒┘è╪▒ ╪د┘┘à╪ص╪د╪│╪ذ┘è╪ر (A4)">
+              <option value="gl">1. ╪»┘╪ز╪▒ ╪د┘╪ث╪│╪ز╪د╪░ ╪د┘╪╣╪د┘à (General Ledger)</option>
+              <option value="tb">2. ┘à┘è╪▓╪د┘ ╪د┘┘à╪▒╪د╪ش╪╣╪ر (Trial Balance)</option>
+              <option value="is">3. ┘é╪د╪خ┘à╪ر ╪د┘╪»╪«┘ (Income Statement)</option>
+              <option value="bs">4. ╪د┘┘à┘è╪▓╪د┘┘è╪ر ╪د┘╪╣┘à┘ê┘à┘è╪ر (Balance Sheet)</option>
+              <option value="cf">5. ╪د┘╪ز╪»┘┘é╪د╪ز ╪د┘┘┘é╪»┘è╪ر (Cash Flow)</option>
+              <option value="ar">6. ╪ث╪╣┘à╪د╪▒ ╪د┘╪░┘à┘à ╪د┘┘à╪»┘è┘╪ر (AR Aging)</option>
+              <option value="ap">7. ╪ث╪╣┘à╪د╪▒ ╪د┘╪░┘à┘à ╪د┘╪»╪د╪خ┘╪ر (AP Aging)</option>
+              <option value="iv">8. ╪ز┘é┘è┘è┘à ╪د┘┘à╪«╪▓┘ê┘ (Inventory Valuation)</option>
+              <option value="vat">9. ┘à┘╪«╪╡ ╪د┘╪╢╪▒┘è╪ذ╪ر (VAT Summary)</option>
+              <option value="dun">10. ╪د┘┘à╪ز╪د╪ذ╪╣╪ر ╪د┘╪ز╪ص╪╡┘è┘┘è╪ر (Dunning)</option>
+              <option value="fx">11. ╪د┘╪ز╪╣╪▒╪╢ ┘┘╪╣┘à┘╪د╪ز (FX Exposure)</option>
+            </optgroup>
+            <optgroup label="╪ذ. ╪د┘╪ز┘é╪د╪▒┘è╪▒ ╪د┘╪ز╪┤╪║┘è┘┘è╪ر (A4 ╪ث┘┘é┘è)">
+              <option value="stk">12. ╪ز┘é╪▒┘è╪▒ ┘à╪│╪ز┘ê┘è╪د╪ز ╪د┘┘à╪«╪▓┘ê┘ (╪ث┘┘é┘è)</option>
+              <option value="mo_rep">13. ╪ز┘é╪▒┘è╪▒ ╪ث┘ê╪د┘à╪▒ ╪د┘╪ح┘╪ز╪د╪ش (╪ث┘┘é┘è)</option>
+              <option value="qc_rep">14. ╪ز┘é╪▒┘è╪▒ ╪د┘┘╪ص┘ê╪╡╪د╪ز (╪ث┘┘é┘è)</option>
+              <option value="ncr_rep">15. ╪ز┘é╪▒┘è╪▒ ╪ص╪د┘╪د╪ز ╪╣╪»┘à ╪د┘┘à╪╖╪د╪ذ┘é╪ر (╪ث┘┘é┘è)</option>
+              <option value="po_rep">16. ╪ز┘é╪▒┘è╪▒ ╪ث┘ê╪د┘à╪▒ ╪د┘╪┤╪▒╪د╪ة (╪ث┘┘é┘è)</option>
+            </optgroup>
+            <optgroup label="╪ش. ╪د┘┘à╪│╪ز┘╪»╪د╪ز ╪د┘╪ز╪ش╪د╪▒┘è╪ر (A4 ╪╣┘à┘ê╪»┘è)">
+              <option value="sinv">17. ┘╪د╪ز┘ê╪▒╪ر ┘à┘ê╪▒╪» (Supplier Invoice)</option>
+              <option value="cinv">18. ┘╪د╪ز┘ê╪▒╪ر ╪╣┘à┘è┘ (Customer Invoice)</option>
+              <option value="pv">19. ╪│┘╪» ╪»┘╪╣ (Payment Voucher)</option>
+              <option value="po">20. ╪ث┘à╪▒ ╪┤╪▒╪د╪ة (Purchase Order)</option>
+              <option value="grn">21. ╪ح╪░┘ ╪د╪│╪ز┘╪د┘à (Goods Receipt)</option>
+              <option value="so">22. ╪ث┘à╪▒ ╪ذ┘è╪╣ (Sales Order)</option>
+              <option value="dn">23. ╪ح╪░┘ ╪ز╪│┘┘è┘à (Delivery Note)</option>
+              <option value="mo">24. ╪ث┘à╪▒ ╪ح┘╪ز╪د╪ش (Production Order)</option>
+              <option value="je">25. ┘é┘è╪» ┘è┘ê┘à┘è╪ر (Journal Entry)</option>
+              <option value="pick">26. ┘é╪د╪خ┘à╪ر ╪ز╪ش┘ç┘è╪▓ (Pick List)</option>
+            </optgroup>
+          </select>
+        </div>
+
+        <!-- Actions: Format Menu + Print + Close -->
+        <div class="flex items-center gap-2 flex-wrap">
+          <button type="button" onclick="toggleBW()" id="btn-bw" class="min-h-[44px] px-3 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm inline-flex items-center gap-1.5">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 0 0 20Z" fill="currentColor"/></svg>
+            <span id="bw-txt">╪ث╪ذ┘è╪╢ ┘ê╪ث╪│┘ê╪»</span>
+          </button>
+
+          <!-- Format Dropdown -->
+          <div class="relative">
+            <button type="button" onclick="toggleFormatMenu(event)" class="min-h-[44px] px-3 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm inline-flex items-center gap-1.5">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>╪ز╪╡╪»┘è╪▒</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="format-menu" hidden class="absolute left-0 mt-1 w-64 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-1.5 z-50 flex flex-col gap-1">
+              <button type="button" onclick="selectFormat('Excel')" class="min-h-[44px] px-3 py-2 rounded-lg text-right hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high flex items-start gap-2.5">
+                <svg class="mt-0.5 shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+                <div><div class="font-label text-label-sm">Excel (.xlsx)</div><div class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">╪ش╪»┘ê┘ ╪ذ┘è╪د┘╪د╪ز ┘à┘╪│┘ّ┘é ╪ذ╪د┘╪╡┘è╪║</div></div>
+              </button>
+              <button type="button" onclick="selectFormat('PDF')" class="min-h-[44px] px-3 py-2 rounded-lg text-right hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high flex items-start gap-2.5">
+                <svg class="mt-0.5 shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                <div><div class="font-label text-label-sm">PDF ╪▒╪│┘à┘è</div><div class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">┘╪│╪«╪ر ╪ث╪▒╪┤┘è┘ ┘à┘ê╪س┘ّ┘é╪ر A4</div></div>
+              </button>
+              <button type="button" onclick="selectFormat('CSV')" class="min-h-[44px] px-3 py-2 rounded-lg text-right hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high flex items-start gap-2.5">
+                <svg class="mt-0.5 shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+                <div><div class="font-label text-label-sm">CSV ╪«╪د┘à</div><div class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">┘é┘è┘à ┘à┘╪╡┘ê┘╪ر ╪ذ┘┘ê╪د╪╡┘ UTF-8</div></div>
+              </button>
+              <button type="button" onclick="selectFormat('╪╖╪ذ╪د╪╣╪ر')" class="min-h-[44px] px-3 py-2 rounded-lg text-right hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high flex items-start gap-2.5">
+                <svg class="mt-0.5 shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                <div><div class="font-label text-label-sm">╪╖╪ذ╪د╪╣╪ر ┘à╪ذ╪د╪┤╪▒╪ر</div><div class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">╪ح╪▒╪│╪د┘ ╪ح┘┘ë ╪د┘╪╖╪د╪ذ╪╣╪ر (A4)</div></div>
+              </button>
+            </div>
+          </div>
+
+          <button type="button" onclick="triggerPrint()" class="min-h-[44px] px-5 rounded-lg bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md inline-flex items-center gap-2">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            <span>╪╖╪ذ╪د╪╣╪ر</span>
+          </button>
+          <a href="../dashboard/Dashboard.html" class="min-h-[44px] px-4 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md inline-flex items-center">╪ح╪║┘╪د┘é</a>
+        </div>
+      </div>
+
+      <!-- State Switcher Strip (Preview States) -->
+      <div class="no-print px-4 sm:px-6 py-2 bg-light-surface-container-low dark:bg-dark-surface-container border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant ml-2">╪ص╪د┘╪ر ╪د┘┘à╪╣╪د┘è┘╪ر:</span>
+          <button type="button" onclick="setPreviewState('normal')" class="min-h-[44px] px-3 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low font-label text-label-sm">╪╣╪د╪»┘è (╪╡┘╪ص╪ر 1)</button>
+          <button type="button" onclick="setPreviewState('page2')" class="min-h-[44px] px-3 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low font-label text-label-sm">╪╡┘╪ص╪ر 2 ┘à┘ 2</button>
+          <button type="button" onclick="setPreviewState('truncated')" class="min-h-[44px] px-3 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low font-label text-label-sm">┘╪╖╪د┘é ┘à┘é╪╖┘ê╪╣</button>
+          <button type="button" onclick="setPreviewState('empty')" class="min-h-[44px] px-3 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low font-label text-label-sm">╪ز┘é╪▒┘è╪▒ ┘╪د╪▒╪║</button>
+        </div>
+        <span id="action-toast" hidden class="font-label text-label-sm text-light-success dark:text-dark-success"></span>
+      </div>
+
+      <!-- Paper Workspace Area -->
+      <div class="p-4 sm:p-8 bg-light-surface-container dark:bg-dark-surface flex justify-center overflow-x-auto">
+        <!-- THE A4 SHEET (Always light paper surface) -->
+        <article id="a4-sheet" class="a4-sheet a4-portrait w-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant rounded-2xl p-6 sm:p-8 flex flex-col gap-5">
+
+          <!-- 1. LETTERHEAD -->
+          <header class="flex flex-wrap items-start justify-between gap-4 pb-4 border-b-2 border-light-on-surface">
+            <!-- Right: Company Mark + Details (one item per line) -->
+            <div class="flex items-start gap-3">
+              <div class="w-12 h-12 rounded-lg border-2 border-light-on-surface bg-light-surface-container-low flex items-center justify-center font-headline font-bold text-headline-md text-light-primary shrink-0" aria-hidden="true">╪ص</div>
+              <div class="flex flex-col text-body-sm leading-snug">
+                <span class="font-headline font-bold text-title-md text-light-on-surface">╪┤╪▒┘â╪ر ╪د┘╪ص┘à╪» ┘┘╪╡┘╪د╪╣╪د╪ز ╪د┘┘ç┘╪»╪│┘è╪ر ┘ê╪د┘┘à╪╣╪»┘┘è╪ر</span>
+                <span class="font-mono text-[11px] text-light-on-surface-variant" dir="ltr">TAX: 310-449-821 ظت CR: 88412</span>
+                <span class="text-[11px] text-light-on-surface-variant">╪د┘┘à┘╪╖┘é╪ر ╪د┘╪╡┘╪د╪╣┘è╪ر ╪د┘╪س╪د┘╪س╪ر B3╪î ╪د┘╪╣╪د╪┤╪▒ ┘à┘ ╪▒┘à╪╢╪د┘</span>
+                <span class="font-mono text-[11px] text-light-on-surface-variant" dir="ltr">+20 55 410 2200 ظت info@elhamd-erp.eg</span>
+              </div>
+            </div>
+            <!-- Left: Document Title + Code + Stamp Chip -->
+            <div class="text-left flex flex-col items-end gap-1 mr-auto">
+              <h1 id="doc-title" class="font-headline font-bold text-headline-sm text-light-on-surface"></h1>
+              <div id="doc-subtitle" class="text-[11px] text-light-on-surface-variant"></div>
+              <div class="flex items-center gap-2 mt-0.5">
+                <span id="doc-code" class="font-mono text-[11px] font-semibold" dir="ltr"></span>
+                <span id="doc-chip" class="px-2.5 py-0.5 rounded-lg border border-light-on-surface bg-light-surface-container-low font-label text-[11px] font-semibold"></span>
+              </div>
+            </div>
+          </header>
+
+          <!-- Truncated Scope Banner (amber inline note) -->
+          <div id="truncated-banner" hidden class="px-3 py-2 rounded-lg border border-light-warning bg-light-warning-container text-light-on-warning-container text-[11px] font-semibold flex items-center gap-2">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="shrink-0" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <span>╪د┘┘╪╖╪د┘é ┘â╪ذ┘è╪▒ ظ¤ ╪╢┘è┘ّ┘é ╪د┘┘╪ز╪▒╪ر ┘╪╣╪▒╪╢ ┘ê╪ز╪╡╪»┘è╪▒ ┘â┘ ╪د┘╪ذ┘è╪د┘╪د╪ز</span>
+          </div>
+
+          <!-- 2. FACTS GRID (two columns of boxed label/value pairs) -->
+          <section id="facts-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <!-- Rendered by JS -->
+          </section>
+
+          <!-- Page 2+ Furniture Indicator -->
+          <div id="page2-banner" hidden class="flex items-center justify-between px-3 py-1.5 rounded-lg border border-light-outline-variant bg-light-surface-container-low text-[11px] font-semibold">
+            <span>╪د╪│╪ز┘â┘à╪د┘ ╪د┘╪ذ┘è╪د┘╪د╪ز ظ¤ ╪ز╪▒┘ê┘è╪│╪ر ╪د┘╪ش╪»┘ê┘ ┘à┘â╪▒╪▒╪ر ╪ز┘┘é╪د╪خ┘è╪د┘ï</span>
+            <span id="page2-counter" class="font-mono" dir="ltr">╪╡┘╪ص╪ر 2 ┘à┘ 2</span>
+          </div>
+
+          <!-- 3. DATA TABLE + 4. TOTALS ROW -->
+          <section class="flex flex-col gap-3">
+            <div class="w-full overflow-x-auto">
+              <table class="w-full border-collapse border border-light-outline text-right">
+                <thead id="doc-thead" class="sheet-band bg-light-surface-container-high">
+                  <!-- Rendered by JS -->
+                </thead>
+                <tbody id="doc-tbody" class="text-[11px] leading-relaxed">
+                  <!-- Rendered by JS -->
+                </tbody>
+                <tfoot id="doc-tfoot" class="text-[12px] leading-normal font-bold">
+                  <!-- Rendered by JS -->
+                </tfoot>
+              </table>
+            </div>
+
+            <!-- TOTALS BOX below-left -->
+            <div class="flex flex-wrap items-start justify-between gap-4">
+              <div id="doc-note-line" class="text-[11px] text-light-on-surface-variant max-w-md"></div>
+              <div id="totals-box" class="w-full sm:w-72 rounded-xl border border-light-on-surface bg-light-surface-container-low p-3 flex flex-col gap-1">
+                <!-- Rendered by JS -->
+              </div>
+            </div>
+          </section>
+
+          <!-- 5. SIGNATURE BLOCK -->
+          <section class="pt-4 border-t-2 border-light-on-surface grid grid-cols-3 gap-6 text-center">
+            <div class="flex flex-col gap-8">
+              <div class="text-[11px] font-semibold text-light-on-surface-variant pt-1 border-t border-light-outline-variant">╪ث╪╡╪»╪▒┘ç</div>
+              <div class="border-b border-dotted border-light-outline pb-1 text-[11px]">Elhamd Owner</div>
+            </div>
+            <div class="flex flex-col gap-8">
+              <div class="text-[11px] font-semibold text-light-on-surface-variant pt-1 border-t border-light-outline-variant">╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒</div>
+              <div class="border-b border-dotted border-light-outline pb-1 font-mono text-[11px]" dir="ltr">2026-12-20 20:28</div>
+            </div>
+            <div class="flex flex-col gap-8">
+              <div class="text-[11px] font-semibold text-light-on-surface-variant pt-1 border-t border-light-outline-variant">╪د┘╪د╪╣╪ز┘à╪د╪» (╪«╪ز┘à ╪ص┘è)</div>
+              <div class="border-b border-dotted border-light-outline pb-1 text-[11px] text-light-on-surface-variant">.................................</div>
+            </div>
+          </section>
+
+          <!-- 6. FOOTER PROOF STRIP -->
+          <footer class="pt-3 border-t border-light-outline-variant flex flex-col gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+              <!-- Right: Audit verification -->
+              <div class="flex items-center gap-1.5 text-[11px] font-bold text-light-success">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>┘à┘┘ê╪س┘┘ّ┘é ┘┘è ╪│╪ش┘ ╪د┘╪ز╪»┘é┘è┘é</span>
+              </div>
+
+              <!-- Middle: Export ID + SHA-256 -->
+              <div class="flex-1 min-w-[200px] text-center">
+                <div class="font-mono text-[10px] font-semibold" dir="ltr">EXP-20261220-4J6GKD</div>
+                <div class="font-mono text-[9px] leading-snug text-light-on-surface-variant break-all" dir="ltr">SHA-256: 8f4e2a9c71b0d3e6f5a12894c0d7e3b2a198f4e2a9c71b0d3e6f5a12894c0d7e</div>
+              </div>
+
+              <!-- Left: 64px QR code + caption -->
+              <div class="flex flex-col items-center gap-1 shrink-0">
+                <div class="p-1 border border-light-on-surface bg-light-surface-container-lowest">
+                  <svg width="64" height="64" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="QR Code">
+                    <rect width="28" height="28" fill="#FFFFFF"/>
+                    <path d="M2 2H10V10H2V2ZM4 4V8H8V4H4ZM18 2H26V10H18V2ZM20 4V8H24V4H20ZM2 18H10V26H2V18ZM4 20V24H8V20H4ZM12 2H16V4H12V2ZM12 6H14V10H12V6ZM14 10H16V14H14V10ZM2 12H6V14H2V12ZM8 12H12V16H8V12ZM18 12H22V14H18V12ZM24 12H26V16H24V12ZM12 16H16V20H12V16ZM18 16H20V20H18V16ZM22 18H26V22H22V18ZM14 22H18V26H14V22ZM20 24H26V26H20V24Z" fill="#000000"/>
+                  </svg>
+                </div>
+                <span class="text-[9px] leading-snug text-light-on-surface-variant">╪د┘à╪│╪ص ╪د┘╪▒┘à╪▓ ┘┘╪ز╪ص┘é┘é</span>
+              </div>
+            </div>
+
+            <!-- 7. Legal Note & Page Counter -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-light-outline-variant text-[9px] leading-snug text-light-on-surface-variant">
+              <span>┘╪د ┘è┘╪╣╪ز╪ذ╪▒ ┘ç╪░╪د ╪د┘┘à╪│╪ز┘╪» ╪╡╪ص┘è╪ص╪د┘ï ┘à╪د ┘┘à ┘è╪╖╪د╪ذ┘é ╪│╪ش┘ ╪د┘╪ز╪»┘é┘è┘é.</span>
+              <span id="footer-page-num" class="font-mono" dir="ltr">╪╡┘╪ص╪ر 1 ┘à┘ 1</span>
+            </div>
+          </footer>
+
+        </article>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const longProductName = '╪╡┘à╪د┘à ╪ز╪ص┘â┘à ┘ç┘è╪»╪▒┘ê┘┘è┘â┘è ╪╣╪د┘┘è ╪د┘╪╢╪║╪╖ ╪س┘╪د╪س┘è ╪د┘┘à╪▒╪د╪ص┘ ┘à╪╡┘┘ê╪╣ ┘à┘ ╪│╪ذ┘è┘â╪ر ╪د┘┘┘ê┘╪د╪░ ╪د┘┘à┘é╪د┘ê┘à ┘┘╪╡╪»╪ث 316L ╪ذ┘é╪╖╪▒ ╪د╪│┘à┘è 100 ┘à┘à ┘à╪╖╪د╪ذ┘é ┘┘┘à┘ê╪د╪╡┘╪د╪ز ╪د┘┘é┘è╪د╪│┘è╪ر ╪د┘╪╡┘╪د╪╣┘è╪ر';
+
+    const bizHeaders = ['┘à', '╪د┘╪╡┘┘', '╪د┘┘â┘à┘è╪ر', '╪د┘┘ê╪ص╪»╪ر', '╪│╪╣╪▒ ╪د┘┘ê╪ص╪»╪ر', '╪د┘╪«╪╡┘à', '╪د┘╪╢╪▒┘è╪ذ╪ر', '╪د┘╪ح╪ش┘à╪د┘┘è'];
+    const bizRows = [
+      ['1', `<span class="block max-w-[200px] truncate" title="${longProductName}">${longProductName}</span>`, '25.00', '┘é╪╖╪╣╪ر', '1,800.00', '0.00', '6,300.00', '51,300.00'],
+      ['2', '╪╡╪د╪ش ┘à╪ش┘┘┘ ╪│╪د╪«┘ ╪│┘à╪د┘â╪ر 2 ┘à┘à ظ¤ ┘┘╪د╪خ┘ ┘é┘è╪د╪│┘è╪ر', '1,500.00', '┘â╪ش┘à', '62.00', '500.00', '12,950.00', '105,450.00'],
+      ['3', '┘à╪▒╪ز╪ش╪╣ ╪«╪╡┘à ┘╪▒┘é ┘ê╪▓┘ ╪┤╪ص┘╪ر ╪▒┘é┘à 412', '-10.00', '┘â╪ش┘à', '62.00', '0.00', '-86.80', '-706.80']
+    ];
+
+    const docs = {
+      gl: {
+        title: '╪»┘╪ز╪▒ ╪د┘╪ث╪│╪ز╪د╪░ ╪د┘╪╣╪د┘à', sub: '┘â╪┤┘ ╪ص╪▒┘â╪ر ╪ز┘╪╡┘è┘┘è ┘┘╪ص╪│╪د╪ذ╪د╪ز', code: 'ACC-RPT-GL-2026', chip: '╪ز┘é╪▒┘è╪▒ ظت 37 ╪╡┘', orient: 'landscape',
+        facts: [['╪د┘┘╪ز╪▒╪ر', '2026-01-01 ظْ 2026-12-20'], ['╪د┘╪ص╪│╪د╪ذ', '1141 ظ¤ ╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à'], ['╪ث╪╡╪»╪▒┘ç', 'Elhamd Owner'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '2026-12-20 20:28']],
+        headers: ['╪▒┘é┘à ╪د┘╪ص╪│╪د╪ذ', '╪د┘╪ص╪│╪د╪ذ', '╪▒┘é┘à ╪د┘┘é┘è╪»', '╪د┘╪ز╪د╪▒┘è╪«', '╪د┘╪ذ┘è╪د┘', '╪د┘┘à╪╡╪»╪▒', '┘┘ê╪╣ ╪د┘┘à╪│╪ز┘╪»', '┘à╪»┘è┘', '╪»╪د╪خ┘', '╪د┘╪▒╪╡┘è╪»'],
+        rows: [
+          ['1141', '╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à', 'JE-2026-0102', '2026-12-01', '╪د╪│╪ز┘╪د┘à ╪┤╪ص┘╪ر ╪╡╪د╪ش ┘à╪ش┘┘┘', '╪د┘┘à╪┤╪ز╪▒┘è╪د╪ز', 'GRN-0291', '93,000.00', '0.00', '93,000.00'],
+          ['1141', '╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à', 'JE-2026-0118', '2026-12-08', '╪╡╪▒┘ ╪«╪د┘à╪د╪ز ┘╪ث┘à╪▒ ╪ح┘╪ز╪د╪ش MO-092', '╪د┘╪ح┘╪ز╪د╪ش', 'MO-092', '0.00', '34,500.00', '58,500.00'],
+          ['1141', '╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à', 'JE-2026-0145', '2026-12-15', '╪ز╪│┘ê┘è╪ر ╪╣╪ش╪▓ ╪ش╪▒╪» ┘╪╣┘┘è', '╪د┘┘à╪«╪▓┘ê┘', 'ADJ-044', '0.00', '60,200.00', '-1,700.00']
+        ],
+        totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '', '', '', '', '', '93,000.00', '94,700.00', '-1,700.00'],
+        totalsBox: [['╪ح╪ش┘à╪د┘┘è ╪د┘┘à╪»┘è┘', '93,000.00'], ['╪ح╪ش┘à╪د┘┘è ╪د┘╪»╪د╪خ┘', '94,700.00'], ['╪د┘╪▒╪╡┘è╪» ╪د┘╪«╪ز╪د┘à┘è', '-1,700.00']],
+        note: '╪د┘╪▒╪╡┘è╪» ╪د┘╪│╪د┘╪ذ ┘è╪╕┘ç╪▒ ┘à╪│╪ذ┘ê┘é╪د┘ï ╪ذ╪ح╪┤╪د╪▒╪ر ╪د┘╪│╪د┘╪ذ ╪د┘┘à╪ز╪╡┘╪ر ╪ذ╪د┘╪ث╪▒┘é╪د┘à.'
+      },
+      tb: {
+        title: '┘à┘è╪▓╪د┘ ╪د┘┘à╪▒╪د╪ش╪╣╪ر', sub: '╪ث╪▒╪╡╪»╪ر ╪د┘╪ص╪│╪د╪ذ╪د╪ز ╪ص╪ز┘ë ╪ز╪د╪▒┘è╪«┘ç', code: 'ACC-RPT-TB-2026', chip: '╪ز┘é╪▒┘è╪▒ ظت 24 ╪╡┘', orient: 'portrait',
+        facts: [['╪د┘┘╪ز╪▒╪ر', '2026-01-01 ظْ 2026-12-20'], ['╪د┘┘à╪│╪ز┘ê┘ë', '╪ص╪│╪د╪ذ╪د╪ز ┘╪▒╪╣┘è╪ر (╪ز┘╪╡┘è┘┘è)'], ['╪ث╪╡╪»╪▒┘ç', 'Elhamd Owner'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '2026-12-20 20:28']],
+        headers: ['╪▒┘é┘à ╪د┘╪ص╪│╪د╪ذ', '╪د┘╪ص╪│╪د╪ذ', '┘à╪»┘è┘', '╪»╪د╪خ┘', '╪د┘╪▒╪╡┘è╪»'],
+        rows: [
+          ['1111', '╪د┘┘┘é╪»┘è╪ر ┘ê╪د┘╪ذ┘┘ê┘â', '1,450,000.00', '620,000.00', '830,000.00'],
+          ['1141', '╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à', '480,000.00', '210,000.00', '270,000.00'],
+          ['2111', '╪د┘┘à┘ê╪▒╪»┘ê┘', '300,000.00', '540,000.00', '-240,000.00'],
+          ['4101', '╪ح┘è╪▒╪د╪»╪د╪ز ╪د┘┘à╪ذ┘è╪╣╪د╪ز', '0.00', '860,000.00', '-860,000.00']
+        ],
+        totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '2,230,000.00', '2,230,000.00', '0.00'],
+        totalsBox: [['╪ح╪ش┘à╪د┘┘è ╪د┘┘à╪»┘è┘', '2,230,000.00'], ['╪ح╪ش┘à╪د┘┘è ╪د┘╪»╪د╪خ┘', '2,230,000.00'], ['╪د┘┘╪▒┘é (╪د┘╪ز┘ê╪د╪▓┘)', '0.00']],
+        note: '╪د┘┘à┘è╪▓╪د┘ ┘à╪ز┘ê╪د╪▓┘ ╪ذ┘╪│╪ذ╪ر 100%.'
+      },
+      is: {
+        title: '┘é╪د╪خ┘à╪ر ╪د┘╪»╪«┘', sub: '╪د┘╪ث╪»╪د╪ة ╪د┘┘à╪د┘┘è ┘┘┘╪ز╪▒╪ر ╪د┘┘à┘╪ز┘ç┘è╪ر', code: 'ACC-RPT-IS-2026', chip: '╪ز┘é╪▒┘è╪▒ ظت 15 ╪ذ┘╪»', orient: 'portrait',
+        facts: [['╪د┘┘╪ز╪▒╪ر', '2026-01-01 ظْ 2026-12-20'], ['╪د┘╪╣┘à┘╪ر', 'EGP ظ¤ ╪د┘╪ش┘┘è┘ç ╪د┘┘à╪╡╪▒┘è'], ['╪ث╪╡╪»╪▒┘ç', 'Elhamd Owner'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '2026-12-20 20:28']],
+        headers: ['╪د┘╪ذ┘╪» / ╪د┘┘é╪│┘à', '╪د┘╪ح┘è╪╢╪د╪ص', '╪د┘┘à╪ذ┘╪║'],
+        rows: [
+          ['╪ح┘è╪▒╪د╪»╪د╪ز ╪د┘┘╪┤╪د╪╖ ╪د┘╪▒╪خ┘è╪│┘è', '┘à╪ذ┘è╪╣╪د╪ز ┘à╪ص┘┘è╪ر ┘ê╪ز╪╡╪»┘è╪▒', '2,850,000.00'],
+          ['╪ز┘â┘┘╪ر ╪د┘┘à╪ذ┘è╪╣╪د╪ز', '┘à┘ê╪د╪» ┘ê╪ث╪ش┘ê╪▒ ┘à╪ذ╪د╪┤╪▒╪ر', '-1,740,000.00'],
+          ['┘à╪ش┘à┘ ╪د┘╪▒╪ذ╪ص (Subtotal)', 'ظ¤', '1,110,000.00'],
+          ['┘à╪╡╪▒┘ê┘╪د╪ز ╪ز╪┤╪║┘è┘┘è╪ر ┘ê╪ح╪»╪د╪▒┘è╪ر', '╪▒┘ê╪د╪ز╪ذ ┘ê╪ح┘ç┘╪د┘â ┘ê╪╡┘è╪د┘╪ر', '-420,000.00'],
+          ['╪ح┘è╪▒╪د╪»╪د╪ز ╪ث╪«╪▒┘ë', '╪╣┘ê╪د╪خ╪» ╪ذ┘┘â┘è╪ر', '35,000.00'],
+          ['┘à╪╡╪▒┘ê┘╪د╪ز ╪ث╪«╪▒┘ë', '┘╪▒┘ê┘é ╪ز┘é┘è┘è┘à ╪╣┘à┘╪د╪ز', '-12,500.00']
+        ],
+        totalsRow: ['╪╡╪د┘┘è ╪د┘╪▒╪ذ╪ص ┘┘┘╪ز╪▒╪ر', '', '712,500.00'],
+        totalsBox: [['╪ح╪ش┘à╪د┘┘è ╪د┘╪ح┘è╪▒╪د╪»╪د╪ز', '2,885,000.00'], ['╪ح╪ش┘à╪د┘┘è ╪د┘╪ز┘â╪د┘┘è┘ ┘ê╪د┘┘à╪╡╪▒┘ê┘╪د╪ز', '-2,172,500.00'], ['╪╡╪د┘┘è ╪د┘╪▒╪ذ╪ص', '712,500.00']],
+        note: '╪ث┘╪╣╪»╪ز ╪د┘┘é╪د╪خ┘à╪ر ┘ê┘┘é ┘à╪╣╪د┘è┘è╪▒ ╪د┘┘à╪ص╪د╪│╪ذ╪ر ╪د┘┘à╪╡╪▒┘è╪ر.'
+      },
+      bs: {
+        title: '╪د┘┘à┘è╪▓╪د┘┘è╪ر ╪د┘╪╣┘à┘ê┘à┘è╪ر', sub: '╪د┘┘à╪▒┘â╪▓ ╪د┘┘à╪د┘┘è ┘â┘à╪د ┘┘è 2026-12-20', code: 'ACC-RPT-BS-2026', chip: '╪ز┘é╪▒┘è╪▒ ظت ┘à╪ز┘ê╪د╪▓┘', orient: 'portrait',
+        facts: [['┘â┘à╪د ┘┘è ╪ز╪د╪▒┘è╪«', '2026-12-20'], ['┘╪ص╪╡ ╪د┘╪ز┘ê╪د╪▓┘', '╪د┘╪ث╪╡┘ê┘ = ╪د┘╪د┘╪ز╪▓╪د┘à╪د╪ز + ╪د┘┘à┘┘â┘è╪ر'], ['╪ث╪╡╪»╪▒┘ç', 'Elhamd Owner'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '2026-12-20 20:28']],
+        headers: ['╪د┘┘é╪│┘à', '╪د┘╪ذ┘╪»', '╪د┘╪▒╪╡┘è╪»'],
+        rows: [
+          ['╪د┘╪ث╪╡┘ê┘', '╪ث╪╡┘ê┘ ┘à╪ز╪»╪د┘ê┘╪ر (┘┘é╪»┘è╪ر ┘ê┘à╪«╪▓┘ê┘ ┘ê╪╣┘à┘╪د╪ة)', '1,920,000.00'],
+          ['╪د┘╪ث╪╡┘ê┘', '╪ث╪╡┘ê┘ ╪س╪د╪ذ╪ز╪ر ╪ذ╪د┘╪╡╪د┘┘è', '2,480,000.00'],
+          ['╪د┘╪د┘╪ز╪▓╪د┘à╪د╪ز', '╪د┘╪ز╪▓╪د┘à╪د╪ز ┘à╪ز╪»╪د┘ê┘╪ر (┘à┘ê╪▒╪»┘ê┘ ┘ê╪╢╪▒╪د╪خ╪ذ)', '1,150,000.00'],
+          ['╪ص┘é┘ê┘é ╪د┘┘à┘┘â┘è╪ر', '╪▒╪ث╪│ ╪د┘┘à╪د┘ ┘ê╪د┘╪ث╪▒╪ذ╪د╪ص ╪د┘┘à╪ص╪ز╪ش╪▓╪ر', '3,250,000.00']
+        ],
+        totalsRow: ['', '┘╪ص╪╡ ╪د┘╪ز┘ê╪د╪▓┘ (╪د┘╪ث╪╡┘ê┘ - ╪د┘╪«╪╡┘ê┘à ┘ê╪د┘┘à┘┘â┘è╪ر)', '0.00'],
+        totalsBox: [['╪ح╪ش┘à╪د┘┘è ╪د┘╪ث╪╡┘ê┘', '4,400,000.00'], ['╪ح╪ش┘à╪د┘┘è ╪د┘╪د┘╪ز╪▓╪د┘à╪د╪ز ┘ê╪ص┘é┘ê┘é ╪د┘┘à┘┘â┘è╪ر', '4,400,000.00'], ['┘╪ص╪╡ ╪د┘╪ز┘ê╪د╪▓┘', '0.00']],
+        note: '╪د┘┘à┘è╪▓╪د┘┘è╪ر ┘à╪ز┘ê╪د╪▓┘╪ر.'
+      },
+      cf: {
+        title: '┘é╪د╪خ┘à╪ر ╪د┘╪ز╪»┘┘é╪د╪ز ╪د┘┘┘é╪»┘è╪ر', sub: '╪د┘╪ث┘╪┤╪╖╪ر ╪د┘╪ز╪┤╪║┘è┘┘è╪ر ┘ê╪د┘╪د╪│╪ز╪س┘à╪د╪▒┘è╪ر ┘ê╪د┘╪ز┘à┘ê┘è┘┘è╪ر', code: 'ACC-RPT-CF-2026', chip: '╪ز┘é╪▒┘è╪▒ ظت 9 ╪ذ┘┘ê╪»', orient: 'portrait',
+        facts: [['╪د┘┘╪ز╪▒╪ر', '2026-01-01 ظْ 2026-12-20'], ['╪د┘╪╖╪▒┘è┘é╪ر', '╪║┘è╪▒ ╪د┘┘à╪ذ╪د╪┤╪▒╪ر'], ['╪ث╪╡╪»╪▒┘ç', 'Elhamd Owner'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '2026-12-20 20:28']],
+        headers: ['╪د┘┘╪┤╪د╪╖', '╪د┘╪ذ┘è╪د┘', '╪د┘╪ز╪»┘┘é ╪د┘┘┘é╪»┘è'],
+        rows: [
+          ['╪د┘╪ث┘╪┤╪╖╪ر ╪د┘╪ز╪┤╪║┘è┘┘è╪ر', '╪╡╪د┘┘è ╪د┘┘┘é╪» ╪د┘┘╪د╪ز╪ش ┘à┘ ╪د┘╪ز╪┤╪║┘è┘', '640,000.00'],
+          ['╪د┘╪ث┘╪┤╪╖╪ر ╪د┘╪د╪│╪ز╪س┘à╪د╪▒┘è╪ر', '╪┤╪▒╪د╪ة ╪ت┘╪د╪ز ┘ê┘à╪╣╪»╪د╪ز ╪«╪╖ B', '-310,000.00'],
+          ['╪د┘╪ث┘╪┤╪╖╪ر ╪د┘╪ز┘à┘ê┘è┘┘è╪ر', '╪│╪»╪د╪» ╪ث┘é╪│╪د╪╖ ╪ز╪│┘ç┘è┘ ╪د╪خ╪ز┘à╪د┘┘è', '-120,000.00']
+        ],
+        totalsRow: ['', '╪╡╪د┘┘è ╪د┘╪ز╪║┘è╪▒ ┘┘è ╪د┘┘┘é╪»┘è╪ر', '210,000.00'],
+        totalsBox: [['╪▒╪╡┘è╪» ╪ث┘ê┘ ╪د┘┘à╪»╪ر', '620,000.00'], ['╪╡╪د┘┘è ╪د┘╪ز╪║┘è╪▒', '210,000.00'], ['╪▒╪╡┘è╪» ╪ت╪«╪▒ ╪د┘┘à╪»╪ر', '830,000.00']],
+        note: ''
+      },
+      ar: {
+        title: '╪ث╪╣┘à╪د╪▒ ╪د┘╪░┘à┘à ╪د┘┘à╪»┘è┘╪ر', sub: '╪ز╪ص┘┘è┘ ╪ث╪▒╪╡╪»╪ر ╪د┘╪╣┘à┘╪د╪ة ╪ص╪│╪ذ ┘╪ز╪▒╪د╪ز ╪د┘╪د╪│╪ز╪ص┘é╪د┘é', code: 'ACC-RPT-AR-2026', chip: '╪ز┘é╪▒┘è╪▒ ظت 18 ╪╣┘à┘è┘', orient: 'landscape',
+        facts: [['╪ز╪د╪▒┘è╪« ╪د┘┘é╪╖╪╣', '2026-12-20'], ['╪د┘┘╪╖╪د┘é', '╪ش┘à┘è╪╣ ╪د┘╪╣┘à┘╪د╪ة ╪د┘┘╪┤╪╖┘è┘'], ['╪ث╪╡╪»╪▒┘ç', 'Elhamd Owner'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '2026-12-20 20:28']],
+        headers: ['╪د┘╪╣┘à┘è┘', '╪د┘┘╪د╪ز┘ê╪▒╪ر', '╪ش╪د╪▒┘è', '1-30 ┘è┘ê┘à', '31-60 ┘è┘ê┘à', '61-90 ┘è┘ê┘à', '+90 ┘è┘ê┘à', '╪د┘╪ح╪ش┘à╪د┘┘è'],
+        rows: [
+          ['┘à╪ش┘à┘ê╪╣╪ر ╪د┘┘┘è┘ ┘┘╪ز╪ش┘ç┘è╪▓╪د╪ز', 'INV-1192', '141,360.00', '0.00', '0.00', '0.00', '0.00', '141,360.00'],
+          ['╪┤╪▒┘â╪ر ╪د┘┘ê╪د╪»┘è ┘┘┘à┘é╪د┘ê┘╪د╪ز', 'INV-1044', '0.00', '52,000.00', '28,500.00', '0.00', '14,200.00', '94,700.00']
+        ],
+        totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '141,360.00', '52,000.00', '28,500.00', '0.00', '14,200.00', '236,060.00'],
+        totalsBox: [['╪د┘╪ش╪د╪▒┘è', '141,360.00'], ['╪د┘┘à╪ز╪ث╪«╪▒ (+30 ┘è┘ê┘à)', '42,700.00'], ['╪ح╪ش┘à╪د┘┘è ╪د┘╪░┘à┘à ╪د┘┘à╪»┘è┘╪ر', '236,060.00']],
+        note: ''
+      },
+      ap: {
+        title: '╪ث╪╣┘à╪د╪▒ ╪د┘╪░┘à┘à ╪د┘╪»╪د╪خ┘╪ر', sub: '╪ز╪ص┘┘è┘ ┘à╪│╪ز╪ص┘é╪د╪ز ╪د┘┘à┘ê╪▒╪»┘è┘', code: 'ACC-RPT-AP-2026', chip: '╪ز┘é╪▒┘è╪▒ ظت 12 ┘à┘ê╪▒╪»', orient: 'landscape',
+        facts: [['╪ز╪د╪▒┘è╪« ╪د┘┘é╪╖╪╣', '2026-12-20'], ['╪د┘┘╪╖╪د┘é', '╪ش┘à┘è╪╣ ╪د┘┘à┘ê╪▒╪»┘è┘'], ['╪ث╪╡╪»╪▒┘ç', 'Elhamd Owner'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '2026-12-20 20:28']],
+        headers: ['╪د┘┘à┘ê╪▒╪»', '╪د┘┘╪د╪ز┘ê╪▒╪ر', '╪ش╪د╪▒┘è', '1-30 ┘è┘ê┘à', '31-60 ┘è┘ê┘à', '61-90 ┘è┘ê┘à', '+90 ┘è┘ê┘à', '╪د┘╪ح╪ش┘à╪د┘┘è'],
+        rows: [
+          ['╪┤╪▒┘â╪ر ╪د┘╪»┘╪ز╪د ┘┘┘à╪╣╪د╪»┘', 'SINV-0881', '148,500.00', '0.00', '0.00', '0.00', '0.00', '148,500.00'],
+          ['┘à╪ج╪│╪│╪ر ╪د┘╪┤╪▒┘é ┘┘┘â┘è┘à╪د┘ê┘è╪د╪ز', 'SINV-0790', '0.00', '35,000.00', '0.00', '0.00', '0.00', '35,000.00']
+        ],
+        totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '148,500.00', '35,000.00', '0.00', '0.00', '0.00', '183,500.00'],
+        totalsBox: [['╪د┘╪ش╪د╪▒┘è', '148,500.00'], ['╪د┘┘à╪│╪ز╪ص┘é', '35,000.00'], ['╪ح╪ش┘à╪د┘┘è ╪د┘╪░┘à┘à ╪د┘╪»╪د╪خ┘╪ر', '183,500.00']],
+        note: ''
+      },
+      iv: {
+        title: '╪ز┘é┘è┘è┘à ╪د┘┘à╪«╪▓┘ê┘', sub: '╪ز┘â┘┘╪ر ╪د┘╪ث╪╡┘╪د┘ ╪ص╪│╪ذ ╪د┘┘à╪│╪ز┘ê╪»╪╣', code: 'ACC-RPT-IV-2026', chip: '╪ز┘é╪▒┘è╪▒ ظت 64 ╪╡┘┘', orient: 'portrait',
+        facts: [['╪ز╪د╪▒┘è╪« ╪د┘╪ز┘é┘è┘è┘à', '2026-12-20'], ['╪╖╪▒┘è┘é╪ر ╪د┘╪ز┘é┘è┘è┘à', '╪د┘┘à╪ز┘ê╪│╪╖ ╪د┘┘à╪▒╪ش╪ص'], ['╪ث╪╡╪»╪▒┘ç', 'Elhamd Owner'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '2026-12-20 20:28']],
+        headers: ['╪د┘╪╡┘┘', '╪د┘┘à╪│╪ز┘ê╪»╪╣', '╪د┘┘â┘à┘è╪ر', '╪ز┘â┘┘╪ر ╪د┘┘ê╪ص╪»╪ر', '╪د┘┘é┘è┘à╪ر'],
+        rows: [
+          [`<span class="block max-w-[200px] truncate" title="${longProductName}">${longProductName}</span>`, 'WH-FG-01', '120.00', '1,150.00', '138,000.00'],
+          ['╪╡╪د╪ش ┘à╪ش┘┘┘ ╪│╪د╪«┘ 2 ┘à┘à', 'WH-RM-01', '1,500.00', '62.00', '93,000.00']
+        ],
+        totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '1,620.00', '', '231,000.00'],
+        totalsBox: [['╪ح╪ش┘à╪د┘┘è ╪د┘┘â┘à┘è╪د╪ز', '1,620.00'], ['╪ح╪ش┘à╪د┘┘è ┘é┘è┘à╪ر ╪د┘┘à╪«╪▓┘ê┘', '231,000.00']],
+        note: ''
+      },
+      vat: {
+        title: '┘à┘╪«╪╡ ╪╢╪▒┘è╪ذ╪ر ╪د┘┘é┘è┘à╪ر ╪د┘┘à╪╢╪د┘╪ر', sub: '╪╢╪▒┘è╪ذ╪ر ╪د┘┘à╪«╪▒╪ش╪د╪ز ┘ê╪د┘┘à╪»╪«┘╪د╪ز ┘ê╪د┘╪╡╪د┘┘è', code: 'ACC-RPT-VAT-2026', chip: '╪ز┘é╪▒┘è╪▒ ظت Q4', orient: 'portrait',
+        facts: [['╪د┘┘╪ز╪▒╪ر ╪د┘╪╢╪▒┘è╪ذ┘è╪ر', '2026-10-01 ظْ 2026-12-20'], ['╪د┘┘╪│╪ذ╪ر', '14%'], ['╪ث╪╡╪»╪▒┘ç', 'Elhamd Owner'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '2026-12-20 20:28']],
+        headers: ['╪د┘╪ذ┘╪» ╪د┘╪╢╪▒┘è╪ذ┘è', '╪╣╪»╪» ╪د┘┘┘ê╪د╪ز┘è╪▒', '╪د┘┘ê╪╣╪د╪ة ╪د┘╪«╪د╪╢╪╣', '┘é┘è┘à╪ر ╪د┘╪╢╪▒┘è╪ذ╪ر'],
+        rows: [
+          ['╪╢╪▒┘è╪ذ╪ر ╪د┘┘à╪«╪▒╪ش╪د╪ز (╪د┘┘à╪ذ┘è╪╣╪د╪ز)', '48', '1,240,000.00', '173,600.00'],
+          ['╪╢╪▒┘è╪ذ╪ر ╪د┘┘à╪»╪«┘╪د╪ز (╪د┘┘à╪┤╪ز╪▒┘è╪د╪ز)', '31', '780,000.00', '-109,200.00']
+        ],
+        totalsRow: ['╪╡╪د┘┘è ╪د┘╪╢╪▒┘è╪ذ╪ر ╪د┘┘à╪│╪ز╪ص┘é╪ر', '79', '', '64,400.00'],
+        totalsBox: [['╪╢╪▒┘è╪ذ╪ر ╪د┘┘à╪«╪▒╪ش╪د╪ز', '173,600.00'], ['╪╢╪▒┘è╪ذ╪ر ╪د┘┘à╪»╪«┘╪د╪ز', '-109,200.00'], ['╪╡╪د┘┘è ╪د┘╪╢╪▒┘è╪ذ╪ر', '64,400.00']],
+        note: ''
+      },
+      dun: {
+        title: '╪ز┘é╪▒┘è╪▒ ╪د┘┘à╪ز╪د╪ذ╪╣╪ر ╪د┘╪ز╪ص╪╡┘è┘┘è╪ر', sub: '╪د┘┘┘ê╪د╪ز┘è╪▒ ╪د┘┘à╪ز╪ث╪«╪▒╪ر ┘ê╪ح╪┤╪╣╪د╪▒╪د╪ز ╪د┘┘à╪╖╪د┘╪ذ╪ر', code: 'ACC-RPT-DUN-2026', chip: '╪ز┘é╪▒┘è╪▒ ظت 7 ┘à╪ز╪ث╪«╪▒╪د╪ز', orient: 'portrait',
+        facts: [['╪ز╪د╪▒┘è╪« ╪د┘┘à╪ز╪د╪ذ╪╣╪ر', '2026-12-20'], ['╪د┘╪ص╪» ╪د┘╪ث╪»┘┘ë ┘┘╪ز╪ث╪«┘è╪▒', '15 ┘è┘ê┘à'], ['╪ث╪╡╪»╪▒┘ç', 'Elhamd Owner'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '2026-12-20 20:28']],
+        headers: ['╪د┘╪╣┘à┘è┘', '╪د┘┘╪د╪ز┘ê╪▒╪ر', '╪د┘╪د╪│╪ز╪ص┘é╪د┘é', '╪ث┘è╪د┘à ╪د┘╪ز╪ث╪«┘è╪▒', '╪د┘╪▒╪╡┘è╪»', '╪ت╪«╪▒ ╪ح╪┤╪╣╪د╪▒'],
+        rows: [
+          ['╪┤╪▒┘â╪ر ╪د┘┘ê╪د╪»┘è ┘┘┘à┘é╪د┘ê┘╪د╪ز', 'INV-1044', '2026-10-15', '<span class="font-bold text-light-error">66 ┘è┘ê┘à (┘à╪ز╪ث╪«╪▒)</span>', '94,700.00', '2026-12-10'],
+          ['┘à╪ج╪│╪│╪ر ╪د┘╪ذ┘╪د╪ة ╪د┘╪ص╪»┘è╪س', 'INV-1102', '2026-11-20', '<span class="font-bold text-light-warning">30 ┘è┘ê┘à (┘à╪ز╪ث╪«╪▒)</span>', '28,400.00', '2026-12-14']
+        ],
+        totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '', '', '123,100.00', ''],
+        totalsBox: [['╪╣╪»╪» ╪د┘┘┘ê╪د╪ز┘è╪▒ ╪د┘┘à╪ز╪ث╪«╪▒╪ر', '2'], ['╪ح╪ش┘à╪د┘┘è ╪د┘╪▒╪╡┘è╪» ╪د┘┘à╪ز╪ث╪«╪▒', '123,100.00']],
+        note: '╪د┘╪ز╪ث╪«┘è╪▒ ┘à┘à┘è╪▓ ╪ذ┘╪╡ ┘ê┘ê╪▓┘ ╪«╪╖ ╪│┘à┘è┘â ┘┘┘ê╪╢┘ê╪ص ╪╣┘╪» ╪د┘╪╖╪ذ╪د╪╣╪ر ╪ذ╪د┘╪ث╪ذ┘è╪╢ ┘ê╪د┘╪ث╪│┘ê╪».'
+      },
+      fx: {
+        title: '╪ز┘é╪▒┘è╪▒ ╪د┘╪ز╪╣╪▒╪╢ ┘┘╪╣┘à┘╪د╪ز ╪د┘╪ث╪ش┘╪ذ┘è╪ر', sub: '┘╪▒┘ê┘é ╪ح╪╣╪د╪»╪ر ╪د┘╪ز┘é┘è┘è┘à ┘┘┘à╪│╪ز╪ص┘é╪د╪ز ┘ê╪د┘╪░┘à┘à', code: 'ACC-RPT-FX-2026', chip: '╪ز┘é╪▒┘è╪▒ ظت 4 ╪╣┘à┘╪د╪ز', orient: 'portrait',
+        facts: [['╪ز╪د╪▒┘è╪« ╪د┘╪ز┘é┘è┘è┘à', '2026-12-20'], ['╪╣┘à┘╪ر ╪د┘╪ث╪│╪د╪│', 'EGP'], ['╪ث╪╡╪»╪▒┘ç', 'Elhamd Owner'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '2026-12-20 20:28']],
+        headers: ['╪د┘╪╣┘à┘╪ر', '╪د┘┘┘ê╪╣', '╪د┘┘à╪ذ┘╪║ ╪د┘╪»┘╪ز╪▒┘è', '╪│╪╣╪▒ ╪د┘┘é┘è╪»', '╪د┘╪│╪╣╪▒ ╪د┘╪ص╪د┘┘è', '┘╪▒┘é ╪د┘╪ز┘é┘è┘è┘à'],
+        rows: [
+          ['USD', 'AP (┘à┘ê╪▒╪»┘ê┘)', '15,000.00', '48.50', '49.20', '-10,500.00'],
+          ['EUR', 'AR (╪╣┘à┘╪د╪ة)', '8,000.00', '51.00', '51.80', '6,400.00']
+        ],
+        totalsRow: ['', '╪╡╪د┘┘è ┘╪▒┘é ╪ح╪╣╪د╪»╪ر ╪د┘╪ز┘é┘è┘è┘à', '', '', '', '-4,100.00'],
+        totalsBox: [['╪ث╪▒╪ذ╪د╪ص ╪ز┘é┘è┘è┘à', '6,400.00'], ['╪«╪│╪د╪خ╪▒ ╪ز┘é┘è┘è┘à', '-10,500.00'], ['╪د┘╪╡╪د┘┘è', '-4,100.00']],
+        note: ''
+      },
+      stk: {
+        title: '╪ز┘é╪▒┘è╪▒ ┘à╪│╪ز┘ê┘è╪د╪ز ╪د┘┘à╪«╪▓┘ê┘', sub: '╪د┘╪ث╪▒╪╡╪»╪ر ┘ê╪د┘╪ص╪»┘ê╪» ╪د┘╪»┘┘è╪د ┘ê╪ز┘ê╪د╪▒┘è╪« ╪د┘╪د┘╪ز┘ç╪د╪ة', code: 'OPS-RPT-STK-2026', chip: '╪ز┘é╪▒┘è╪▒ ظت 82 ╪╡┘┘', orient: 'landscape',
+        facts: [['╪د┘┘à╪│╪ز┘ê╪»╪╣', '╪د┘┘â┘ (WH-MAIN / WH-RM)'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ز┘é╪▒┘è╪▒', '2026-12-20'], ['╪ث╪╡╪»╪▒┘ç', 'Elhamd Owner'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '2026-12-20 20:28']],
+        headers: ['╪▒┘é┘à ╪د┘┘à┘╪ز╪ش', '╪د╪│┘à ╪د┘┘à┘╪ز╪ش', '╪د┘┘à┘ê┘é╪╣', '╪د┘┘â┘à┘è╪ر', '╪د┘╪ص╪» ╪د┘╪ث╪»┘┘ë', '╪د┘╪»┘╪╣╪ر', '╪د┘┘┘ê╪ز', '╪د┘╪د┘╪ز┘ç╪د╪ة'],
+        rows: [
+          ['SKU-RM-402', `<span class="block max-w-[220px] truncate" title="${longProductName}">${longProductName}</span>`, 'A-04-02', '1,500.00', '500.00', 'B-2612', 'LOT-881', '2028-06-30'],
+          ['SKU-RM-415', '╪ث┘┘ê╪د╪ص ╪ث┘┘à┘┘è┘ê┘à 6061-T6 ┘é┘è╪د╪│┘è╪ر', 'B-02-01', '120.00', '200.00', 'B-2611', 'LOT-840', '2027-12-31']
+        ],
+        totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '', '1,620.00', '', '', '', ''],
+        totalsBox: [['╪╣╪»╪» ╪د┘╪ث╪╡┘╪د┘', '2'], ['╪ح╪ش┘à╪د┘┘è ╪د┘┘â┘à┘è╪د╪ز', '1,620.00']],
+        note: ''
+      },
+      mo_rep: {
+        title: '╪ز┘é╪▒┘è╪▒ ╪ث┘ê╪د┘à╪▒ ╪د┘╪ح┘╪ز╪د╪ش', sub: '╪د┘╪ز┘â╪د┘┘è┘ ╪د┘┘╪╣┘┘è╪ر ┘ê╪د┘╪د┘╪ص╪▒╪د┘╪د╪ز', code: 'OPS-RPT-MO-2026', chip: '╪ز┘é╪▒┘è╪▒ ظت 14 ╪ث┘à╪▒', orient: 'landscape',
+        facts: [['╪د┘┘╪ز╪▒╪ر', '2026-12-01 ظْ 2026-12-20'], ['╪د┘┘à╪╡┘╪╣', '╪«╪╖ A & ╪«╪╖ B'], ['╪ث╪╡╪»╪▒┘ç', 'Elhamd Owner'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '2026-12-20 20:28']],
+        headers: ['╪▒┘é┘à ╪د┘╪ث┘à╪▒', '╪د┘┘à┘╪ز╪ش', '╪د┘╪ص╪د┘╪ر', '╪د┘┘â┘à┘è╪ر', '╪د┘┘à┘╪ز╪ش ┘╪╣┘┘è╪د┘ï', '╪ز┘â┘┘╪ر ╪د┘┘ê╪ص╪»╪ر', '┘à┘ê╪د╪»', '╪ث╪ش┘ê╪▒', '╪║┘è╪▒ ┘à╪ذ╪د╪┤╪▒', '╪د┘╪ح╪ش┘à╪د┘┘è', '╪د┘╪د┘╪ص╪▒╪د┘', '╪د┘╪ز╪د╪▒┘è╪«'],
+        rows: [
+          ['MO-2026-092', '╪╡┘à╪د┘à ╪ز╪ص┘â┘à 100mm', '┘à┘â╪ز┘à┘', '100', '100', '1,150.00', '80,000.00', '22,000.00', '13,000.00', '115,000.00', '-2,500.00', '2026-12-18'],
+          ['MO-2026-095', '┘┘╪د┘╪┤╪ر ╪▒╪ذ╪╖ 50mm', '┘é┘è╪» ╪د┘╪ز┘┘┘è╪░', '200', '140', '210.00', '21,000.00', '5,400.00', '3,000.00', '29,400.00', '0.00', '2026-12-20']
+        ],
+        totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '', '300', '240', '', '101,000.00', '27,400.00', '16,000.00', '144,400.00', '-2,500.00', ''],
+        totalsBox: [['╪ح╪ش┘à╪د┘┘è ╪د┘╪ز┘â┘┘╪ر', '144,400.00'], ['╪╡╪د┘┘è ╪د┘╪د┘╪ص╪▒╪د┘', '-2,500.00']],
+        note: ''
+      },
+      qc_rep: {
+        title: '╪ز┘é╪▒┘è╪▒ ┘╪ص┘ê╪╡╪د╪ز ╪د┘╪ش┘ê╪»╪ر', sub: '╪│╪ش┘ ┘╪ص╪╡ ╪د┘┘ê╪د╪▒╪» ┘ê╪د┘╪ح┘╪ز╪د╪ش ╪د┘╪ز╪د┘à', code: 'OPS-RPT-QC-2026', chip: '╪ز┘é╪▒┘è╪▒ ظت 29 ┘╪ص╪╡', orient: 'landscape',
+        facts: [['╪د┘┘╪ز╪▒╪ر', '2026-12-01 ظْ 2026-12-20'], ['┘╪│╪ذ╪ر ╪د┘┘é╪ذ┘ê┘', '96.5%'], ['╪ث╪╡╪»╪▒┘ç', 'Elhamd Owner'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '2026-12-20 20:28']],
+        headers: ['╪▒┘é┘à ╪د┘┘╪ص╪╡', '╪د┘┘à╪▒╪ش╪╣', '╪د┘╪╡┘┘', '╪د┘┘â┘à┘è╪ر ╪د┘┘à┘╪ص┘ê╪╡╪ر', '╪د┘┘à┘é╪ذ┘ê┘', '╪د┘┘à╪▒┘┘ê╪╢', '╪د┘┘╪ز┘è╪ش╪ر', '╪د┘┘à┘╪ز╪┤', '╪د┘╪ز╪د╪▒┘è╪«'],
+        rows: [
+          ['QC-2026-410', 'GRN-0305', '╪╡╪د╪ش ┘à╪ش┘┘┘ 2 ┘à┘à', '1,500', '1,500', '0', '┘à╪╖╪د╪ذ┘é', '┘à. ┘â╪▒┘è┘à ╪ص╪│┘', '2026-12-19'],
+          ['QC-2026-412', 'MO-092', '╪╡┘à╪د┘à ╪ز╪ص┘â┘à 100mm', '100', '98', '2', '┘à┘é╪ذ┘ê┘ ╪ش╪▓╪خ┘è╪د┘ï', '┘à. ┘â╪▒┘è┘à ╪ص╪│┘', '2026-12-20']
+        ],
+        totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '', '1,600', '1,598', '2', '', '', ''],
+        totalsBox: [['╪ح╪ش┘à╪د┘┘è ╪د┘┘à┘╪ص┘ê╪╡', '1,600'], ['╪ح╪ش┘à╪د┘┘è ╪د┘┘à╪▒┘┘ê╪╢', '2']],
+        note: ''
+      },
+      ncr_rep: {
+        title: '╪ز┘é╪▒┘è╪▒ ╪ص╪د┘╪د╪ز ╪╣╪»┘à ╪د┘┘à╪╖╪د╪ذ┘é╪ر (NCR)', sub: '┘à┘╪«╪╡ ╪د┘╪د┘╪ص╪▒╪د┘╪د╪ز ┘ê╪ح╪ش╪▒╪د╪ة╪د╪ز ╪د┘╪ص╪ش╪▒', code: 'OPS-RPT-NCR-2026', chip: '╪ز┘é╪▒┘è╪▒ ظت 6 ╪ص╪د┘╪د╪ز', orient: 'landscape',
+        facts: [['╪د┘┘╪ز╪▒╪ر', '2026-12-01 ظْ 2026-12-20'], ['╪د┘╪ص╪د┘╪د╪ز ╪د┘┘à┘╪ز┘ê╪ص╪ر', '2'], ['╪ث╪╡╪»╪▒┘ç', 'Elhamd Owner'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '2026-12-20 20:28']],
+        headers: ['╪▒┘é┘à NCR', '╪د┘┘à╪╡╪»╪▒', '╪د┘╪╡┘┘', '╪د┘┘â┘à┘è╪ر ╪د┘┘à╪ص╪ش┘ê╪▓╪ر', '╪د┘╪«╪╖┘ê╪▒╪ر', '╪د┘╪ص╪د┘╪ر', '╪د┘┘à╪│╪ج┘ê┘', '╪د┘╪ز╪د╪▒┘è╪«'],
+        rows: [
+          ['NCR-2026-041', '╪د╪│╪ز┘╪د┘à ┘à┘ê╪▒╪»', '╪╡┘à╪د┘à ╪╢╪║╪╖ ╪╣╪د┘┘è', '12', '╪ص╪▒╪ش╪ر', '┘à┘╪ز┘ê╪ص', '┘à. ┘â╪▒┘è┘à ╪ص╪│┘', '2026-12-16'],
+          ['NCR-2026-042', '╪«╪╖ ╪ح┘╪ز╪د╪ش B', '┘┘╪د┘╪┤╪ر ╪▒╪ذ╪╖ 50mm', '5', '┘à╪ز┘ê╪│╪╖╪ر', '┘à╪║┘┘é', '┘à. ╪│╪د╪▒╪ر ╪«╪د┘╪»', '2026-12-18']
+        ],
+        totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '', '17', '', '', '', ''],
+        totalsBox: [['╪ح╪ش┘à╪د┘┘è ╪د┘╪ص╪د┘╪د╪ز', '2'], ['╪د┘┘â┘à┘è╪ر ╪د┘┘à╪ص╪ش┘ê╪▓╪ر', '17']],
+        note: ''
+      },
+      po_rep: {
+        title: '╪ز┘é╪▒┘è╪▒ ╪ث┘ê╪د┘à╪▒ ╪د┘╪┤╪▒╪د╪ة', sub: '┘à╪ز╪د╪ذ╪╣╪ر ╪د┘╪ز┘ê╪▒┘è╪» ┘ê╪ص╪د┘╪د╪ز ╪د┘╪د╪│╪ز┘╪د┘à', code: 'OPS-RPT-PO-2026', chip: '╪ز┘é╪▒┘è╪▒ ظت 19 ╪ث┘à╪▒', orient: 'landscape',
+        facts: [['╪د┘┘╪ز╪▒╪ر', '2026-12-01 ظْ 2026-12-20'], ['╪د┘╪ص╪د┘╪ر', '╪د┘┘â┘'], ['╪ث╪╡╪»╪▒┘ç', 'Elhamd Owner'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '2026-12-20 20:28']],
+        headers: ['╪▒┘é┘à ╪د┘╪ث┘à╪▒', '╪د┘┘à┘ê╪▒╪»', '╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '╪د┘╪ز┘ê╪▒┘è╪» ╪د┘┘à╪ز┘ê┘é╪╣', '╪د┘╪ص╪د┘╪ر', '┘╪│╪ذ╪ر ╪د┘╪د╪│╪ز┘╪د┘à', '╪د┘╪ح╪ش┘à╪د┘┘è'],
+        rows: [
+          ['PO-2026-0418', '╪┤╪▒┘â╪ر ╪د┘╪»┘╪ز╪د ┘┘┘à╪╣╪د╪»┘', '2026-12-19', '2026-12-22', '┘à╪╣╪ز┘à╪»', '0%', '148,500.00'],
+          ['PO-2026-0410', '┘à╪ج╪│╪│╪ر ╪د┘╪┤╪▒┘é ┘┘┘â┘è┘à╪د┘ê┘è╪د╪ز', '2026-12-10', '2026-12-15', '┘à╪│╪ز┘┘à ╪ذ╪د┘┘â╪د┘à┘', '100%', '35,000.00']
+        ],
+        totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '', '', '', '', '183,500.00'],
+        totalsBox: [['╪╣╪»╪» ╪د┘╪ث┘ê╪د┘à╪▒', '2'], ['╪ح╪ش┘à╪د┘┘è ╪د┘┘é┘è┘à╪ر', '183,500.00']],
+        note: ''
+      },
+      // C. Business Documents (17-26, A4 Portrait)
+      sinv: { title: '┘╪د╪ز┘ê╪▒╪ر ┘à┘ê╪▒╪»', sub: '┘à╪│╪ز┘╪» ╪د╪│╪ز╪ص┘é╪د┘é ┘à╪د┘┘è', code: 'SINV-2026-0881', chip: '┘à╪│╪ز┘╪» ظت ┘à╪▒╪ص┘ّ┘', orient: 'portrait', facts: [['╪د┘┘à┘ê╪▒╪»', '╪┤╪▒┘â╪ر ╪د┘╪»┘╪ز╪د ┘┘┘à╪╣╪د╪»┘'], ['╪د┘╪▒┘é┘à ╪د┘╪╢╪▒┘è╪ذ┘è', '310-449-821'], ['╪ث┘à╪▒ ╪د┘╪┤╪▒╪د╪ة', 'PO-2026-0418'], ['╪ز╪د╪▒┘è╪« ╪د┘╪د╪│╪ز╪ص┘é╪د┘é', '2027-01-18']], headers: bizHeaders, rows: bizRows, totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '1,515.00', '', '', '500.00', '19,163.20', '156,043.20'], totalsBox: [['╪د┘╪ح╪ش┘à╪د┘┘è ┘é╪ذ┘ ╪د┘╪╢╪▒┘è╪ذ╪ر', '136,880.00'], ['╪╢╪▒┘è╪ذ╪ر ╪د┘┘é┘è┘à╪ر ╪د┘┘à╪╢╪د┘╪ر', '19,163.20'], ['╪د┘╪ح╪ش┘à╪د┘┘è', '156,043.20']], note: '┘à╪│╪ز┘╪» ╪▒╪│┘à┘è ┘à╪╖╪د╪ذ┘é ┘╪ح╪░┘ ╪د┘╪د╪│╪ز┘╪د┘à.' },
+      cinv: { title: '┘╪د╪ز┘ê╪▒╪ر ╪╣┘à┘è┘ ╪╢╪▒┘è╪ذ┘è╪ر', sub: '┘╪د╪ز┘ê╪▒╪ر ┘à╪ذ┘è╪╣╪د╪ز ┘à╪╣╪ز┘à╪»╪ر', code: 'INV-2026-1192', chip: '┘à╪│╪ز┘╪» ظت ┘à╪▒╪ص┘ّ┘', orient: 'portrait', facts: [['╪د┘╪╣┘à┘è┘', '┘à╪ش┘à┘ê╪╣╪ر ╪د┘┘┘è┘ ┘┘╪ز╪ش┘ç┘è╪▓╪د╪ز'], ['╪د┘╪▒┘é┘à ╪د┘╪╢╪▒┘è╪ذ┘è', '509-221-774'], ['╪ث┘à╪▒ ╪د┘╪ذ┘è╪╣', 'SO-2026-0811'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '2026-12-20']], headers: bizHeaders, rows: bizRows, totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '1,515.00', '', '', '500.00', '19,163.20', '156,043.20'], totalsBox: [['╪د┘╪ح╪ش┘à╪د┘┘è ┘é╪ذ┘ ╪د┘╪╢╪▒┘è╪ذ╪ر', '136,880.00'], ['╪╢╪▒┘è╪ذ╪ر ╪د┘┘é┘è┘à╪ر ╪د┘┘à╪╢╪د┘╪ر', '19,163.20'], ['╪د┘╪ح╪ش┘à╪د┘┘è', '156,043.20']], note: '' },
+      pv: { title: '╪│┘╪» ╪»┘╪╣ / ╪╡╪▒┘ ┘┘é╪»┘è', sub: '╪ح╪س╪ذ╪د╪ز ╪│╪»╪د╪» ┘à╪│╪ز╪ص┘é╪د╪ز', code: 'PAY-2026-0512', chip: '┘à╪│╪ز┘╪» ظت ┘à╪╣╪ز┘à╪»', orient: 'portrait', facts: [['╪د┘┘à╪│╪ز┘┘è╪»', '╪┤╪▒┘â╪ر ╪د┘╪»┘╪ز╪د ┘┘┘à╪╣╪د╪»┘'], ['╪╖╪▒┘è┘é╪ر ╪د┘╪»┘╪╣', '╪ز╪ص┘ê┘è┘ ╪ذ┘┘â┘è CIB'], ['╪د┘╪ص╪│╪د╪ذ', '1112 ظ¤ ╪ذ┘┘â CIB'], ['╪ز╪د╪▒┘è╪« ╪د┘╪»┘╪╣', '2026-12-20']], headers: bizHeaders, rows: bizRows, totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '1,515.00', '', '', '500.00', '19,163.20', '156,043.20'], totalsBox: [['╪د┘┘à╪ذ┘╪║ ╪د┘┘à╪»┘┘ê╪╣', '156,043.20']], note: '' },
+      po: { title: '╪ث┘à╪▒ ╪┤╪▒╪د╪ة ╪▒╪│┘à┘è', sub: '╪╖┘╪ذ ╪ز┘ê╪▒┘è╪» ╪«╪د┘à╪د╪ز ┘ê┘à╪│╪ز┘╪▓┘à╪د╪ز', code: 'PO-2026-0418', chip: '┘à╪│╪ز┘╪» ظت ┘à╪╣╪ز┘à╪»', orient: 'portrait', facts: [['╪د┘┘à┘ê╪▒╪»', '╪┤╪▒┘â╪ر ╪د┘╪»┘╪ز╪د ┘┘┘à╪╣╪د╪»┘'], ['┘â┘ê╪» ╪د┘┘à┘ê╪▒╪»', 'VND-0042'], ['╪ش┘ç╪ر ╪د┘╪ز╪│┘┘è┘à', 'WH-RM-01'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ز┘ê╪▒┘è╪»', '2026-12-22']], headers: bizHeaders, rows: bizRows, totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '1,515.00', '', '', '500.00', '19,163.20', '156,043.20'], totalsBox: [['╪د┘┘à╪ش┘à┘ê╪╣ ╪د┘┘╪▒╪╣┘è', '136,880.00'], ['╪د┘╪╢╪▒┘è╪ذ╪ر (14%)', '19,163.20'], ['╪د┘╪ح╪ش┘à╪د┘┘è', '156,043.20']], note: '┘è╪«╪╢╪╣ ╪د┘╪ز┘ê╪▒┘è╪» ┘┘╪ص╪╡ ╪د┘╪ش┘ê╪»╪ر ╪╣┘╪» ╪د┘╪د╪│╪ز┘╪د┘à.' },
+      grn: { title: '╪ح╪░┘ ╪د╪│╪ز┘╪د┘à ┘à╪«╪▓┘┘è', sub: '╪ح╪س╪ذ╪د╪ز ╪»╪«┘ê┘ ╪ذ╪╢╪د╪╣╪ر ┘┘┘à╪│╪ز┘ê╪»╪╣', code: 'GRN-2026-0305', chip: '┘à╪│╪ز┘╪» ظت ┘à╪│┘â┘ّ┘', orient: 'portrait', facts: [['╪د┘┘à┘ê╪▒╪»', '╪┤╪▒┘â╪ر ╪د┘╪»┘╪ز╪د ┘┘┘à╪╣╪د╪»┘'], ['╪د┘┘à╪│╪ز┘ê╪»╪╣', 'WH-RM-01 ظ¤ ╪د┘╪▒╪خ┘è╪│┘è'], ['╪ث┘à╪▒ ╪د┘╪┤╪▒╪د╪ة', 'PO-2026-0418'], ['╪ز╪د╪▒┘è╪« ╪د┘╪د╪│╪ز┘╪د┘à', '2026-12-20']], headers: bizHeaders, rows: bizRows, totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '1,515.00', '', '', '500.00', '19,163.20', '156,043.20'], totalsBox: [['╪ح╪ش┘à╪د┘┘è ╪د┘┘é┘è┘à╪ر ╪د┘┘à╪│╪ز┘┘à╪ر', '156,043.20']], note: '' },
+      so: { title: '╪ث┘à╪▒ ╪ذ┘è╪╣ ┘à╪ج┘â╪»', sub: '╪ز╪╣┘à┘è╪» ╪ز┘ê╪▒┘è╪» ┘┘╪╣┘à┘è┘', code: 'SO-2026-0811', chip: '┘à╪│╪ز┘╪» ظت ┘é┘è╪» ╪د┘╪ز┘┘┘è╪░', orient: 'portrait', facts: [['╪د┘╪╣┘à┘è┘', '┘à╪ش┘à┘ê╪╣╪ر ╪د┘┘┘è┘ ┘┘╪ز╪ش┘ç┘è╪▓╪د╪ز'], ['╪د┘┘à╪│╪ز┘ê╪»╪╣', 'WH-FG-01'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ز╪│┘┘è┘à', '2026-12-26'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒', '2026-12-20']], headers: bizHeaders, rows: bizRows, totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '1,515.00', '', '', '500.00', '19,163.20', '156,043.20'], totalsBox: [['╪د┘╪ح╪ش┘à╪د┘┘è', '156,043.20']], note: '' },
+      dn: { title: '╪ح╪░┘ ╪ز╪│┘┘è┘à (Delivery Note)', sub: '┘à╪│╪ز┘╪» ╪┤╪ص┘ ┘ê┘à╪║╪د╪»╪▒╪ر ╪ذ╪╢╪د╪╣╪ر', code: 'DN-2026-0640', chip: '┘à╪│╪ز┘╪» ظت ╪ز┘à ╪د┘╪┤╪ص┘', orient: 'portrait', facts: [['╪د┘╪╣┘à┘è┘', '┘à╪ش┘à┘ê╪╣╪ر ╪د┘┘┘è┘ ┘┘╪ز╪ش┘ç┘è╪▓╪د╪ز'], ['╪د┘╪│╪د╪خ┘é / ╪د┘┘╪د┘é┘', '╪ث╪│╪╖┘ê┘ ╪د┘╪┤╪▒┘â╪ر #4'], ['╪ث┘à╪▒ ╪د┘╪ذ┘è╪╣', 'SO-2026-0811'], ['╪ز╪د╪▒┘è╪« ╪د┘╪┤╪ص┘', '2026-12-20']], headers: bizHeaders, rows: bizRows, totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '1,515.00', '', '', '500.00', '19,163.20', '156,043.20'], totalsBox: [['╪ح╪ش┘à╪د┘┘è ╪د┘┘â┘à┘è╪د╪ز', '1,515.00']], note: '' },
+      mo: { title: '╪ث┘à╪▒ ╪ح┘╪ز╪د╪ش ╪ز╪╡┘┘è╪╣┘è', sub: '╪ز╪┤╪║┘è┘ ╪«╪╖ ╪د┘╪ح┘╪ز╪د╪ش', code: 'MO-2026-092', chip: '┘à╪│╪ز┘╪» ظت ┘à╪╣╪ز┘à╪»', orient: 'portrait', facts: [['┘à╪▒┘â╪▓ ╪د┘╪╣┘à┘', '╪«╪╖ ╪د┘╪ز╪ش┘à┘è╪╣ B'], ['┘é╪د╪خ┘à╪ر ╪د┘┘à┘ê╪د╪»', 'BOM-0042'], ['╪د┘┘à╪│╪ز┘ê╪»╪╣ ╪د┘┘ç╪»┘', 'WH-FG-01'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ذ╪»╪ة', '2026-12-20']], headers: bizHeaders, rows: bizRows, totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '1,515.00', '', '', '500.00', '19,163.20', '156,043.20'], totalsBox: [['╪د┘╪ز┘â┘┘╪ر ╪د┘┘à┘é╪»╪▒╪ر', '156,043.20']], note: '' },
+      je: { title: '┘é┘è╪» ┘è┘ê┘à┘è╪ر ┘à╪ص╪د╪│╪ذ┘è', sub: '┘à╪│╪ز┘╪» ╪ز╪▒╪ص┘è┘ ┘é┘è╪» ┘è╪»┘ê┘è/╪ت┘┘è', code: 'JE-2026-1048', chip: '┘à╪│╪ز┘╪» ظت ┘à╪▒╪ص┘ّ┘', orient: 'portrait', facts: [['╪د┘┘╪ز╪▒╪ر ╪د┘┘à╪ص╪د╪│╪ذ┘è╪ر', '2026-12'], ['╪د┘┘à╪╡╪»╪▒', '╪د┘┘à┘ê╪د╪▒╪» ╪د┘╪ذ╪┤╪▒┘è╪ر / ╪د┘╪▒┘ê╪د╪ز╪ذ'], ['╪د┘╪ص╪د┘╪ر', '┘à╪▒╪ص┘'], ['╪ز╪د╪▒┘è╪« ╪د┘┘é┘è╪»', '2026-12-20']], headers: bizHeaders, rows: bizRows, totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '1,515.00', '', '', '500.00', '19,163.20', '156,043.20'], totalsBox: [['╪ح╪ش┘à╪د┘┘è ╪د┘┘é┘è╪»', '156,043.20']], note: '' },
+      pick: { title: '┘é╪د╪خ┘à╪ر ╪ز╪ش┘ç┘è╪▓ ┘ê╪ز╪║┘┘è┘ (Pick List)', sub: '╪ز╪ش┘ç┘è╪▓ ╪د┘╪ث╪╡┘╪د┘ ┘à┘ ╪د┘┘à┘ê╪د┘é╪╣', code: 'PCK-2026-0219', chip: '┘à╪│╪ز┘╪» ظت ╪ش╪د┘ç╪▓ ┘┘╪د┘╪ز┘é╪د╪╖', orient: 'portrait', facts: [['╪ث┘à╪▒ ╪د┘╪ذ┘è╪╣', 'SO-2026-0811'], ['╪د┘┘à╪│╪ز┘ê╪»╪╣', 'WH-FG-01'], ['╪د┘┘à╪│╪ج┘ê┘', '┘à╪ص┘à┘ê╪» ╪»╪▒┘ê┘è╪┤'], ['╪ز╪د╪▒┘è╪« ╪د┘╪ز╪ش┘ç┘è╪▓', '2026-12-20']], headers: bizHeaders, rows: bizRows, totalsRow: ['', '╪د┘╪ح╪ش┘à╪د┘┘è', '1,515.00', '', '', '500.00', '19,163.20', '156,043.20'], totalsBox: [['╪ح╪ش┘à╪د┘┘è ╪د┘┘é╪╖╪╣', '1,515.00']], note: '' }
+    };
+
+    let currentDoc = 'gl';
+    let currentState = 'normal';
+    let bw = false;
+
+    function selectDoc(key) {
+      currentDoc = key;
+      renderSheet();
+    }
+
+    function setPreviewState(st) {
+      currentState = st;
+      renderSheet();
+    }
+
+    function toggleBW() {
+      bw = !bw;
+      document.getElementById('a4-sheet').classList.toggle('bw-mode', bw);
+      document.getElementById('bw-txt').textContent = bw ? '╪د┘┘ê╪╢╪╣ ╪د┘┘à┘┘ê┘' : '╪ث╪ذ┘è╪╢ ┘ê╪ث╪│┘ê╪»';
+    }
+
+    function toggleFormatMenu(ev) {
+      ev.stopPropagation();
+      const m = document.getElementById('format-menu');
+      m.hidden = !m.hidden;
+    }
+    document.addEventListener('click', () => { document.getElementById('format-menu').hidden = true; });
+
+    function selectFormat(fmt) {
+      const t = document.getElementById('action-toast');
+      t.textContent = `╪ز┘à ╪ز╪ش┘ç┘è╪▓ ╪د┘┘à╪│╪ز┘╪» ╪ذ╪╡┘è╪║╪ر ${fmt} (${docs[currentDoc].code}).`;
+      t.hidden = false;
+    }
+
+    function triggerPrint() {
+      selectFormat('╪╖╪ذ╪د╪╣╪ر A4');
+    }
+
+    function renderSheet() {
+      const d = docs[currentDoc];
+      const sheet = document.getElementById('a4-sheet');
+      const isLand = d.orient === 'landscape';
+      sheet.classList.toggle('a4-landscape', isLand);
+      sheet.classList.toggle('a4-portrait', !isLand);
+
+      document.getElementById('toolbar-title').textContent = d.title;
+      document.getElementById('toolbar-orient').textContent = isLand ? 'A4 Landscape (297 ├ù 210 mm)' : 'A4 Portrait (210 ├ù 297 mm)';
+
+      document.getElementById('doc-title').textContent = d.title;
+      document.getElementById('doc-subtitle').textContent = d.sub;
+      document.getElementById('doc-code').textContent = d.code;
+      document.getElementById('doc-chip').textContent = d.chip;
+
+      document.getElementById('truncated-banner').hidden = currentState !== 'truncated';
+      document.getElementById('page2-banner').hidden = currentState !== 'page2';
+      document.getElementById('footer-page-num').textContent = currentState === 'page2' ? '╪╡┘╪ص╪ر 2 ┘à┘ 2' : '╪╡┘╪ص╪ر 1 ┘à┘ 1';
+
+      // Facts Grid
+      document.getElementById('facts-grid').innerHTML = d.facts.map(([lbl, val]) => `
+        <div class="px-3 py-2 rounded-lg border border-light-outline-variant bg-light-surface-container-low">
+          <div class="text-[10px] text-light-on-surface-variant">${lbl}</div>
+          <div class="text-[12px] font-bold mt-0.5" dir="auto">${val}</div>
+        </div>
+      `).join('');
+
+      // Table Header
+      document.getElementById('doc-thead').innerHTML = `
+        <tr>${d.headers.map(h => `<th class="border border-light-outline px-2 py-2 text-[11px] leading-[16px] font-bold text-center whitespace-nowrap">${h}</th>`).join('')}</tr>
+      `;
+
+      // Table Body
+      const tbody = document.getElementById('doc-tbody');
+      const tfoot = document.getElementById('doc-tfoot');
+      if (currentState === 'empty') {
+        tbody.innerHTML = `<tr><td colspan="${d.headers.length}" class="border border-light-outline py-12 text-center text-[12px] font-semibold text-light-on-surface-variant">┘╪د ╪ز┘ê╪ش╪» ╪ذ┘è╪د┘╪د╪ز ┘╪╣╪▒╪╢┘ç╪د</td></tr>`;
+        tfoot.innerHTML = '';
+      } else {
+        tbody.innerHTML = d.rows.map(r => `
+          <tr class="sheet-zebra even:bg-light-surface-container-low">
+            ${r.map(cell => {
+              const str = String(cell);
+              const isNum = /^[-+]?[\d,.\s]+%?$/.test(str.replace(/<[^>]+>/g, ''));
+              const isDate = /^\d{4}-\d{2}-\d{2}$/.test(str);
+              const align = isDate ? 'text-center' : (isNum ? 'text-left font-mono' : 'text-right');
+              const dirAttr = (isNum || isDate) ? 'dir="ltr"' : '';
+              return `<td class="border border-light-outline px-2 py-1.5 ${align}" ${dirAttr}>${cell}</td>`;
+            }).join('')}
+          </tr>
+        `).join('');
+
+        tfoot.innerHTML = `
+          <tr class="sheet-band bg-light-surface-container-high border-t-2 border-double border-light-on-surface">
+            ${d.totalsRow.map(cell => {
+              const isNum = /^[-+]?[\d,.\s]+%?$/.test(String(cell));
+              return `<td class="border border-light-outline px-2 py-2 ${isNum ? 'text-left font-mono' : 'text-right'}" ${isNum ? 'dir="ltr"' : ''}>${cell}</td>`;
+            }).join('')}
+          </tr>
+        `;
+      }
+
+      document.getElementById('doc-note-line').textContent = d.note || '';
+      document.getElementById('totals-box').innerHTML = d.totalsBox.map(([k, v], i, arr) => `
+        <div class="flex justify-between items-center text-[12px] ${i === arr.length - 1 ? 'font-bold pt-1.5 mt-1 border-t border-light-on-surface' : ''}">
+          <span>${k}</span>
+          <span class="font-mono" dir="ltr">${v}</span>
+        </div>
+      `).join('');
+    }
+
+    renderSheet();
+  </script>
+</body>
+</html>

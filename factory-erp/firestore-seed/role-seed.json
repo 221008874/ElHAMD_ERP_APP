@@ -1,0 +1,141 @@
+{
+  "roles": {
+    "admin-role": {
+      "name": "Admin",
+      "description": "Full system access — all permissions granted",
+      "isSystem": true,
+      "isActive": true,
+      "permissions": [
+        "users:read", "users:write", "users:delete",
+        "roles:read", "roles:write",
+        "products:read", "products:write", "products:delete",
+        "categories:read", "categories:write",
+        "suppliers:read", "suppliers:write", "suppliers:delete",
+        "customers:read", "customers:write", "customers:delete",
+        "warehouses:read", "warehouses:write",
+        "locations:read", "locations:write",
+        "inventory:read", "inventory:write", "inventory:transfer",
+        "procurement:read", "procurement:write", "procurement:approve",
+        "production:read", "production:write", "production:approve",
+        "sales:read", "sales:write", "sales:approve",
+        "accounting:read", "accounting:write", "accounting:post",
+        "reports:read", "reports:export",
+        "audit:read",
+        "settings:read", "settings:write",
+        "documents:read", "documents:write",
+        "quality:read", "quality:write",
+        "assets:read", "assets:write",
+        "maintenance:read", "maintenance:write",
+        "hr:read", "hr:write", "hr:approve",
+        "admin:read", "admin:write"
+      ]
+    },
+    "manager-role": {
+      "name": "Manager",
+      "description": "Read everything, write most, no delete, no approve on procurement/production",
+      "isSystem": true,
+      "isActive": true,
+      "permissions": [
+        "users:read",
+        "roles:read",
+        "products:read", "products:write",
+        "categories:read", "categories:write",
+        "suppliers:read", "suppliers:write",
+        "customers:read", "customers:write",
+        "warehouses:read", "warehouses:write",
+        "locations:read", "locations:write",
+        "inventory:read", "inventory:write", "inventory:transfer",
+        "procurement:read", "procurement:write",
+        "production:read", "production:write",
+        "sales:read", "sales:write", "sales:approve",
+        "accounting:read", "accounting:write", "accounting:post",
+        "reports:read", "reports:export",
+        "audit:read",
+        "settings:read", "settings:write",
+        "documents:read", "documents:write",
+        "hr:read", "hr:write", "hr:approve"
+      ]
+    },
+    "viewer-role": {
+      "name": "Viewer",
+      "description": "Read-only access across all modules",
+      "isSystem": true,
+      "isActive": true,
+      "permissions": [
+        "users:read",
+        "roles:read",
+        "products:read",
+        "categories:read",
+        "suppliers:read",
+        "customers:read",
+        "warehouses:read",
+        "locations:read",
+        "inventory:read",
+        "procurement:read",
+        "production:read",
+        "sales:read",
+        "reports:read",
+        "audit:read",
+        "documents:read",
+        "hr:read"
+      ]
+    },
+    "inventory-clerk-role": {
+      "name": "Inventory Clerk",
+      "description": "Full inventory management — stock levels, movements, transfers",
+      "isSystem": true,
+      "isActive": true,
+      "permissions": [
+        "products:read",
+        "warehouses:read",
+        "locations:read",
+        "inventory:read", "inventory:write", "inventory:transfer",
+        "reports:read",
+        "documents:read"
+      ]
+    },
+    "procurement-officer-role": {
+      "name": "Procurement Officer",
+      "description": "Full procurement lifecycle — requisitions, POs, goods receipts, approvals",
+      "isSystem": true,
+      "isActive": true,
+      "permissions": [
+        "products:read",
+        "suppliers:read", "suppliers:write",
+        "warehouses:read",
+        "inventory:read",
+        "procurement:read", "procurement:write", "procurement:approve",
+        "reports:read",
+        "documents:read", "documents:write"
+      ]
+    },
+    "production-supervisor-role": {
+      "name": "Production Supervisor",
+      "description": "Manage BOMs and production orders including approvals",
+      "isSystem": true,
+      "isActive": true,
+      "permissions": [
+        "products:read",
+        "warehouses:read",
+        "inventory:read",
+        "production:read", "production:write", "production:approve",
+        "reports:read",
+        "documents:read", "documents:write"
+      ]
+    },
+    "sales-rep-role": {
+      "name": "Sales Rep",
+      "description": "Manage quotations, sales orders, deliveries, and customer data",
+      "isSystem": true,
+      "isActive": true,
+      "permissions": [
+        "products:read",
+        "customers:read", "customers:write",
+        "inventory:read",
+        "sales:read", "sales:write", "sales:approve",
+        "reports:read",
+        "documents:read", "documents:write"
+      ]
+    }
+  }
+}

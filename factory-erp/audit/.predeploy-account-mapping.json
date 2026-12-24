@@ -1,0 +1,900 @@
+{
+  "generatedAt": "2026-09-29T08:28:32.552Z",
+  "project": "elhamd-erp-b755a",
+  "mode": "READ-ONLY",
+  "counters": {
+    "firestoreReads": 23,
+    "localFileReads": 6,
+    "productionWrites": 0,
+    "productionUpdates": 0,
+    "productionDeletes": 0,
+    "localReportWrites": 0
+  },
+  "inventory": [
+    {
+      "label": "accounts",
+      "count": 40
+    },
+    {
+      "label": "roles",
+      "count": 5
+    },
+    {
+      "label": "users",
+      "count": 4
+    },
+    {
+      "label": "journal entries",
+      "count": 1
+    },
+    {
+      "label": "fiscal periods",
+      "count": 1
+    },
+    {
+      "label": "products",
+      "count": 40
+    },
+    {
+      "label": "suppliers",
+      "count": 2
+    },
+    {
+      "label": "customers",
+      "count": 6
+    },
+    {
+      "label": "purchase orders",
+      "count": 2
+    },
+    {
+      "label": "goods receipts",
+      "count": 3
+    },
+    {
+      "label": "supplier invoices",
+      "count": 0
+    },
+    {
+      "label": "customer invoices",
+      "count": 0
+    },
+    {
+      "label": "sales orders",
+      "count": 0
+    },
+    {
+      "label": "deliveries",
+      "count": 0
+    },
+    {
+      "label": "stock levels",
+      "count": 0
+    },
+    {
+      "label": "BOMs",
+      "count": 1
+    },
+    {
+      "label": "production orders",
+      "count": 0
+    },
+    {
+      "label": "quality inspections",
+      "count": 0
+    },
+    {
+      "label": "assets",
+      "count": 0
+    },
+    {
+      "label": "payments",
+      "count": 0
+    }
+  ],
+  "liveAccountChart": [
+    {
+      "id": "kiRqcLHJBbdb2y1Y61Rm",
+      "code": "1000",
+      "name": "الأصول",
+      "accountType": "asset",
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "j4FHgRyxMKdYMgyPGKhC",
+      "code": "1100",
+      "name": "الأصول المتداولة",
+      "accountType": "asset",
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "YUOvA3l80OYR1ArEGStH",
+      "code": "1110",
+      "name": "النقدية",
+      "accountType": "asset",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "rqpvvWgJ1Yomx9FefAMq",
+      "code": "1120",
+      "name": "البنوك",
+      "accountType": "asset",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "Ep35bqfpWT1Fo0sVvLBa",
+      "code": "1130",
+      "name": "حسابات القبض",
+      "accountType": "asset",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "5YQ9SC1lw2X36TS3yh2o",
+      "code": "1140",
+      "name": "المخزون",
+      "accountType": "asset",
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "80eQsiiyq0JChNlZLA5m",
+      "code": "11401",
+      "name": "مواد التعبئة والتغليف",
+      "accountType": "asset",
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "nBMrm9Uxq9dBgIghg6uq",
+      "code": "1141",
+      "name": "المواد الخام",
+      "accountType": "asset",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "D310EUwrROcD7A0pvaG8",
+      "code": "1145",
+      "name": "المخزون تحت التشغيل (WIP)",
+      "accountType": "asset",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "aVQjFgk5DdgVFid0n331",
+      "code": "1150",
+      "name": "البضائع التامة الصنع",
+      "accountType": "asset",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "3DC66E0rj5BIVYBaLSYR",
+      "code": "1160",
+      "name": "ضريبة القيمة المضافة المدينة",
+      "accountType": "asset",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "KTkT31unw7iuqeT7AWXK",
+      "code": "1220",
+      "name": "الآلات والمعدات",
+      "accountType": "asset",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "EHc8HIKSlUrJwzL29LZE",
+      "code": "1292",
+      "name": "إهلاك الآلات والمعدات",
+      "accountType": "asset",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "1wZ3qeitaTKvEuOsp9ND",
+      "code": "2100",
+      "name": "الخصوم المتداولة",
+      "accountType": "liability",
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "1sRd7VT9cxyXaJWAHeg6",
+      "code": "2110",
+      "name": "حسابات الدفع",
+      "accountType": "liability",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "2qNunSgHxQF7JKySEWq5",
+      "code": "2120",
+      "name": "الاستحقاقات",
+      "accountType": "liability",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "wABKimc8m5M2RMO9XWua",
+      "code": "2130",
+      "name": "ضريبة القيمة المضافة الدائنة",
+      "accountType": "liability",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "1PvQN7CQ2jFbFl7QFqja",
+      "code": "2200",
+      "name": "الخصوم غير المتداولة",
+      "accountType": "liability",
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "H3nMYedoiDqgMptGq4XF",
+      "code": "2210",
+      "name": "القروض طويلة الأجل",
+      "accountType": "liability",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "JCb2AxJvB5UKi6gjLWF1",
+      "code": "3000",
+      "name": "حقوق الملكية",
+      "accountType": "equity",
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "hesd3YwJ2wtBmpo4d1ej",
+      "code": "3200",
+      "name": "الأرباح المحتجزة",
+      "accountType": "equity",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "BQyHJ9khRlCtMepJSOm3",
+      "code": "4000",
+      "name": "الإيرادات",
+      "accountType": "revenue",
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "ktKAnOYOuoEzxIkVXRZP",
+      "code": "4100",
+      "name": "إيرادات المبيعات",
+      "accountType": "revenue",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "5Le42VrEiHoEKAfX0oPd",
+      "code": "5000",
+      "name": "المصروفات",
+      "accountType": "expense",
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "bseoSi9aAwSX1rCcnuf1",
+      "code": "5100",
+      "name": "تكلفة البضاعة المباعة",
+      "accountType": "expense",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "0fpuyZrrNamSZyQzi6aj",
+      "code": "53003",
+      "name": "رواتب المشرفين",
+      "accountType": "expense",
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "BTaXkUhXxSIVM0OQFIz8",
+      "code": "5400",
+      "name": "الإيجار والمرافق",
+      "accountType": "expense",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "9y5X6uB09NkLdZEVg7J9",
+      "code": "54001",
+      "name": "ايجار المصنع",
+      "accountType": "expense",
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "5322kktRsNan9NhY7UrK",
+      "code": "54002",
+      "name": "كهرباء ومياه",
+      "accountType": "expense",
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "9FqQ83T27wHgsSxMfoJX",
+      "code": "54004",
+      "name": "انترنت واتصالات",
+      "accountType": "expense",
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "FsXzTPvDHbuU0TTeUcTZ",
+      "code": "54005",
+      "name": "خدمات ومرافق اخري",
+      "accountType": "expense",
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "Hj1VzSZOHpKplhIot3sz",
+      "code": "5500",
+      "name": "مصروفات التصنيع",
+      "accountType": "expense",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "AidaAyueFt5rquED8whR",
+      "code": "55002",
+      "name": "أجور صناعية غير مباشرة",
+      "accountType": "expense",
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "7VY2DLpQmJ7KcshdEC7S",
+      "code": "55003",
+      "name": "كهرباء ومياه للمصنع",
+      "accountType": "expense",
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "1jAwOIxJMhP8z1JMDu3S",
+      "code": "55004",
+      "name": "صيانة المصنع",
+      "accountType": "expense",
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "8w8Tm9ZTes6K3aF8FQuF",
+      "code": "55006",
+      "name": "مصروفات صناعية اخري",
+      "accountType": "expense",
+      "isGroup": true,
+      "allowPosting": false,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "3xBGmVSx0DJ5b4Gzvoq8",
+      "code": "5600",
+      "name": "البواقي الإنتاجية",
+      "accountType": "expense",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "AvIhBSINRPYQPRJjHd8F",
+      "code": "5700",
+      "name": "فروقات التكلفة الإنتاجية",
+      "accountType": "expense",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "0XRyzV5JvwlyjKTimKor",
+      "code": "5800",
+      "name": "مصروف الإهلاك",
+      "accountType": "expense",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    },
+    {
+      "id": "4XIwyTeSElOqSnYTwCiF",
+      "code": "5900",
+      "name": "خسارة التخلص من الأصول",
+      "accountType": "expense",
+      "isGroup": false,
+      "allowPosting": true,
+      "isActive": true,
+      "deletedAt": null
+    }
+  ],
+  "codeEvidence": [
+    {
+      "oldId": "1sRd7VT9cxyXaJWAHeg6",
+      "code": "2110",
+      "name": "حسابات الدفع",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: account_balances/1sRd7VT9cxyXaJWAHeg6_PRODWF2-20260928-v9cwd-fp"
+    },
+    {
+      "oldId": "nBMrm9Uxq9dBgIghg6uq",
+      "code": "1141",
+      "name": "المواد الخام",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: account_balances/nBMrm9Uxq9dBgIghg6uq_PRODWF2-20260928-v9cwd-fp"
+    },
+    {
+      "oldId": "RzLoBsRAXPoMpgFtrR8j",
+      "code": "53004",
+      "name": "أجور العماله غير المباشرة",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/0EWskpyY3aSTSxjR5kqN (action=create, timestamp=2026-09-22T11:35:38.125Z)"
+    },
+    {
+      "oldId": "pOLHOcPs0RxCnXdbkqVD",
+      "code": "55001",
+      "name": "مواد غير مباشرة",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/2E1v7ueVZfoKXMJ4zwiR (action=create, timestamp=2026-09-22T11:21:17.870Z)"
+    },
+    {
+      "oldId": "8w8Tm9ZTes6K3aF8FQuF",
+      "code": "55006",
+      "name": "مصروفات صناعية اخري",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/2QgsSSY01pBwyzitbPja (action=create, timestamp=2026-09-22T11:27:41.415Z)"
+    },
+    {
+      "oldId": "wABKimc8m5M2RMO9XWua",
+      "code": "2130",
+      "name": "ضريبة القيمة المضافة الدائنة",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/4gVyqKLfjHAyofNY00nF (action=create, timestamp=2026-09-21T09:44:39.730Z)"
+    },
+    {
+      "oldId": "jVjOAyybskmwG1T3Ssmn",
+      "code": "1200",
+      "name": "الأصول غير المتداولة",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/4yj8ZNzfoOuMDtckgOjS (action=create, timestamp=2026-09-21T09:44:12.530Z)"
+    },
+    {
+      "oldId": "1PvQN7CQ2jFbFl7QFqja",
+      "code": "2200",
+      "name": "الخصوم غير المتداولة",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/966Z7lqAPUHlVCE98phU (action=create, timestamp=2026-09-21T09:44:15.301Z)"
+    },
+    {
+      "oldId": "D310EUwrROcD7A0pvaG8",
+      "code": "1145",
+      "name": "المخزون تحت التشغيل (WIP)",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/9V3UrPSYijNS4S20g7Hb (action=create, timestamp=2026-09-21T09:44:42.390Z)"
+    },
+    {
+      "oldId": "j4FHgRyxMKdYMgyPGKhC",
+      "code": "1100",
+      "name": "الأصول المتداولة",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/AjxQaY3Lam6jnX30KkUY (action=create, timestamp=2026-09-21T09:44:11.491Z)"
+    },
+    {
+      "oldId": "AvIhBSINRPYQPRJjHd8F",
+      "code": "5700",
+      "name": "فروقات التكلفة الإنتاجية",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/CJyMVUkMFqvtyoI2OG6m (action=create, timestamp=2026-09-21T09:44:24.302Z)"
+    },
+    {
+      "oldId": "3DC66E0rj5BIVYBaLSYR",
+      "code": "1160",
+      "name": "ضريبة القيمة المضافة المدينة",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/CXOexcBEKyRSJHnRI4zE (action=create, timestamp=2026-09-21T09:44:31.034Z)"
+    },
+    {
+      "oldId": "H3nMYedoiDqgMptGq4XF",
+      "code": "2210",
+      "name": "القروض طويلة الأجل",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/F3BehI8yhLb0gaAXY9oZ (action=create, timestamp=2026-09-21T09:44:40.558Z)"
+    },
+    {
+      "oldId": "vK6KoXAlvTgeCpEVdldO",
+      "code": "1291",
+      "name": "إهلاك المباني",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/F8Q0GU9Q9Y6DyVKeHKKX (action=create, timestamp=2026-09-21T09:44:34.994Z)"
+    },
+    {
+      "oldId": "bDRnxUzpiTs4GEJmjyok",
+      "code": "53006",
+      "name": "تأمينات اجتماعية",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/FrzUULr9MVeiIYen7WLJ (action=create, timestamp=2026-09-22T11:37:14.561Z)"
+    },
+    {
+      "oldId": "JCb2AxJvB5UKi6gjLWF1",
+      "code": "3000",
+      "name": "حقوق الملكية",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/ImHQB1f4I3aVz1yLwOg2 (action=create, timestamp=2026-09-21T09:44:08.264Z)"
+    },
+    {
+      "oldId": "1wZ3qeitaTKvEuOsp9ND",
+      "code": "2100",
+      "name": "الخصوم المتداولة",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/Iy4TNaKqSwnG6AECLgPI (action=create, timestamp=2026-09-21T09:44:14.468Z)"
+    },
+    {
+      "oldId": "EHc8HIKSlUrJwzL29LZE",
+      "code": "1292",
+      "name": "إهلاك الآلات والمعدات",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/JnjCBpWYZsLRZKMJV1z8 (action=create, timestamp=2026-09-21T09:44:35.955Z)"
+    },
+    {
+      "oldId": "1jAwOIxJMhP8z1JMDu3S",
+      "code": "55004",
+      "name": "صيانة المصنع",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/KMJ0aV2rjSCUPXwsRFFl (action=create, timestamp=2026-09-22T11:25:28.702Z)"
+    },
+    {
+      "oldId": "nRm7mitvDd7Yl2DxxNm3",
+      "code": "21101",
+      "name": "الموردون",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/KrsEsmS9fxcqmX1HqR2i (action=create, timestamp=2026-09-22T11:13:17.136Z)"
+    },
+    {
+      "oldId": "5322kktRsNan9NhY7UrK",
+      "code": "54002",
+      "name": "كهرباء ومياه",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/LI5JIvJcNu10UATAeMH7 (action=create, timestamp=2026-09-22T11:38:32.094Z)"
+    },
+    {
+      "oldId": "Q4cJANrinLfeSgKXBKs0",
+      "code": "1290",
+      "name": "إهلاك الأصول الثابتة",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/LNJjBZ2lIMpWjQrOOu91 (action=create, timestamp=2026-09-21T09:44:13.520Z)"
+    },
+    {
+      "oldId": "TPS6LWdHpfsbILf62uTQ",
+      "code": "3100",
+      "name": "رأس المال",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/O81op5EpfnrOQF9cYTDn (action=create, timestamp=2026-09-21T09:44:16.177Z)"
+    },
+    {
+      "oldId": "Ep35bqfpWT1Fo0sVvLBa",
+      "code": "1130",
+      "name": "حسابات القبض",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/PN3KUp7Hoe2h8GEIqMBa (action=create, timestamp=2026-09-21T09:44:29.219Z)"
+    },
+    {
+      "oldId": "AidaAyueFt5rquED8whR",
+      "code": "55002",
+      "name": "أجور صناعية غير مباشرة",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/y2qWxHEhBBbviV46WuPd (action=create, timestamp=2026-09-22T11:23:27.090Z)"
+    },
+    {
+      "oldId": "uhOAPEjoa99qNvpNuc2L",
+      "code": "53001",
+      "name": "أجور العمال المباشرة",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/yxF6NXQYBLdKoDLuDkbR (action=create, timestamp=2026-09-22T11:32:43.193Z)"
+    },
+    {
+      "oldId": "5YQ9SC1lw2X36TS3yh2o",
+      "code": "1140",
+      "name": "المخزون",
+      "source": "production-pre-fiscal-reconstruct-20260928T102826Z.json :: audit_logs/zfbGl56Zuq5gG02LKDF5 (action=create, timestamp=2026-09-21T09:44:30.208Z)"
+    }
+  ],
+  "recoveredCodesAbsentFromLiveChart": [
+    {
+      "code": "1200",
+      "oldId": "jVjOAyybskmwG1T3Ssmn",
+      "name": "الأصول غير المتداولة"
+    },
+    {
+      "code": "1290",
+      "oldId": "Q4cJANrinLfeSgKXBKs0",
+      "name": "إهلاك الأصول الثابتة"
+    },
+    {
+      "code": "1291",
+      "oldId": "vK6KoXAlvTgeCpEVdldO",
+      "name": "إهلاك المباني"
+    },
+    {
+      "code": "21101",
+      "oldId": "nRm7mitvDd7Yl2DxxNm3",
+      "name": "الموردون"
+    },
+    {
+      "code": "3100",
+      "oldId": "TPS6LWdHpfsbILf62uTQ",
+      "name": "رأس المال"
+    },
+    {
+      "code": "53001",
+      "oldId": "uhOAPEjoa99qNvpNuc2L",
+      "name": "أجور العمال المباشرة"
+    },
+    {
+      "code": "53004",
+      "oldId": "RzLoBsRAXPoMpgFtrR8j",
+      "name": "أجور العماله غير المباشرة"
+    },
+    {
+      "code": "53006",
+      "oldId": "bDRnxUzpiTs4GEJmjyok",
+      "name": "تأمينات اجتماعية"
+    },
+    {
+      "code": "55001",
+      "oldId": "pOLHOcPs0RxCnXdbkqVD",
+      "name": "مواد غير مباشرة"
+    }
+  ],
+  "accountReferences": {
+    "total": 20,
+    "present": 18,
+    "mappedByCode": 0,
+    "unresolved": 0,
+    "ambiguous": 0,
+    "notConfigured": 2,
+    "fields": [
+      {
+        "field": "defaultCashAccountId",
+        "configuredId": "YUOvA3l80OYR1ArEGStH",
+        "status": "PRESENT",
+        "presentId": "YUOvA3l80OYR1ArEGStH",
+        "presentCode": "1110",
+        "presentName": "النقدية"
+      },
+      {
+        "field": "defaultBankAccountId",
+        "configuredId": "rqpvvWgJ1Yomx9FefAMq",
+        "status": "PRESENT",
+        "presentId": "rqpvvWgJ1Yomx9FefAMq",
+        "presentCode": "1120",
+        "presentName": "البنوك"
+      },
+      {
+        "field": "defaultReceivablesAccountId",
+        "configuredId": "Ep35bqfpWT1Fo0sVvLBa",
+        "status": "PRESENT",
+        "presentId": "Ep35bqfpWT1Fo0sVvLBa",
+        "presentCode": "1130",
+        "presentName": "حسابات القبض"
+      },
+      {
+        "field": "defaultPayablesAccountId",
+        "configuredId": "1sRd7VT9cxyXaJWAHeg6",
+        "status": "PRESENT",
+        "presentId": "1sRd7VT9cxyXaJWAHeg6",
+        "presentCode": "2110",
+        "presentName": "حسابات الدفع"
+      },
+      {
+        "field": "defaultInventoryAccountId",
+        "configuredId": "nBMrm9Uxq9dBgIghg6uq",
+        "status": "PRESENT",
+        "presentId": "nBMrm9Uxq9dBgIghg6uq",
+        "presentCode": "1141",
+        "presentName": "المواد الخام"
+      },
+      {
+        "field": "defaultRetainedEarningsAccountId",
+        "configuredId": "hesd3YwJ2wtBmpo4d1ej",
+        "status": "PRESENT",
+        "presentId": "hesd3YwJ2wtBmpo4d1ej",
+        "presentCode": "3200",
+        "presentName": "الأرباح المحتجزة"
+      },
+      {
+        "field": "defaultRevenueAccountId",
+        "configuredId": "ktKAnOYOuoEzxIkVXRZP",
+        "status": "PRESENT",
+        "presentId": "ktKAnOYOuoEzxIkVXRZP",
+        "presentCode": "4100",
+        "presentName": "إيرادات المبيعات"
+      },
+      {
+        "field": "defaultCostOfGoodsSoldAccountId",
+        "configuredId": "bseoSi9aAwSX1rCcnuf1",
+        "status": "PRESENT",
+        "presentId": "bseoSi9aAwSX1rCcnuf1",
+        "presentCode": "5100",
+        "presentName": "تكلفة البضاعة المباعة"
+      },
+      {
+        "field": "defaultWorkInProgressAccountId",
+        "configuredId": "D310EUwrROcD7A0pvaG8",
+        "status": "PRESENT",
+        "presentId": "D310EUwrROcD7A0pvaG8",
+        "presentCode": "1145",
+        "presentName": "المخزون تحت التشغيل (WIP)"
+      },
+      {
+        "field": "defaultFinishedGoodsAccountId",
+        "configuredId": "aVQjFgk5DdgVFid0n331",
+        "status": "PRESENT",
+        "presentId": "aVQjFgk5DdgVFid0n331",
+        "presentCode": "1150",
+        "presentName": "البضائع التامة الصنع"
+      },
+      {
+        "field": "defaultLaborClearingAccountId",
+        "configuredId": "YUOvA3l80OYR1ArEGStH",
+        "status": "PRESENT",
+        "presentId": "YUOvA3l80OYR1ArEGStH",
+        "presentCode": "1110",
+        "presentName": "النقدية"
+      },
+      {
+        "field": "defaultManufacturingOverheadAccountId",
+        "configuredId": "Hj1VzSZOHpKplhIot3sz",
+        "status": "PRESENT",
+        "presentId": "Hj1VzSZOHpKplhIot3sz",
+        "presentCode": "5500",
+        "presentName": "مصروفات التصنيع"
+      },
+      {
+        "field": "defaultScrapAccountId",
+        "configuredId": "3xBGmVSx0DJ5b4Gzvoq8",
+        "status": "PRESENT",
+        "presentId": "3xBGmVSx0DJ5b4Gzvoq8",
+        "presentCode": "5600",
+        "presentName": "البواقي الإنتاجية"
+      },
+      {
+        "field": "defaultProductionVarianceAccountId",
+        "configuredId": "AvIhBSINRPYQPRJjHd8F",
+        "status": "PRESENT",
+        "presentId": "AvIhBSINRPYQPRJjHd8F",
+        "presentCode": "5700",
+        "presentName": "فروقات التكلفة الإنتاجية"
+      },
+      {
+        "field": "defaultAccumulatedDepreciationAccountId",
+        "configuredId": null,
+        "status": "NOT_CONFIGURED"
+      },
+      {
+        "field": "defaultDepreciationExpenseAccountId",
+        "configuredId": "0XRyzV5JvwlyjKTimKor",
+        "status": "PRESENT",
+        "presentId": "0XRyzV5JvwlyjKTimKor",
+        "presentCode": "5800",
+        "presentName": "مصروف الإهلاك"
+      },
+      {
+        "field": "defaultDisposalGainLossAccountId",
+        "configuredId": "4XIwyTeSElOqSnYTwCiF",
+        "status": "PRESENT",
+        "presentId": "4XIwyTeSElOqSnYTwCiF",
+        "presentCode": "5900",
+        "presentName": "خسارة التخلص من الأصول"
+      },
+      {
+        "field": "defaultVatReceivableAccountId",
+        "configuredId": "3DC66E0rj5BIVYBaLSYR",
+        "status": "PRESENT",
+        "presentId": "3DC66E0rj5BIVYBaLSYR",
+        "presentCode": "1160",
+        "presentName": "ضريبة القيمة المضافة المدينة"
+      },
+      {
+        "field": "defaultVatPayableAccountId",
+        "configuredId": "wABKimc8m5M2RMO9XWua",
+        "status": "PRESENT",
+        "presentId": "wABKimc8m5M2RMO9XWua",
+        "presentCode": "2130",
+        "presentName": "ضريبة القيمة المضافة الدائنة"
+      },
+      {
+        "field": "defaultExchangeGainLossAccountId",
+        "configuredId": null,
+        "status": "NOT_CONFIGURED"
+      }
+    ]
+  },
+  "roleDecisionSheet": {
+    "present": true,
+    "adminRole": {
+      "hasExplicitDecision": false,
+      "detail": "NO. `admin-role` is named in the roleId population table (2 uitest accounts hold the claim) and in the seed table as \"42 permissions, everything except admin:*\", but the sheet's own Section 9 \"Revised ask\" -- the section that actually requests approval -- asks for `manager-role` and `inventory-clerk-role` only, and marks `admin-role` as \"only if you keep the test accounts\". No decision to create `admin-role` is recorded anywhere in the sheet. Live production has no `admin-role` document at all."
+    },
+    "requiredPermissions": {
+      "hasExplicitList": true,
+      "detail": "YES. Section 4 enumerates all 50 enforced permission strings, and Section 8.1 records that all 42 seeded permissions exist in that vocabulary. This is the only fully settled part."
+    },
+    "intendedRoleSet": {
+      "hasExplicitList": true,
+      "detail": "PARTIALLY. Section 8.1 documents `firestore-seed/role-seed.json` as the canonical 7-role set (admin-role, manager-role, viewer-role, inventory-clerk-role, procurement-officer-role, production-supervisor-role, sales-rep-role), and Section 9 asks for approval to restore `manager-role` (34 permissions) and `inventory-clerk-role` (8) verbatim. The third real-staff role `QpWWjAnT3J1XpVlNMoOf` (sarah@gmail.com) is explicitly declared unrecoverable and is still an open question. 5 uitest role ids remain undefined, with 63 accounts carrying claims for them."
+    }
+  },
+  "gate": {
+    "passed": [
+      "40 live account(s); 27 old account id(s) have surviving code evidence.",
+      "accounting_settings keys are all within the new allow-list.",
+      "roles: 5 document(s), 41 distinct permission(s) granted."
+    ],
+    "advisory": [
+      "defaultExchangeGainLossAccountId is not set; FxRevaluationService.run will refuse to post."
+    ],
+    "blocking": [
+      "No live role grants admin:read; those modules are unreachable for every non-owner."
+    ]
+  }
+}

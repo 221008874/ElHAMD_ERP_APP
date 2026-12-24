@@ -1,0 +1,3604 @@
+{
+  "project": "elhamd-erp-b755a",
+  "capturedAt": "2026-10-07T05:11:29.423Z",
+  "capturedBy": "firebase firestore:indexes --project elhamd-erp-b755a",
+  "refreshCommand": "firebase firestore:indexes --project elhamd-erp-b755a | node scripts/snapshot-deployed-indexes.mjs",
+  "note": "Ground truth for scripts/check-indexes.mjs. firestore.indexes.json is a WISH LIST: it declares more indexes than were ever deployed, and a query needing an undeployed composite fails at runtime with FAILED_PRECONDITION (an empty dropdown) while the source, the index file and CI all look green. Regenerate this file after every `firebase deploy --only firestore:indexes`.",
+  "indexCount": 187,
+  "indexes": [
+    {
+      "collectionGroup": "account_balances",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "accountId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "periodId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "account_balances",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "accountId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "periodId",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "account_balances",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "periodId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "accountCode",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "accounts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "code",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "assets",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "assetTag",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "assets",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "assets",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "warehouseId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "audit_logs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "action",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "resource",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "timestamp",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "audit_logs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "action",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "timestamp",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "audit_logs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "action",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "userId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "resource",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "timestamp",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "audit_logs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "action",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "userId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "timestamp",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "audit_logs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "resource",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "resourceId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "timestamp",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "audit_logs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "resource",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "timestamp",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "audit_logs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "userId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "resource",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "timestamp",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "audit_logs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "userId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "timestamp",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "bank_transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "bankAccountId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "externalId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "bank_transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "statementId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "transactionDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "bank_transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "bankAccountId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "transactionDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "bank_transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "transactionDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "bom_revisions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "bomId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "revisionNumber",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "bom_revisions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "bomId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "boms",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "boms",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "boms",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "capas",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "targetDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "categories",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "categories",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "cost_centers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "customer_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "customerId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "invoiceDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "customer_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "customerId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "customer_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "customerId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "invoiceDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "customer_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deliveryId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "invoiceDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "customer_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "invoiceNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "invoiceDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "customer_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "dueDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "customer_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "invoiceDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "customer_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "invoiceDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "customer_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "invoiceNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "invoiceDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "customers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "customers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "deliveries",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "salesOrderId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "deliveries",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "salesOrderId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "demand_forecasts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "depreciation_runs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "period",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "runDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "depreciation_runs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "runDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "documents",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "documents",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "referenceType",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "referenceId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "dunning_notices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "invoiceId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "sentAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "fiscal_periods",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "startDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "fx_rates",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "baseCurrency",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "targetCurrency",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "effectiveDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "goods_receipts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "purchaseOrderId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "goods_receipts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "goods_receipts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "grNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "goods_receipts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "purchaseOrderId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "inspection_plans",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "inspectionType",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "inspection_plans",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "inspectionType",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "journal_entries",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sourceDocumentId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "entryDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "journal_entries",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "entryDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "journal_entries",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "entryDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "locations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "locations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "warehouseId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "locations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "maintenance_plans",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "assetId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "planNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "maintenance_plans",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "planNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "maintenance_work_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "assetId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "scheduledDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "maintenance_work_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "assignedTo",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "scheduledDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "maintenance_work_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "maintenancePlanId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "maintenance_work_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "maintenanceType",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "scheduledDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "maintenance_work_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "priority",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "scheduledDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "maintenance_work_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "assetId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "scheduledDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "maintenance_work_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "assignedTo",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "scheduledDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "maintenance_work_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "completedDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "maintenance_work_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "maintenanceType",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "completedDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "maintenance_work_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "maintenanceType",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "scheduledDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "maintenance_work_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "priority",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "scheduledDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "maintenance_work_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "scheduledDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "maintenance_work_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "scheduledDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "maintenance_work_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "startedDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "mrp_planned_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "mrpRunId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "totalCost",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "mrp_planned_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "requiredByDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "mrp_results",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "mrpRunId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "shortageCost",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "ncrs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productionOrderId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "reportedDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "ncrs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "severity",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "reportedDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "ncrs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "severity",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "ncrs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "reportedDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "ncrs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "severity",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "reportedDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "notifications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "userId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "notifications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "userId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "isRead",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "payments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "counterpartyId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "paymentDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "payments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "direction",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "paymentDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "payments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "direction",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "paymentNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "paymentDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "payments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "direction",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "paymentDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "payments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "direction",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "paymentNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "paymentDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "payments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "paymentNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "paymentDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "payments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "paymentDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "payments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "paymentNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "paymentDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "pick_lists",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deliveryId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "price_lists",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "customerId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "production_lots",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "lotNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "production_lots",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "production_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "production_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "endDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "production_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "orderNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "production_routings",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "production_routings",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "production_routings",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "production_routings",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "production_stages",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productionOrderId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "production_stages",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productionOrderId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "stepNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "production_stages",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "workCenterId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "stepNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "products",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "categoryId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "products",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "code",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "products",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "categoryId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "products",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "products",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "purchase_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "poNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "purchase_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "purchase_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "poNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "purchase_requisitions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "requestedBy",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "purchase_requisitions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "purchase_requisitions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "requestedBy",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "purchase_returns",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "goodsReceiptId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "purchase_returns",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "ncrId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "quality_inspections",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "inspectionType",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "scheduledDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "quality_inspections",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "scheduledDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "quality_inspections",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "scheduledDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "quality_inspections",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "inspectionType",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "scheduledDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "quality_inspections",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "performedDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "quality_inspections",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "scheduledDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "sales_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "customerId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "sales_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "sales_returns",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deliveryId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "sales_returns",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "ncrId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "serial_numbers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "lotNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "serialNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "serial_numbers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "serialNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "serial_numbers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "serialNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "serial_numbers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "warehouseId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "serialNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "serial_numbers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "serialNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "serial_numbers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "warehouseId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "serialNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "spare_parts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "category",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_bin_balances",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "binId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_bin_balances",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "warehouseId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_bin_balances",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "warehouseId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "binId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_bin_balances",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "warehouseId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "binId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_levels",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "warehouseId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_lots",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "expiryDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_lots",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "lotNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_lots",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "warehouseId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "expiryDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_lots",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "warehouseId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "lotNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_lots",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "expiryDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_lots",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "warehouseId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "lotNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_movements",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "movementType",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_movements",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "movementType",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "referenceId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_movements",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_movements",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "warehouseId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_movements",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "referenceId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_movements",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "referenceType",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "referenceId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_movements",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "warehouseId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_transfers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stock_transfers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "notes",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "stocktakes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "supplier_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "goodsReceiptIds",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "invoiceDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "supplier_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "invoiceNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "invoiceDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "supplier_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "purchaseOrderId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "invoiceDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "supplier_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "dueDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "supplier_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "invoiceDate",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "supplier_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "invoiceDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "supplier_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "invoiceNumber",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "invoiceDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "supplier_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "supplierId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "invoiceDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "supplier_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "supplierId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "supplier_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "supplierId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "invoiceDate",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "supplier_prices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "supplier_prices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "supplierId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "supplier_prices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "supplierId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "productId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "suppliers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "suppliers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "users",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "displayName",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "users",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "firebaseUid",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "displayName",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "users",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "displayName",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "warehouse_bins",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "warehouseId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "code",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "warehouse_bins",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "zoneId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "code",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "warehouse_zones",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "code",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "warehouse_zones",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "type",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "code",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "warehouse_zones",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "warehouseId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "code",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "warehouse_zones",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "warehouseId",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "type",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "code",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "warehouses",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "warehouses",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "isActive",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "deletedAt",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "name",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "work_centers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "code",
+          "order": "ASC"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASC"
+        }
+      ]
+    }
+  ]
+}

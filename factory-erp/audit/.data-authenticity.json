@@ -1,0 +1,373 @@
+{
+  "generatedAt": "2026-09-28T08:14:41.507Z",
+  "productionReads": 6,
+  "note": "backup-only classification of REAL/SYSTEM/FIXTURE; current counts for the 6 master collections",
+  "accounting_settings": {
+    "backup": 1,
+    "REAL": 0,
+    "FIXTURE": 0,
+    "SYSTEM": 1,
+    "UNKNOWN": 0
+  },
+  "accounts": {
+    "backup": 38,
+    "REAL": 0,
+    "FIXTURE": 0,
+    "SYSTEM": 38,
+    "UNKNOWN": 0
+  },
+  "assets": {
+    "backup": 1,
+    "REAL": 0,
+    "FIXTURE": 1,
+    "SYSTEM": 0,
+    "UNKNOWN": 0
+  },
+  "audit_logs": {
+    "backup": 632,
+    "REAL": 0,
+    "FIXTURE": 0,
+    "SYSTEM": 0,
+    "UNKNOWN": 632
+  },
+  "boms": {
+    "backup": 1,
+    "REAL": 0,
+    "FIXTURE": 1,
+    "SYSTEM": 0,
+    "UNKNOWN": 0
+  },
+  "capas": {
+    "backup": 1,
+    "REAL": 0,
+    "FIXTURE": 1,
+    "SYSTEM": 0,
+    "UNKNOWN": 0
+  },
+  "categories": {
+    "backup": 28,
+    "REAL": 1,
+    "FIXTURE": 27,
+    "SYSTEM": 0,
+    "UNKNOWN": 0,
+    "current": 2,
+    "currentReal": 2,
+    "currentFixture": 0
+  },
+  "cost_centers": {
+    "backup": 1,
+    "REAL": 0,
+    "FIXTURE": 1,
+    "SYSTEM": 0,
+    "UNKNOWN": 0
+  },
+  "customer_invoices": {
+    "backup": 1,
+    "REAL": 0,
+    "FIXTURE": 0,
+    "SYSTEM": 0,
+    "UNKNOWN": 1
+  },
+  "customers": {
+    "backup": 49,
+    "REAL": 1,
+    "FIXTURE": 48,
+    "SYSTEM": 0,
+    "UNKNOWN": 0,
+    "current": 5,
+    "currentReal": 1,
+    "currentFixture": 4
+  },
+  "deliveries": {
+    "backup": 1,
+    "REAL": 0,
+    "FIXTURE": 0,
+    "SYSTEM": 0,
+    "UNKNOWN": 1
+  },
+  "depreciation_runs": {
+    "backup": 2,
+    "REAL": 0,
+    "FIXTURE": 0,
+    "SYSTEM": 0,
+    "UNKNOWN": 2
+  },
+  "document_counters": {
+    "backup": 17,
+    "REAL": 0,
+    "FIXTURE": 0,
+    "SYSTEM": 17,
+    "UNKNOWN": 0
+  },
+  "documents": {
+    "backup": 2,
+    "REAL": 0,
+    "FIXTURE": 0,
+    "SYSTEM": 0,
+    "UNKNOWN": 2
+  },
+  "fiscal_periods": {
+    "backup": 2,
+    "REAL": 0,
+    "FIXTURE": 0,
+    "SYSTEM": 2,
+    "UNKNOWN": 0
+  },
+  "goods_receipts": {
+    "backup": 6,
+    "REAL": 0,
+    "FIXTURE": 0,
+    "SYSTEM": 0,
+    "UNKNOWN": 6
+  },
+  "journal_entries": {
+    "backup": 13,
+    "REAL": 0,
+    "FIXTURE": 11,
+    "SYSTEM": 0,
+    "UNKNOWN": 2
+  },
+  "locations": {
+    "backup": 25,
+    "REAL": 1,
+    "FIXTURE": 24,
+    "SYSTEM": 0,
+    "UNKNOWN": 0,
+    "current": 3,
+    "currentReal": 3,
+    "currentFixture": 0
+  },
+  "maintenance_work_orders": {
+    "backup": 1,
+    "REAL": 0,
+    "FIXTURE": 1,
+    "SYSTEM": 0,
+    "UNKNOWN": 0
+  },
+  "mrp_planned_orders": {
+    "backup": 1,
+    "REAL": 0,
+    "FIXTURE": 1,
+    "SYSTEM": 0,
+    "UNKNOWN": 0
+  },
+  "mrp_results": {
+    "backup": 1,
+    "REAL": 0,
+    "FIXTURE": 1,
+    "SYSTEM": 0,
+    "UNKNOWN": 0
+  },
+  "mrp_runs": {
+    "backup": 1,
+    "REAL": 0,
+    "FIXTURE": 0,
+    "SYSTEM": 0,
+    "UNKNOWN": 1
+  },
+  "ncrs": {
+    "backup": 2,
+    "REAL": 0,
+    "FIXTURE": 2,
+    "SYSTEM": 0,
+    "UNKNOWN": 0
+  },
+  "payments": {
+    "backup": 2,
+    "REAL": 0,
+    "FIXTURE": 0,
+    "SYSTEM": 0,
+    "UNKNOWN": 2
+  },
+  "production_orders": {
+    "backup": 2,
+    "REAL": 0,
+    "FIXTURE": 0,
+    "SYSTEM": 0,
+    "UNKNOWN": 2
+  },
+  "production_routings": {
+    "backup": 1,
+    "REAL": 0,
+    "FIXTURE": 1,
+    "SYSTEM": 0,
+    "UNKNOWN": 0
+  },
+  "products": {
+    "backup": 55,
+    "REAL": 1,
+    "FIXTURE": 54,
+    "SYSTEM": 0,
+    "UNKNOWN": 0,
+    "current": 18,
+    "currentReal": 18,
+    "currentFixture": 0
+  },
+  "purchase_orders": {
+    "backup": 14,
+    "REAL": 0,
+    "FIXTURE": 7,
+    "SYSTEM": 0,
+    "UNKNOWN": 7
+  },
+  "purchase_requisitions": {
+    "backup": 6,
+    "REAL": 0,
+    "FIXTURE": 0,
+    "SYSTEM": 0,
+    "UNKNOWN": 6
+  },
+  "quality_inspections": {
+    "backup": 2,
+    "REAL": 0,
+    "FIXTURE": 2,
+    "SYSTEM": 0,
+    "UNKNOWN": 0
+  },
+  "quotations": {
+    "backup": 1,
+    "REAL": 0,
+    "FIXTURE": 1,
+    "SYSTEM": 0,
+    "UNKNOWN": 0
+  },
+  "sales_orders": {
+    "backup": 1,
+    "REAL": 0,
+    "FIXTURE": 1,
+    "SYSTEM": 0,
+    "UNKNOWN": 0
+  },
+  "spare_part_usage": {
+    "backup": 1,
+    "REAL": 0,
+    "FIXTURE": 0,
+    "SYSTEM": 0,
+    "UNKNOWN": 1
+  },
+  "spare_parts": {
+    "backup": 1,
+    "REAL": 0,
+    "FIXTURE": 1,
+    "SYSTEM": 0,
+    "UNKNOWN": 0
+  },
+  "stock_levels": {
+    "backup": 4,
+    "REAL": 0,
+    "FIXTURE": 3,
+    "SYSTEM": 0,
+    "UNKNOWN": 1
+  },
+  "stock_lots": {
+    "backup": 4,
+    "REAL": 0,
+    "FIXTURE": 0,
+    "SYSTEM": 0,
+    "UNKNOWN": 4
+  },
+  "stock_movements": {
+    "backup": 7,
+    "REAL": 0,
+    "FIXTURE": 0,
+    "SYSTEM": 0,
+    "UNKNOWN": 7
+  },
+  "supplier_invoices": {
+    "backup": 1,
+    "REAL": 0,
+    "FIXTURE": 0,
+    "SYSTEM": 0,
+    "UNKNOWN": 1
+  },
+  "suppliers": {
+    "backup": 49,
+    "REAL": 1,
+    "FIXTURE": 48,
+    "SYSTEM": 0,
+    "UNKNOWN": 0,
+    "current": 0,
+    "currentReal": 0,
+    "currentFixture": 0
+  },
+  "warehouses": {
+    "backup": 52,
+    "REAL": 1,
+    "FIXTURE": 51,
+    "SYSTEM": 0,
+    "UNKNOWN": 0,
+    "current": 3,
+    "currentReal": 0,
+    "currentFixture": 3
+  },
+  "work_centers": {
+    "backup": 1,
+    "REAL": 0,
+    "FIXTURE": 1,
+    "SYSTEM": 0,
+    "UNKNOWN": 0
+  },
+  "TOTALS": {
+    "backup": 1031,
+    "REAL": 6,
+    "FIXTURE": 289,
+    "SYSTEM": 58,
+    "UNKNOWN": 678
+  },
+  "REAL_MISSING_FROM_CURRENT": [
+    {
+      "collection": "categories",
+      "id": "xQ0bDMNXEO1ITQNtqS0o",
+      "code": null,
+      "name": "المواد الخام",
+      "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+      "createdAt": "2026-09-15T09:59:28.516Z",
+      "stillPresent": false
+    },
+    {
+      "collection": "customers",
+      "id": "B0zq4buugknHZfEsFfwP",
+      "code": "CUS-003",
+      "name": "البان الخير",
+      "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+      "createdAt": "2026-09-15T10:05:45.962Z",
+      "stillPresent": false
+    },
+    {
+      "collection": "locations",
+      "id": "vca6mmrp5GSEj823QLor",
+      "code": "LOC-003",
+      "name": "مواد خام",
+      "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+      "createdAt": "2026-09-15T10:07:50.482Z",
+      "stillPresent": false
+    },
+    {
+      "collection": "products",
+      "id": "cExJiu7CsVCfHgIXirWS",
+      "code": "PRD-004",
+      "name": "بي جي بي ار",
+      "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+      "createdAt": "2026-09-15T10:00:34.734Z",
+      "stillPresent": false
+    },
+    {
+      "collection": "suppliers",
+      "id": "vHQ0Jg0AUyg5pTsqQT0s",
+      "code": "SUP-004",
+      "name": "شركة توريدة للاستيراد",
+      "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+      "createdAt": "2026-09-15T10:02:56.588Z",
+      "stillPresent": false
+    },
+    {
+      "collection": "warehouses",
+      "id": "3IE7h5ny5x2KAbG5DDBG",
+      "code": "WH-003",
+      "name": "مقر المصنع",
+      "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+      "createdAt": "2026-09-15T10:06:43.295Z",
+      "stillPresent": false
+    }
+  ]
+}

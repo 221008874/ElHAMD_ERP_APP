@@ -1,0 +1,65 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Playwright test results
+test-results/
+
+# Environment variables (live secrets)
+.env
+.env.local
+.env.production
+.env*.local
+.vercel
+
+# Service account keys
+scripts/service-account.json
+scripts/fake-service-account.json
+
+# Firestore data dumps (production data — never commit)
+scripts/*-backup*.json
+backup-*.json
+*.firestore-dump.json
+backups/
+
+# Local scratch / editor junk
+.freebuff/
+*.lnk
+
+# Audit-generated scratch / one-off diagnostic artifacts.
+# These are transient outputs of the investigation phase, not deliverables: they
+# are regenerable (audit/gen-f401-*.mjs) and are deliberately kept out of the
+# repo so a bare `git add .` cannot sweep them in. The generators and the real
+# tooling (audit/static/, audit/checks/, the .md reports) stay tracked.
+audit/a*.test.ts
+# ...except the two that are intentional tooling, not one-off probes.
+!audit/a109-*.test.ts
+!audit/a110-*.test.ts
+audit/.scratch-bisect/
+audit/.scratch-rules/
+audit/f401-scratch.rules
+# probe rule inputs live under audit/lib/, but match the bare form too.
+audit/probe-*.rules
+audit/**/probe-*.rules
+.env*

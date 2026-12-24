@@ -1,0 +1,707 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* ============================================================================
+   ELHAMD ERP design system
+   Source: Stitch project "Elhamd Manufacturing ERP UI" (13 screen mockups).
+   The semantic shadcn-style tokens below are mapped onto the Stitch palette so
+   every existing component inherits the design language, and the raw Stitch
+   tokens (surface ramp, brand, status) are exposed alongside for new markup.
+   ========================================================================== */
+:root {
+  --background: #f7f8fa;
+  --foreground: #1a1c23;
+  --card: #ffffff;
+  --card-foreground: #1a1c23;
+  --popover: #ffffff;
+  --popover-foreground: #1a1c23;
+  --primary: #6d08e6;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f3f7;
+  --secondary-foreground: #1a1c23;
+  --muted: #f1f3f7;
+  --muted-foreground: #4a4e5a;
+  --accent: #f1f3f7;
+  --accent-foreground: #1a1c23;
+  --destructive: #ba1a1a;
+  --destructive-foreground: #ffffff;
+  --border: #d3d7e2;
+  --input: #d3d7e2;
+  --ring: #863bff;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #1a1c23;
+  --sidebar-accent: #f1f3f7;
+  --sidebar-accent-foreground: #6d08e6;
+  --radius: 0.75rem;
+
+  /* Stitch surface ramp */
+  --surface: #f7f8fa;
+  --surface-dim: #e6e8ef;
+  --surface-bright: #ffffff;
+  --surface-container-lowest: #ffffff;
+  --surface-container-low: #fbfbfc;
+  --surface-container: #f1f3f7;
+  --surface-container-high: #e9ecf2;
+  --surface-container-highest: #e1e5ed;
+  --on-surface: #1a1c23;
+  --on-surface-variant: #4a4e5a;
+  --outline: #737887;
+  --outline-variant: #d3d7e2;
+  --inverse-surface: #2c2f3a;
+  --inverse-on-surface: #f1f3f7;
+
+  /* Brand + status */
+  --brand-purple: #863bff;
+  --brand-cyan: #47bfff;
+  --primary-container: #863bff;
+  --on-primary-container: #f7edff;
+  --secondary-container: #47bfff;
+  --on-secondary-container: #00344c;
+  --tertiary: #894200;
+  --on-tertiary: #ffffff;
+  --tertiary-container: #ae5500;
+  --on-tertiary-container: #ffeee6;
+  --error: #ba1a1a;
+  --on-error: #ffffff;
+  --error-container: #ffdad6;
+  --on-error-container: #93000a;
+  --success: #15803d;
+  --on-success: #ffffff;
+  --success-container: #dcfce7;
+  --on-success-container: #14532d;
+  --warning: #b45309;
+  --on-warning: #ffffff;
+  --warning-container: #fef3c7;
+  --on-warning-container: #78350f;
+  --info: #0369a1;
+  --on-info: #ffffff;
+  --info-container: #e0f2fe;
+  --on-info-container: #0c4a6e;
+}
+
+.dark {
+  --background: #111318;
+  --foreground: #e8eaf0;
+  --card: #171a21;
+  --card-foreground: #e8eaf0;
+  --popover: #1e222b;
+  --popover-foreground: #e8eaf0;
+  --primary: #d3bbff;
+  --primary-foreground: #3f008d;
+  --secondary: #1e222b;
+  --secondary-foreground: #e8eaf0;
+  --muted: #1e222b;
+  --muted-foreground: #b8bdc9;
+  --accent: #262b36;
+  --accent-foreground: #e8eaf0;
+  --destructive: #ffb4ab;
+  --destructive-foreground: #690005;
+  --border: #323746;
+  --input: #323746;
+  --ring: #d3bbff;
+  --sidebar: #0c0e12;
+  --sidebar-foreground: #e8eaf0;
+  --sidebar-accent: #1e222b;
+  --sidebar-accent-foreground: #d3bbff;
+
+  --surface: #111318;
+  --surface-dim: #111318;
+  --surface-bright: #2a2e39;
+  --surface-container-lowest: #0c0e12;
+  --surface-container-low: #171a21;
+  --surface-container: #1e222b;
+  --surface-container-high: #262b36;
+  --surface-container-highest: #303643;
+  --on-surface: #e8eaf0;
+  --on-surface-variant: #b8bdc9;
+  --outline: #8a909e;
+  --outline-variant: #323746;
+  --inverse-surface: #e8eaf0;
+  --inverse-on-surface: #1e222b;
+
+  --primary-container: #863bff;
+  --on-primary-container: #f7edff;
+  --secondary-container: #009ddb;
+  --on-secondary-container: #003046;
+  --tertiary: #ffb787;
+  --on-tertiary: #512400;
+  --tertiary-container: #ae5500;
+  --on-tertiary-container: #ffeee6;
+  --error: #ffb4ab;
+  --on-error: #690005;
+  --error-container: #93000a;
+  --on-error-container: #ffdad6;
+  --success: #4ade80;
+  --on-success: #052e16;
+  --success-container: #14532d;
+  --on-success-container: #dcfce7;
+  --warning: #fbbf24;
+  --on-warning: #431407;
+  --warning-container: #78350f;
+  --on-warning-container: #fef3c7;
+  --info: #7dd3fc;
+  --on-info: #082f49;
+  --info-container: #0c4a6e;
+  --on-info-container: #e0f2fe;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+
+  /* Stitch surface ramp, brand and status colors */
+  --color-surface: var(--surface);
+  --color-surface-dim: var(--surface-dim);
+  --color-surface-bright: var(--surface-bright);
+  --color-surface-container-lowest: var(--surface-container-lowest);
+  --color-surface-container-low: var(--surface-container-low);
+  --color-surface-container: var(--surface-container);
+  --color-surface-container-high: var(--surface-container-high);
+  --color-surface-container-highest: var(--surface-container-highest);
+  --color-on-surface: var(--on-surface);
+  --color-on-surface-variant: var(--on-surface-variant);
+  --color-outline: var(--outline);
+  --color-outline-variant: var(--outline-variant);
+  --color-inverse-surface: var(--inverse-surface);
+  --color-inverse-on-surface: var(--inverse-on-surface);
+  --color-brand-purple: var(--brand-purple);
+  --color-brand-cyan: var(--brand-cyan);
+  --color-primary-container: var(--primary-container);
+  --color-on-primary-container: var(--on-primary-container);
+  --color-secondary-container: var(--secondary-container);
+  --color-on-secondary-container: var(--on-secondary-container);
+  --color-tertiary: var(--tertiary);
+  --color-on-tertiary: var(--on-tertiary);
+  --color-tertiary-container: var(--tertiary-container);
+  --color-on-tertiary-container: var(--on-tertiary-container);
+  --color-success: var(--success);
+  --color-on-success: var(--on-success);
+  --color-success-container: var(--success-container);
+  --color-on-success-container: var(--on-success-container);
+  --color-warning: var(--warning);
+  --color-on-warning: var(--on-warning);
+  --color-warning-container: var(--warning-container);
+  --color-on-warning-container: var(--on-warning-container);
+  --color-info: var(--info);
+  --color-on-info: var(--on-info);
+  --color-info-container: var(--info-container);
+  --color-on-info-container: var(--on-info-container);
+
+  /* Radii follow the Stitch scale: 6 / 8 / 12 / 16 / 20. */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  /* Stitch type scale */
+  --font-sans: 'IBM Plex Sans Arabic', 'Noto Sans Arabic', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-display-lg: 36px;
+  --text-display-lg--line-height: 44px;
+  --text-display-lg--font-weight: 700;
+  --text-headline-lg: 24px;
+  --text-headline-lg--line-height: 34px;
+  --text-headline-lg--font-weight: 700;
+  --text-headline-md: 20px;
+  --text-headline-md--line-height: 28px;
+  --text-headline-md--font-weight: 600;
+  --text-title-lg: 18px;
+  --text-title-lg--line-height: 26px;
+  --text-title-lg--font-weight: 600;
+  --text-title-md: 16px;
+  --text-title-md--line-height: 24px;
+  --text-title-md--font-weight: 600;
+  --text-body-lg: 15px;
+  --text-body-lg--line-height: 24px;
+  --text-body-md: 14px;
+  --text-body-md--line-height: 22px;
+  --text-body-sm: 13px;
+  --text-body-sm--line-height: 20px;
+  --text-label-lg: 14px;
+  --text-label-lg--line-height: 20px;
+  --text-label-lg--font-weight: 600;
+  --text-label-md: 12px;
+  --text-label-md--line-height: 16px;
+  --text-label-md--font-weight: 600;
+  --text-label-sm: 12px;
+  --text-label-sm--line-height: 16px;
+  --text-label-sm--font-weight: 600;
+  --text-mono-md: 13px;
+  --text-mono-md--line-height: 20px;
+  --text-mono-sm: 12px;
+  --text-mono-sm--line-height: 16px;
+}
+
+/* ============================================================================
+   Warm Stitch design system
+   ----------------------------------------------------------------------------
+   The 8 redesigned screens (sign-in, dashboard, procurement list, purchase
+   order detail, create production order, approval flow, purchase order print,
+   production/inventory report) use a warmer design language than the rest of
+   the app. Everything here is namespaced so it CANNOT leak:
+     - colors      : `light-*` / `dark-*`  (no existing token uses those names)
+     - spacing     : `gutter-*`, `section`, `page-margin`  (new names)
+     - radii       : `warm`, `warm-sm`, `warm-md`, `warm-lg`, `warm-xl`
+     - type scale  : `warm-*`  (the existing `text-headline-*` scale is untouched)
+     - font family : `warm-display` … `warm-mono`
+   Only the 8 screens use these utilities; the rest of the ERP keeps the
+   semantic purple/IBM Plex theme above.
+   ========================================================================== */
+@theme {
+  /* Palette - light */
+  --color-light-primary: #903f00;
+  --color-light-on-primary: #ffffff;
+  --color-light-primary-container: #b45309;
+  --color-light-on-primary-container: #fff1eb;
+  --color-light-secondary: #006a63;
+  --color-light-on-secondary: #ffffff;
+  --color-light-secondary-container: #99efe5;
+  --color-light-on-secondary-container: #006f67;
+  --color-light-tertiary: #56565d;
+  --color-light-on-tertiary: #ffffff;
+  --color-light-tertiary-container: #6f6e76;
+  --color-light-on-tertiary-container: #f4f2fb;
+  --color-light-error: #b91c1c;
+  --color-light-on-error: #ffffff;
+  --color-light-error-container: #ffdad6;
+  --color-light-on-error-container: #93000b;
+  --color-light-background: #fff8f5;
+  --color-light-on-background: #1f1b17;
+  --color-light-surface: #fff8f5;
+  --color-light-surface-dim: #e2d8d2;
+  --color-light-surface-bright: #fff8f5;
+  --color-light-surface-container-lowest: #ffffff;
+  --color-light-surface-container-low: #fcf2eb;
+  --color-light-surface-container: #f6ece6;
+  --color-light-surface-container-high: #f0e6e0;
+  --color-light-surface-container-highest: #eae1da;
+  --color-light-on-surface: #1f1b17;
+  --color-light-surface-variant: #faddce;
+  --color-light-on-surface-variant: #564338;
+  --color-light-outline: #897267;
+  --color-light-outline-variant: #ddc1b3;
+  --color-light-inverse-surface: #342f2b;
+  --color-light-inverse-on-surface: #f9efe8;
+  --color-light-inverse-primary: #ffb68e;
+  --color-light-shadow: #000000;
+  --color-light-scrim: #000000;
+  --color-light-success: #006d30;
+  --color-light-on-success: #ffffff;
+  --color-light-success-container: #95f8a7;
+  --color-light-on-success-container: #00210a;
+  --color-light-warning: #ac3400;
+  --color-light-on-warning: #ffffff;
+  --color-light-warning-container: #ffdbd0;
+  --color-light-on-warning-container: #390c00;
+  --color-light-info: #006399;
+  --color-light-on-info: #ffffff;
+  --color-light-info-container: #cde5ff;
+  --color-light-on-info-container: #001d32;
+
+  /* Palette - dark */
+  --color-dark-primary: #ffb68e;
+  --color-dark-on-primary: #532200;
+  --color-dark-primary-container: #b45309;
+  --color-dark-on-primary-container: #fff1eb;
+  --color-dark-secondary: #80d5cb;
+  --color-dark-on-secondary: #003733;
+  --color-dark-secondary-container: #007068;
+  --color-dark-on-secondary-container: #9af0e5;
+  --color-dark-tertiary: #c7c5ce;
+  --color-dark-on-tertiary: #303037;
+  --color-dark-tertiary-container: #6f6e76;
+  --color-dark-on-tertiary-container: #f4f2fb;
+  --color-dark-error: #ffb4ab;
+  --color-dark-on-error: #690005;
+  --color-dark-error-container: #93000b;
+  --color-dark-on-error-container: #ffdad6;
+  --color-dark-background: #17130f;
+  --color-dark-on-background: #eae1da;
+  --color-dark-surface: #17130f;
+  --color-dark-surface-dim: #17130f;
+  --color-dark-surface-bright: #3e3834;
+  --color-dark-surface-container-lowest: #110d0a;
+  --color-dark-surface-container-low: #1f1b17;
+  --color-dark-surface-container: #231f1b;
+  --color-dark-surface-container-high: #2e2925;
+  --color-dark-surface-container-highest: #393430;
+  --color-dark-on-surface: #eae1da;
+  --color-dark-surface-variant: #564338;
+  --color-dark-on-surface-variant: #ddc1b3;
+  --color-dark-outline: #a48c7f;
+  --color-dark-outline-variant: #564338;
+  --color-dark-inverse-surface: #eae1da;
+  --color-dark-inverse-on-surface: #342f2b;
+  --color-dark-inverse-primary: #9b4500;
+  --color-dark-shadow: #000000;
+  --color-dark-scrim: #000000;
+  --color-dark-success: #79db8d;
+  --color-dark-on-success: #003916;
+  --color-dark-success-container: #005323;
+  --color-dark-on-success-container: #95f8a7;
+  --color-dark-warning: #ffb59d;
+  --color-dark-on-warning: #5d1800;
+  --color-dark-warning-container: #832600;
+  --color-dark-on-warning-container: #ffdbd0;
+  --color-dark-info: #94ccff;
+  --color-dark-on-info: #003352;
+  --color-dark-info-container: #004b74;
+  --color-dark-on-info-container: #cde5ff;
+
+  /* Spacing */
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 12px;
+  --spacing-gutter-lg: 16px;
+  --spacing-gutter-xl: 24px;
+  --spacing-section: 32px;
+  --spacing-page-margin: 24px;
+
+  /* Radii (prefixed so Tailwind's default rounded-* utilities are untouched) */
+  --radius-warm-sm: 6px;
+  --radius-warm: 8px;
+  --radius-warm-md: 12px;
+  --radius-warm-lg: 16px;
+  --radius-warm-xl: 24px;
+
+  /* Typefaces */
+  --font-warm-display: 'Alexandria', 'Noto Sans Arabic', system-ui, sans-serif;
+  --font-warm-headline: 'Alexandria', 'Noto Sans Arabic', system-ui, sans-serif;
+  --font-warm-title: 'Noto Sans Arabic', system-ui, sans-serif;
+  --font-warm-body: 'Noto Sans Arabic', system-ui, sans-serif;
+  --font-warm-label: 'Noto Sans Arabic', system-ui, sans-serif;
+  --font-warm-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Type scale */
+  --text-warm-display-lg: 36px;
+  --text-warm-display-lg--line-height: 44px;
+  --text-warm-display-lg--font-weight: 700;
+  --text-warm-display-lg-mobile: 28px;
+  --text-warm-display-lg-mobile--line-height: 36px;
+  --text-warm-display-lg-mobile--font-weight: 700;
+  --text-warm-headline-lg: 28px;
+  --text-warm-headline-lg--line-height: 36px;
+  --text-warm-headline-lg--font-weight: 700;
+  --text-warm-headline-md: 22px;
+  --text-warm-headline-md--line-height: 30px;
+  --text-warm-headline-md--font-weight: 600;
+  --text-warm-headline-sm: 18px;
+  --text-warm-headline-sm--line-height: 26px;
+  --text-warm-headline-sm--font-weight: 600;
+  --text-warm-title-lg: 18px;
+  --text-warm-title-lg--line-height: 26px;
+  --text-warm-title-lg--font-weight: 700;
+  --text-warm-title-md: 15px;
+  --text-warm-title-md--line-height: 22px;
+  --text-warm-title-md--font-weight: 600;
+  --text-warm-title-sm: 13px;
+  --text-warm-title-sm--line-height: 20px;
+  --text-warm-title-sm--font-weight: 600;
+  --text-warm-body-lg: 15px;
+  --text-warm-body-lg--line-height: 24px;
+  --text-warm-body-md: 14px;
+  --text-warm-body-md--line-height: 22px;
+  --text-warm-body-sm: 12px;
+  --text-warm-body-sm--line-height: 18px;
+  --text-warm-label-lg: 14px;
+  --text-warm-label-lg--line-height: 20px;
+  --text-warm-label-lg--font-weight: 600;
+  --text-warm-label-md: 12px;
+  --text-warm-label-md--line-height: 16px;
+  --text-warm-label-md--font-weight: 600;
+  --text-warm-label-sm: 12px;
+  --text-warm-label-sm--line-height: 16px;
+  --text-warm-label-sm--font-weight: 600;
+  --text-warm-mono-lg: 18px;
+  --text-warm-mono-lg--line-height: 24px;
+  --text-warm-mono-lg--font-weight: 600;
+  --text-warm-mono-md: 13px;
+  --text-warm-mono-md--line-height: 18px;
+  --text-warm-mono-md--font-weight: 500;
+  --text-warm-mono-sm: 12px;
+  --text-warm-mono-sm--line-height: 16px;
+  --text-warm-mono-sm--font-weight: 500;
+}
+
+/* Base styling for the warm screens only. Kept out of the global body rules so
+   the other 80+ screens are unaffected. */
+@layer base {
+  .stitch-warm {
+    font-family: 'Noto Sans Arabic', system-ui, sans-serif;
+    letter-spacing: normal;
+  }
+}
+
+@theme {
+  /* Stitch cards are flat and border-led; shadows stay whisper-quiet. */
+  --shadow-xs: 0 1px 2px rgb(26 28 35 / 0.04);
+  --shadow-sm: 0 1px 2px rgb(26 28 35 / 0.05), 0 1px 3px rgb(26 28 35 / 0.04);
+  --shadow-md: 0 4px 12px rgb(26 28 35 / 0.08);
+  --shadow-lg: 0 8px 24px rgb(26 28 35 / 0.1);
+  --shadow-xl: 0 16px 40px rgb(26 28 35 / 0.12);
+}
+
+* {
+  border-color: var(--border);
+}
+
+html {
+  font-size: 16px;
+  -webkit-text-size-adjust: 100%;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+  font-family: 'IBM Plex Sans Arabic', 'Noto Sans Arabic', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  background-color: var(--background);
+  color: var(--foreground);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  line-height: 1.85;
+  /* Arabic is a cursive script: it joins glyphs horizontally. Negative tracking
+     compresses the space between them and visibly degrades the joins, so the
+     base is `normal` (audit C1). */
+  letter-spacing: normal;
+  word-spacing: 0.02em;
+  text-wrap: pretty;
+  overflow-wrap: break-word;
+  word-break: keep-all;
+  font-variant-ligatures: common-ligatures;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+  font-kerning: normal;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.35;
+  letter-spacing: normal; /* audit C1 — see the note on `body` above. */
+  text-wrap: balance;
+  font-weight: 600;
+}
+
+p, li, td, th, label, span, div {
+  overflow-wrap: break-word;
+}
+
+p {
+  line-height: 1.9;
+}
+
+/* RTL base — let html dir drive direction, don't force text-align globally */
+html[dir="rtl"] {
+  direction: rtl;
+}
+html[dir="rtl"] body {
+  text-align: right;
+}
+html[dir="ltr"] body {
+  text-align: left;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+/* Noise texture overlay for sidebar */
+.sidebar-texture::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0.03;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Dashboard / auth gradient wash (Stitch brand purple + cyan) */
+.dashboard-header {
+  background: linear-gradient(135deg, rgb(134 59 255 / 0.07) 0%, rgb(71 191 255 / 0.09) 100%);
+}
+
+/* ===== Printable documents (DocPrintDialog) ===== */
+@media print {
+  /* While a print document is open, hide the whole app; the dialog portal
+     (appended to body) is the only visible surface. */
+  body.print-doc-open > #root {
+    display: none !important;
+  }
+
+  body.print-doc-open #print-root {
+    position: static !important;
+  }
+
+  /* Neutralize shadows/backgrounds so tables print cleanly */
+  body.print-doc-open table {
+    border-collapse: collapse !important;
+  }
+}
+
+/* ===== Canonical business-document sheet (DocumentPrintSheet) =====
+   Print rules live here rather than in a <style> element injected by the
+   component: they are static, they must not be re-parsed per render, and an
+   injected @page rule breaks jsdom's CSS parser in component tests.
+
+   Orientation uses NAMED PAGES, because @page cannot be scoped to an element
+   and the sheet must be able to choose its own paper. `page:` on the element
+   selects the named @page rule, so a landscape report really does print on
+   A4 landscape -- the same paper the PDF renderer uses for the same model. */
+@page docPrintPortrait {
+  size: A4 portrait;
+  margin: 12mm 10mm 14mm 10mm;
+}
+
+@page docPrintLandscape {
+  size: A4 landscape;
+  margin: 12mm 10mm 14mm 10mm;
+}
+
+.doc-print-sheet[data-orientation='portrait'] {
+  page: docPrintPortrait;
+}
+
+.doc-print-sheet[data-orientation='landscape'] {
+  page: docPrintLandscape;
+}
+
+@media screen {
+  .doc-print-sheet[data-orientation='landscape'] {
+    max-width: 297mm;
+  }
+}
+
+@media print {
+  body.print-doc-open > #root {
+    display: none !important;
+  }
+
+  /* Printing is monochrome paper. The app theme (and, in the worst case, a
+     dark-mode body) must not be able to paint anything dark behind or around
+     the sheet: a dark body background showed through as solid black bands on
+     the printed page, and a dark table band swallowed its own header text. */
+  body.print-doc-open {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  body.print-doc-open .doc-print-sheet {
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  /* B&W printer contract, taken from the unified print-document template:
+     every element on the sheet prints as black ink on white paper. This is what
+     a factory laser/inkjet printer actually produces, and it removes any
+     dependence on the app theme, the OS colour scheme or the browser's
+     "background graphics" setting -- the three things that made the same
+     document print differently on different machines.
+
+     The header row keeps its separation with a rule instead of a fill, which is
+     exactly how the template draws it. */
+  body.print-doc-open .doc-print-sheet *,
+  body.print-doc-open #print-root * {
+    color: #000 !important;
+    border-color: #000 !important;
+    background-color: #fff !important;
+    box-shadow: none !important;
+  }
+
+  body.print-doc-open .doc-print-table thead th {
+    border-bottom: 2px solid #000 !important;
+  }
+
+  /* The column header repeats on EVERY page. This is the browser-native
+     equivalent of the PDF renderer's headerRows: 1. */
+  .doc-print-table thead {
+    display: table-header-group;
+  }
+
+  /* A row is never split across a page boundary. */
+  .doc-print-table tr {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  /* ── Printing a page directly (no dedicated print document) ──────────────
+     Some screens call `window.print()` on the ordinary page -- the journal
+     entry detail and the user manual. That prints the whole application
+     shell: the sidebar, the top bar, the floating action button, and the
+     `overflow` main region clipped to a single screen. None of it is content,
+     and the dark chrome is what produced solid black bands on paper. */
+  #app-sidebar,
+  main > header {
+    display: none !important;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  /* The shell sizes itself to the viewport and scrolls internally; on paper
+     the content must be allowed to flow onto as many pages as it needs. */
+  main,
+  #main-content {
+    display: block !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+}
+
+/* ===== Table header alignment =====
+   List tables set `text-start` on every <th> as a base and let a column's
+   `meta.className` add `text-end` for numeric columns. Tailwind emits
+   `.text-start` after `.text-end`, so when both classes are present the base
+   always wins: the header sat at the start edge while its numbers sat at the
+   end edge, and every numeric column read as two misaligned halves. This rule
+   has one extra class of specificity, so an explicit column alignment wins
+   without editing the dozens of tables that use the pattern. */
+th.text-end {
+  text-align: end;
+}
+
+/* ===== Pinned actions column =====
+   Every list table pins its actions column to the inline-end edge. When the
+   table is wider than its scroller, the columns sliding underneath it were cut
+   off mid-word with no visual cue that they continue. A soft edge shadow on
+   the pinned cell reads as "content goes on under here". RTL puts the pinned
+   column on the LEFT, so the shadow is cast to its right; LTR mirrors it. */
+.sticky.end-0 {
+  box-shadow: 8px 0 16px -14px rgb(31 27 23 / 0.45);
+}
+
+[dir='ltr'] .sticky.end-0 {
+  box-shadow: -8px 0 16px -14px rgb(31 27 23 / 0.45);
+}

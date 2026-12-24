@@ -1,0 +1,298 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>طباعة أمر شراء A4 — ELHAMD ERP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="b17b34dfc7c028c1===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#903F00',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B45309',
+        'light-on-primary-container': '#FFF1EB',
+        'light-secondary': '#006A63',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#99EFE5',
+        'light-on-secondary-container': '#006F67',
+        'light-tertiary': '#56565D',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#6F6E76',
+        'light-on-tertiary-container': '#F4F2FB',
+        'light-error': '#B91C1C',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000B',
+        'light-background': '#FFF8F5',
+        'light-on-background': '#1F1B17',
+        'light-surface': '#FFF8F5',
+        'light-surface-dim': '#E2D8D2',
+        'light-surface-bright': '#FFF8F5',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FCF2EB',
+        'light-surface-container': '#F6ECE6',
+        'light-surface-container-high': '#F0E6E0',
+        'light-surface-container-highest': '#EAE1DA',
+        'light-on-surface': '#1F1B17',
+        'light-surface-variant': '#FADDCE',
+        'light-on-surface-variant': '#564338',
+        'light-outline': '#897267',
+        'light-outline-variant': '#DDC1B3',
+        'light-inverse-surface': '#342F2B',
+        'light-inverse-on-surface': '#F9EFE8',
+        'light-inverse-primary': '#FFB68E',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'light-success': '#006D30',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#95F8A7',
+        'light-on-success-container': '#00210A',
+        'light-warning': '#AC3400',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FFDBD0',
+        'light-on-warning-container': '#390C00',
+        'light-info': '#006399',
+        'light-on-info': '#FFFFFF',
+        'light-info-container': '#CDE5FF',
+        'light-on-info-container': '#001D32',
+        'dark-primary': '#FFB68E',
+        'dark-on-primary': '#532200',
+        'dark-primary-container': '#B45309',
+        'dark-on-primary-container': '#FFF1EB',
+        'dark-secondary': '#80D5CB',
+        'dark-on-secondary': '#003733',
+        'dark-secondary-container': '#007068',
+        'dark-on-secondary-container': '#9AF0E5',
+        'dark-tertiary': '#C7C5CE',
+        'dark-on-tertiary': '#303037',
+        'dark-tertiary-container': '#6F6E76',
+        'dark-on-tertiary-container': '#F4F2FB',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000B',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#17130F',
+        'dark-on-background': '#EAE1DA',
+        'dark-surface': '#17130F',
+        'dark-surface-dim': '#17130F',
+        'dark-surface-bright': '#3E3834',
+        'dark-surface-container-lowest': '#110D0A',
+        'dark-surface-container-low': '#1F1B17',
+        'dark-surface-container': '#231F1B',
+        'dark-surface-container-high': '#2E2925',
+        'dark-surface-container-highest': '#393430',
+        'dark-on-surface': '#EAE1DA',
+        'dark-surface-variant': '#564338',
+        'dark-on-surface-variant': '#DDC1B3',
+        'dark-outline': '#A48C7F',
+        'dark-outline-variant': '#564338',
+        'dark-inverse-surface': '#EAE1DA',
+        'dark-inverse-on-surface': '#342F2B',
+        'dark-inverse-primary': '#9B4500',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+        'dark-success': '#79DB8D',
+        'dark-on-success': '#003916',
+        'dark-success-container': '#005323',
+        'dark-on-success-container': '#95F8A7',
+        'dark-warning': '#FFB59D',
+        'dark-on-warning': '#5D1800',
+        'dark-warning-container': '#832600',
+        'dark-on-warning-container': '#FFDBD0',
+        'dark-info': '#94CCFF',
+        'dark-on-info': '#003352',
+        'dark-info-container': '#004B74',
+        'dark-on-info-container': '#CDE5FF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alexandria"', 'sans-serif'],
+        'headline': ['"Alexandria"', 'sans-serif'],
+        'title': ['"Noto Sans Arabic"', 'sans-serif'],
+        'body': ['"Noto Sans Arabic"', 'sans-serif'],
+        'label': ['"Noto Sans Arabic"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '0px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    @media print { .no-print { display: none !important; } body { background: #ffffff !important; } }
+  </style>
+</head>
+<body class="bg-light-surface-dim text-light-on-surface font-body min-h-screen flex flex-col items-center pb-section">
+
+  <!-- Print Preview Toolbar (Hidden when printing) -->
+  <header class="no-print w-full h-[64px] px-gutter-xl bg-light-surface-container-lowest border-b border-light-outline-variant flex items-center justify-between sticky top-0 z-20 mb-gutter-xl">
+    <div class="flex items-center gap-gutter-md">
+      <a href="#" class="inline-flex items-center gap-gutter-xs font-label text-label-md text-light-on-surface-variant hover:text-light-primary">
+        <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+        <span>العودة للمستند</span>
+      </a>
+      <span class="text-light-outline-variant">|</span>
+      <span class="font-mono text-mono-sm text-light-on-surface-variant" dir="ltr">A4 (210 × 297 mm) • PO-2026-0418</span>
+    </div>
+    <div class="flex items-center gap-gutter-sm">
+      <button type="button" class="inline-flex items-center gap-gutter-xs min-h-[40px] px-gutter-lg rounded border border-light-outline-variant font-label text-label-md">
+        <span class="material-symbols-outlined text-[18px]">picture_as_pdf</span>
+        <span>حفظ PDF</span>
+      </button>
+      <button type="button" class="inline-flex items-center gap-gutter-xs min-h-[40px] px-gutter-lg rounded bg-light-primary text-light-on-primary font-label text-label-md">
+        <span class="material-symbols-outlined text-[18px]">print</span>
+        <span>طباعة المستند</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Printable A4 Sheet -->
+  <main class="w-full max-w-[794px] bg-light-surface-container-lowest border border-light-outline-variant p-section flex flex-col gap-gutter-xl">
+    <!-- Company Letterhead -->
+    <header class="flex items-start justify-between pb-gutter-lg border-b-2 border-light-on-surface">
+      <div class="flex items-center gap-gutter-md">
+        <div class="w-[52px] h-[52px] rounded bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-headline-md">ح</div>
+        <div>
+          <h1 class="font-headline text-headline-md">شركة الحمد للصناعات الهندسية والمعدنية</h1>
+          <p class="font-body text-body-sm text-light-on-surface-variant">المنطقة الصناعية الثالثة B3 — مدينة العاشر من رمضان</p>
+          <p class="font-mono text-mono-sm text-light-on-surface-variant" dir="ltr">CR: 88412 • TAX: 310-449-821</p>
+        </div>
+      </div>
+      <div class="text-left">
+        <div class="font-headline text-headline-sm text-light-primary">أمر شراء رسمي</div>
+        <div class="font-mono text-mono-sm text-light-on-surface-variant" dir="ltr">PURCHASE ORDER</div>
+        <div class="font-mono text-mono-lg mt-gutter-xs" dir="ltr">PO-2026-0418</div>
+      </div>
+    </header>
+
+    <!-- Vendor & Delivery Metadata -->
+    <section class="grid grid-cols-2 gap-gutter-lg p-gutter-lg rounded border border-light-outline-variant bg-light-surface-container-low">
+      <div class="flex flex-col gap-gutter-xs">
+        <div class="font-label text-label-sm text-light-on-surface-variant">بيانات المورد</div>
+        <div class="font-title text-title-md">شركة الدلتا للمعادن ش.م.م</div>
+        <div class="font-body text-body-sm">كود المورد: <span class="font-mono" dir="ltr">VND-0042</span></div>
+        <div class="font-body text-body-sm">شروط الدفع: آجل 30 يوماً من تاريخ الفحص</div>
+      </div>
+      <div class="flex flex-col gap-gutter-xs">
+        <div class="font-label text-label-sm text-light-on-surface-variant">بيانات التوريد</div>
+        <div class="font-body text-body-sm">تاريخ الإصدار: <span class="font-mono" dir="ltr">2026-12-19</span></div>
+        <div class="font-body text-body-sm">تاريخ التوريد المطلوب: <span class="font-mono" dir="ltr">2026-12-22</span></div>
+        <div class="font-body text-body-sm">جهة التسليم: مخزن الخامات الرئيسي (<span class="font-mono" dir="ltr">WH-RM-01</span>)</div>
+      </div>
+    </section>
+
+    <!-- Line Items Table -->
+    <div class="w-full overflow-x-auto">
+      <table class="w-full border-collapse border border-light-outline-variant text-right">
+        <thead class="bg-light-surface-container">
+          <tr>
+            <th class="border border-light-outline-variant px-gutter-sm py-gutter-sm font-label text-label-sm">#</th>
+            <th class="border border-light-outline-variant px-gutter-sm py-gutter-sm font-label text-label-sm">كود الصنف</th>
+            <th class="border border-light-outline-variant px-gutter-sm py-gutter-sm font-label text-label-sm">الوصف والمواصفات</th>
+            <th class="border border-light-outline-variant px-gutter-sm py-gutter-sm font-label text-label-sm">الكمية</th>
+            <th class="border border-light-outline-variant px-gutter-sm py-gutter-sm font-label text-label-sm">سعر الوحدة</th>
+            <th class="border border-light-outline-variant px-gutter-sm py-gutter-sm font-label text-label-sm">الإجمالي</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="border border-light-outline-variant px-gutter-sm py-gutter-sm font-mono text-mono-sm" dir="ltr">1</td>
+            <td class="border border-light-outline-variant px-gutter-sm py-gutter-sm font-mono text-mono-sm" dir="ltr">SKU-RM-402</td>
+            <td class="border border-light-outline-variant px-gutter-sm py-gutter-sm font-body text-body-sm">صاج مجلفن ساخن سماكة 2mm مطابق للمواصفة</td>
+            <td class="border border-light-outline-variant px-gutter-sm py-gutter-sm font-mono text-mono-sm tabular-nums" dir="ltr">1,500 kg</td>
+            <td class="border border-light-outline-variant px-gutter-sm py-gutter-sm font-mono text-mono-sm tabular-nums" dir="ltr">62.00</td>
+            <td class="border border-light-outline-variant px-gutter-sm py-gutter-sm font-mono text-mono-sm tabular-nums" dir="ltr">93,000.00</td>
+          </tr>
+          <tr>
+            <td class="border border-light-outline-variant px-gutter-sm py-gutter-sm font-mono text-mono-sm" dir="ltr">2</td>
+            <td class="border border-light-outline-variant px-gutter-sm py-gutter-sm font-mono text-mono-sm" dir="ltr">SKU-RM-415</td>
+            <td class="border border-light-outline-variant px-gutter-sm py-gutter-sm font-body text-body-sm">ألواح ألمنيوم 6061-T6</td>
+            <td class="border border-light-outline-variant px-gutter-sm py-gutter-sm font-mono text-mono-sm tabular-nums" dir="ltr">300 kg</td>
+            <td class="border border-light-outline-variant px-gutter-sm py-gutter-sm font-mono text-mono-sm tabular-nums" dir="ltr">124.21</td>
+            <td class="border border-light-outline-variant px-gutter-sm py-gutter-sm font-mono text-mono-sm tabular-nums" dir="ltr">37,263.16</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Totals & Tafqeet -->
+    <section class="flex flex-wrap items-start justify-between gap-gutter-lg">
+      <div class="max-w-[380px] font-body text-body-sm text-light-on-surface-variant">
+        <strong>تفقيط الإجمالي:</strong> مائة وثمانية وأربعون ألفاً وخمسمائة جنيه مصري لا غير.
+        <p class="mt-gutter-xs">يخضع التوريد لفحص الجودة عند الاستلام بمخازن المصنع.</p>
+      </div>
+      <div class="w-[260px] flex flex-col gap-gutter-xs border border-light-outline-variant p-gutter-md rounded">
+        <div class="flex justify-between font-body text-body-sm"><span>المجموع الفرعي</span><span class="font-mono tabular-nums" dir="ltr">130,263.16</span></div>
+        <div class="flex justify-between font-body text-body-sm"><span>ضريبة القيمة المضافة (14%)</span><span class="font-mono tabular-nums" dir="ltr">18,236.84</span></div>
+        <div class="flex justify-between font-title text-title-md pt-gutter-xs border-t border-light-outline-variant"><span>الإجمالي</span><span class="font-mono tabular-nums" dir="ltr">EGP 148,500.00</span></div>
+      </div>
+    </section>
+
+    <!-- Signatures -->
+    <footer class="grid grid-cols-3 gap-gutter-lg pt-section mt-gutter-lg border-t border-light-outline-variant text-center">
+      <div><div class="font-label text-label-md mb-section">إعداد المشتريات</div><div class="border-t border-light-outline-variant pt-gutter-xs font-body text-body-sm">م. سارة إبراهيم</div></div>
+      <div><div class="font-label text-label-md mb-section">المراجعة المالية</div><div class="border-t border-light-outline-variant pt-gutter-xs font-body text-body-sm">أ. خالد الدسوقي</div></div>
+      <div><div class="font-label text-label-md mb-section">الاعتماد النهائي</div><div class="border-t border-light-outline-variant pt-gutter-xs font-body text-body-sm">م. طارق المنصور</div></div>
+    </footer>
+  </main>
+
+
+</body></html>

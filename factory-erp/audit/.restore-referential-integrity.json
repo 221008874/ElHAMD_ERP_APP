@@ -1,0 +1,70 @@
+{
+  "generatedAt": "2026-09-28T08:01:10.481Z",
+  "network": "none — no Firebase SDK imported, no request issued",
+  "candidateCollections": [
+    "accounts",
+    "fiscal_periods",
+    "categories",
+    "warehouses",
+    "locations",
+    "suppliers",
+    "customers",
+    "products",
+    "stock_levels",
+    "stock_lots"
+  ],
+  "candidateDocumentCount": 306,
+  "foreignKeysChecked": [
+    {
+      "collection": "locations",
+      "field": "warehouseId",
+      "count": 25
+    },
+    {
+      "collection": "products",
+      "field": "categoryId",
+      "count": 55
+    },
+    {
+      "collection": "stock_levels",
+      "field": "productId",
+      "count": 4
+    },
+    {
+      "collection": "stock_levels",
+      "field": "warehouseId",
+      "count": 4
+    },
+    {
+      "collection": "stock_lots",
+      "field": "productId",
+      "count": 4
+    },
+    {
+      "collection": "stock_lots",
+      "field": "warehouseId",
+      "count": 4
+    }
+  ],
+  "unknownTargetCollections": [],
+  "danglingReferenceCount": 2,
+  "danglingReferences": [
+    {
+      "collection": "stock_lots",
+      "id": "f7SaGkRCCXAvd1PuCKvw",
+      "field": "productId",
+      "value": "RkkERRJLsw4ynnkQpQAj",
+      "target": "products",
+      "problem": "target neither restorable nor present"
+    },
+    {
+      "collection": "stock_lots",
+      "id": "f7SaGkRCCXAvd1PuCKvw",
+      "field": "warehouseId",
+      "value": "ZQMsqhi9lPZnQQJ2CjQN",
+      "target": "warehouses",
+      "problem": "target neither restorable nor present"
+    }
+  ],
+  "verdict": "BLOCKED — restoring the candidate set as-is would create dangling references"
+}

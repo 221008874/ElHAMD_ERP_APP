@@ -1,0 +1,516 @@
+{
+  "generatedAt": "2026-09-29T03:02:59.433Z",
+  "project": "elhamd-erp-b755a",
+  "mode": "ABORTED_ZERO_WRITES",
+  "decision": "ABORT",
+  "gates": {
+    "freshSafetyBackup": true,
+    "allTargetsAbsent": true,
+    "noIdUnderAnotherPath": true,
+    "allHashesMatch": true,
+    "allRequiredFkResolve": false,
+    "noCodeCollision": true,
+    "writeSetExactlyEight": true
+  },
+  "documentsRestored": 0,
+  "documentsDeleted": 0,
+  "preconditions": {
+    "p2_settings": "read",
+    "p3_targetsAbsent": [
+      {
+        "id": "YUOvA3l80OYR1ArEGStH",
+        "code": "1110",
+        "exists": false
+      },
+      {
+        "id": "rqpvvWgJ1Yomx9FefAMq",
+        "code": "1120",
+        "exists": false
+      },
+      {
+        "id": "nBMrm9Uxq9dBgIghg6uq",
+        "code": "1141",
+        "exists": false
+      },
+      {
+        "id": "aVQjFgk5DdgVFid0n331",
+        "code": "1150",
+        "exists": false
+      },
+      {
+        "id": "hesd3YwJ2wtBmpo4d1ej",
+        "code": "3200",
+        "exists": false
+      },
+      {
+        "id": "ktKAnOYOuoEzxIkVXRZP",
+        "code": "4100",
+        "exists": false
+      },
+      {
+        "id": "bseoSi9aAwSX1rCcnuf1",
+        "code": "5100",
+        "exists": false
+      },
+      {
+        "id": "wABKimc8m5M2RMO9XWua",
+        "code": "2130",
+        "exists": false
+      }
+    ],
+    "p4_noIdUnderAnotherPath": "confirmed",
+    "p5_hashes": [
+      {
+        "id": "YUOvA3l80OYR1ArEGStH",
+        "code": "1110",
+        "inSnapshot": true,
+        "hash": "5396d56893e857a224a41fcbc870bd17f87deaeb33884277d8bde4469bc6a72f",
+        "evidenceHash": "5396d56893e857a224a41fcbc870bd17f87deaeb33884277d8bde4469bc6a72f",
+        "hashMatches": true,
+        "codeMatches": true,
+        "nameMatches": false,
+        "snapshotName": "النقدية",
+        "requestedName": "الصندوق"
+      },
+      {
+        "id": "rqpvvWgJ1Yomx9FefAMq",
+        "code": "1120",
+        "inSnapshot": true,
+        "hash": "b8e40d00ddeb11a07f8addd7e4171675a8dffeecb02ab9c0e466df7c22b1b84c",
+        "evidenceHash": "b8e40d00ddeb11a07f8addd7e4171675a8dffeecb02ab9c0e466df7c22b1b84c",
+        "hashMatches": true,
+        "codeMatches": true,
+        "nameMatches": false,
+        "snapshotName": "البنوك",
+        "requestedName": "البنك"
+      },
+      {
+        "id": "nBMrm9Uxq9dBgIghg6uq",
+        "code": "1141",
+        "inSnapshot": true,
+        "hash": "9e1dccc8d0dc020f1aaf61dd0064404f1832ba3d0a05de02798584ea6a543777",
+        "evidenceHash": "9e1dccc8d0dc020f1aaf61dd0064404f1832ba3d0a05de02798584ea6a543777",
+        "hashMatches": true,
+        "codeMatches": true,
+        "nameMatches": true,
+        "snapshotName": "المواد الخام",
+        "requestedName": "المواد الخام"
+      },
+      {
+        "id": "aVQjFgk5DdgVFid0n331",
+        "code": "1150",
+        "inSnapshot": true,
+        "hash": "63759fb6c93e1bcac978cf08a72620a55e78833a31df4e5e2b071f78cb0c56f3",
+        "evidenceHash": "63759fb6c93e1bcac978cf08a72620a55e78833a31df4e5e2b071f78cb0c56f3",
+        "hashMatches": true,
+        "codeMatches": true,
+        "nameMatches": false,
+        "snapshotName": "البضائع التامة الصنع",
+        "requestedName": "البضاعة التامة"
+      },
+      {
+        "id": "hesd3YwJ2wtBmpo4d1ej",
+        "code": "3200",
+        "inSnapshot": true,
+        "hash": "1c8538e5ab92864a61e9fe26008cc0f6441e6c3fcb3cc89db42bc60f7ff81cff",
+        "evidenceHash": "1c8538e5ab92864a61e9fe26008cc0f6441e6c3fcb3cc89db42bc60f7ff81cff",
+        "hashMatches": true,
+        "codeMatches": true,
+        "nameMatches": false,
+        "snapshotName": "الأرباح المحتجزة",
+        "requestedName": "الأرباح المُرحّلة"
+      },
+      {
+        "id": "ktKAnOYOuoEzxIkVXRZP",
+        "code": "4100",
+        "inSnapshot": true,
+        "hash": "5e61fcba3196bcc1fe0e3c5314b31dbd3042d3ebf3e04685015d74e2e617148b",
+        "evidenceHash": "5e61fcba3196bcc1fe0e3c5314b31dbd3042d3ebf3e04685015d74e2e617148b",
+        "hashMatches": true,
+        "codeMatches": true,
+        "nameMatches": true,
+        "snapshotName": "إيرادات المبيعات",
+        "requestedName": "إيرادات المبيعات"
+      },
+      {
+        "id": "bseoSi9aAwSX1rCcnuf1",
+        "code": "5100",
+        "inSnapshot": true,
+        "hash": "c872c8789d9ba8e1168cb636f295cb7d76c02e094c8fd1856f0e76f85fb52fa3",
+        "evidenceHash": "c872c8789d9ba8e1168cb636f295cb7d76c02e094c8fd1856f0e76f85fb52fa3",
+        "hashMatches": true,
+        "codeMatches": true,
+        "nameMatches": false,
+        "snapshotName": "تكلفة البضاعة المباعة",
+        "requestedName": "تكلفة تكلفة المبيعات"
+      },
+      {
+        "id": "wABKimc8m5M2RMO9XWua",
+        "code": "2130",
+        "inSnapshot": true,
+        "hash": "8ee4bc9db26ff59349fb5dcdba9a10deb6033f142b8836619f1e02fa2dc52381",
+        "evidenceHash": "8ee4bc9db26ff59349fb5dcdba9a10deb6033f142b8836619f1e02fa2dc52381",
+        "hashMatches": true,
+        "codeMatches": true,
+        "nameMatches": false,
+        "snapshotName": "ضريبة القيمة المضافة الدائنة",
+        "requestedName": "ضريبة القيمة المضافة المستحقة"
+      }
+    ],
+    "p5_nameDeltas": [
+      {
+        "id": "YUOvA3l80OYR1ArEGStH",
+        "code": "1110",
+        "inSnapshot": true,
+        "hash": "5396d56893e857a224a41fcbc870bd17f87deaeb33884277d8bde4469bc6a72f",
+        "evidenceHash": "5396d56893e857a224a41fcbc870bd17f87deaeb33884277d8bde4469bc6a72f",
+        "hashMatches": true,
+        "codeMatches": true,
+        "nameMatches": false,
+        "snapshotName": "النقدية",
+        "requestedName": "الصندوق"
+      },
+      {
+        "id": "rqpvvWgJ1Yomx9FefAMq",
+        "code": "1120",
+        "inSnapshot": true,
+        "hash": "b8e40d00ddeb11a07f8addd7e4171675a8dffeecb02ab9c0e466df7c22b1b84c",
+        "evidenceHash": "b8e40d00ddeb11a07f8addd7e4171675a8dffeecb02ab9c0e466df7c22b1b84c",
+        "hashMatches": true,
+        "codeMatches": true,
+        "nameMatches": false,
+        "snapshotName": "البنوك",
+        "requestedName": "البنك"
+      },
+      {
+        "id": "aVQjFgk5DdgVFid0n331",
+        "code": "1150",
+        "inSnapshot": true,
+        "hash": "63759fb6c93e1bcac978cf08a72620a55e78833a31df4e5e2b071f78cb0c56f3",
+        "evidenceHash": "63759fb6c93e1bcac978cf08a72620a55e78833a31df4e5e2b071f78cb0c56f3",
+        "hashMatches": true,
+        "codeMatches": true,
+        "nameMatches": false,
+        "snapshotName": "البضائع التامة الصنع",
+        "requestedName": "البضاعة التامة"
+      },
+      {
+        "id": "hesd3YwJ2wtBmpo4d1ej",
+        "code": "3200",
+        "inSnapshot": true,
+        "hash": "1c8538e5ab92864a61e9fe26008cc0f6441e6c3fcb3cc89db42bc60f7ff81cff",
+        "evidenceHash": "1c8538e5ab92864a61e9fe26008cc0f6441e6c3fcb3cc89db42bc60f7ff81cff",
+        "hashMatches": true,
+        "codeMatches": true,
+        "nameMatches": false,
+        "snapshotName": "الأرباح المحتجزة",
+        "requestedName": "الأرباح المُرحّلة"
+      },
+      {
+        "id": "bseoSi9aAwSX1rCcnuf1",
+        "code": "5100",
+        "inSnapshot": true,
+        "hash": "c872c8789d9ba8e1168cb636f295cb7d76c02e094c8fd1856f0e76f85fb52fa3",
+        "evidenceHash": "c872c8789d9ba8e1168cb636f295cb7d76c02e094c8fd1856f0e76f85fb52fa3",
+        "hashMatches": true,
+        "codeMatches": true,
+        "nameMatches": false,
+        "snapshotName": "تكلفة البضاعة المباعة",
+        "requestedName": "تكلفة تكلفة المبيعات"
+      },
+      {
+        "id": "wABKimc8m5M2RMO9XWua",
+        "code": "2130",
+        "inSnapshot": true,
+        "hash": "8ee4bc9db26ff59349fb5dcdba9a10deb6033f142b8836619f1e02fa2dc52381",
+        "evidenceHash": "8ee4bc9db26ff59349fb5dcdba9a10deb6033f142b8836619f1e02fa2dc52381",
+        "hashMatches": true,
+        "codeMatches": true,
+        "nameMatches": false,
+        "snapshotName": "ضريبة القيمة المضافة الدائنة",
+        "requestedName": "ضريبة القيمة المضافة المستحقة"
+      }
+    ]
+  },
+  "fkGate": {
+    "references": [
+      {
+        "accountId": "YUOvA3l80OYR1ArEGStH",
+        "accountCode": "1110",
+        "accountName": "النقدية",
+        "referenceField": "parentId",
+        "referenceId": "j4FHgRyxMKdYMgyPGKhC",
+        "inCurrentProduction": false,
+        "inRestoreSet": false,
+        "resolved": false,
+        "referenceCode": "1100",
+        "referenceName": "الأصول المتداولة"
+      },
+      {
+        "accountId": "rqpvvWgJ1Yomx9FefAMq",
+        "accountCode": "1120",
+        "accountName": "البنوك",
+        "referenceField": "parentId",
+        "referenceId": "j4FHgRyxMKdYMgyPGKhC",
+        "inCurrentProduction": false,
+        "inRestoreSet": false,
+        "resolved": false,
+        "referenceCode": "1100",
+        "referenceName": "الأصول المتداولة"
+      },
+      {
+        "accountId": "nBMrm9Uxq9dBgIghg6uq",
+        "accountCode": "1141",
+        "accountName": "المواد الخام",
+        "referenceField": "parentId",
+        "referenceId": "5YQ9SC1lw2X36TS3yh2o",
+        "inCurrentProduction": true,
+        "inRestoreSet": false,
+        "resolved": true,
+        "referenceCode": "1140",
+        "referenceName": "المخزون"
+      },
+      {
+        "accountId": "aVQjFgk5DdgVFid0n331",
+        "accountCode": "1150",
+        "accountName": "البضائع التامة الصنع",
+        "referenceField": "parentId",
+        "referenceId": "5YQ9SC1lw2X36TS3yh2o",
+        "inCurrentProduction": true,
+        "inRestoreSet": false,
+        "resolved": true,
+        "referenceCode": "1140",
+        "referenceName": "المخزون"
+      },
+      {
+        "accountId": "hesd3YwJ2wtBmpo4d1ej",
+        "accountCode": "3200",
+        "accountName": "الأرباح المحتجزة",
+        "referenceField": "parentId",
+        "referenceId": "JCb2AxJvB5UKi6gjLWF1",
+        "inCurrentProduction": true,
+        "inRestoreSet": false,
+        "resolved": true,
+        "referenceCode": "3000",
+        "referenceName": "حقوق الملكية"
+      },
+      {
+        "accountId": "ktKAnOYOuoEzxIkVXRZP",
+        "accountCode": "4100",
+        "accountName": "إيرادات المبيعات",
+        "referenceField": "parentId",
+        "referenceId": "BQyHJ9khRlCtMepJSOm3",
+        "inCurrentProduction": true,
+        "inRestoreSet": false,
+        "resolved": true,
+        "referenceCode": "4000",
+        "referenceName": "الإيرادات"
+      },
+      {
+        "accountId": "bseoSi9aAwSX1rCcnuf1",
+        "accountCode": "5100",
+        "accountName": "تكلفة البضاعة المباعة",
+        "referenceField": "parentId",
+        "referenceId": "5Le42VrEiHoEKAfX0oPd",
+        "inCurrentProduction": true,
+        "inRestoreSet": false,
+        "resolved": true,
+        "referenceCode": "5000",
+        "referenceName": "المصروفات"
+      },
+      {
+        "accountId": "wABKimc8m5M2RMO9XWua",
+        "accountCode": "2130",
+        "accountName": "ضريبة القيمة المضافة الدائنة",
+        "referenceField": "parentId",
+        "referenceId": "1wZ3qeitaTKvEuOsp9ND",
+        "inCurrentProduction": true,
+        "inRestoreSet": false,
+        "resolved": true,
+        "referenceCode": "2100",
+        "referenceName": "الخصوم المتداولة"
+      }
+    ],
+    "unresolved": [
+      {
+        "accountId": "YUOvA3l80OYR1ArEGStH",
+        "accountCode": "1110",
+        "accountName": "النقدية",
+        "referenceField": "parentId",
+        "referenceId": "j4FHgRyxMKdYMgyPGKhC",
+        "inCurrentProduction": false,
+        "inRestoreSet": false,
+        "resolved": false,
+        "referenceCode": "1100",
+        "referenceName": "الأصول المتداولة"
+      },
+      {
+        "accountId": "rqpvvWgJ1Yomx9FefAMq",
+        "accountCode": "1120",
+        "accountName": "البنوك",
+        "referenceField": "parentId",
+        "referenceId": "j4FHgRyxMKdYMgyPGKhC",
+        "inCurrentProduction": false,
+        "inRestoreSet": false,
+        "resolved": false,
+        "referenceCode": "1100",
+        "referenceName": "الأصول المتداولة"
+      }
+    ],
+    "pass": false
+  },
+  "appValidationCompatibility": {
+    "codePrefix": [
+      {
+        "accountCode": "1110",
+        "parentCode": "1100",
+        "childStartsWithParent": false
+      },
+      {
+        "accountCode": "1120",
+        "parentCode": "1100",
+        "childStartsWithParent": false
+      },
+      {
+        "accountCode": "1141",
+        "parentCode": "1140",
+        "childStartsWithParent": false
+      },
+      {
+        "accountCode": "1150",
+        "parentCode": "1140",
+        "childStartsWithParent": false
+      },
+      {
+        "accountCode": "3200",
+        "parentCode": "3000",
+        "childStartsWithParent": false
+      },
+      {
+        "accountCode": "4100",
+        "parentCode": "4000",
+        "childStartsWithParent": false
+      },
+      {
+        "accountCode": "5100",
+        "parentCode": "5000",
+        "childStartsWithParent": false
+      },
+      {
+        "accountCode": "2130",
+        "parentCode": "2100",
+        "childStartsWithParent": false
+      }
+    ],
+    "violations": [
+      {
+        "accountCode": "1110",
+        "parentCode": "1100",
+        "childStartsWithParent": false
+      },
+      {
+        "accountCode": "1120",
+        "parentCode": "1100",
+        "childStartsWithParent": false
+      },
+      {
+        "accountCode": "1141",
+        "parentCode": "1140",
+        "childStartsWithParent": false
+      },
+      {
+        "accountCode": "1150",
+        "parentCode": "1140",
+        "childStartsWithParent": false
+      },
+      {
+        "accountCode": "3200",
+        "parentCode": "3000",
+        "childStartsWithParent": false
+      },
+      {
+        "accountCode": "4100",
+        "parentCode": "4000",
+        "childStartsWithParent": false
+      },
+      {
+        "accountCode": "5100",
+        "parentCode": "5000",
+        "childStartsWithParent": false
+      },
+      {
+        "accountCode": "2130",
+        "parentCode": "2100",
+        "childStartsWithParent": false
+      }
+    ]
+  },
+  "collisions": [
+    {
+      "code": "1110",
+      "id": "YUOvA3l80OYR1ArEGStH",
+      "liveAccountsWithSameCode": [],
+      "status": "NO_CODE_COLLISION"
+    },
+    {
+      "code": "1120",
+      "id": "rqpvvWgJ1Yomx9FefAMq",
+      "liveAccountsWithSameCode": [],
+      "status": "NO_CODE_COLLISION"
+    },
+    {
+      "code": "1141",
+      "id": "nBMrm9Uxq9dBgIghg6uq",
+      "liveAccountsWithSameCode": [],
+      "status": "NO_CODE_COLLISION"
+    },
+    {
+      "code": "1150",
+      "id": "aVQjFgk5DdgVFid0n331",
+      "liveAccountsWithSameCode": [],
+      "status": "NO_CODE_COLLISION"
+    },
+    {
+      "code": "3200",
+      "id": "hesd3YwJ2wtBmpo4d1ej",
+      "liveAccountsWithSameCode": [],
+      "status": "NO_CODE_COLLISION"
+    },
+    {
+      "code": "4100",
+      "id": "ktKAnOYOuoEzxIkVXRZP",
+      "liveAccountsWithSameCode": [],
+      "status": "NO_CODE_COLLISION"
+    },
+    {
+      "code": "5100",
+      "id": "bseoSi9aAwSX1rCcnuf1",
+      "liveAccountsWithSameCode": [],
+      "status": "NO_CODE_COLLISION"
+    },
+    {
+      "code": "2130",
+      "id": "wABKimc8m5M2RMO9XWua",
+      "liveAccountsWithSameCode": [],
+      "status": "NO_CODE_COLLISION"
+    }
+  ],
+  "liveAccountCountBefore": 30,
+  "liveAccountCountAfter": 30,
+  "safety": {
+    "accountsUnchanged": true,
+    "accountsSha256Before": "1b8fe66ab3c0d7c24f09649975ba992020195b4f9714561f8d823955189cb7a1",
+    "accountsSha256After": "1b8fe66ab3c0d7c24f09649975ba992020195b4f9714561f8d823955189cb7a1",
+    "settingsUnchanged": true,
+    "settingsSha256Before": "0a3ec82faf1d3b141eb082137208f7c7bd34068d8ac80b4fc420ad56f758b86c",
+    "settingsSha256After": "0a3ec82faf1d3b141eb082137208f7c7bd34068d8ac80b4fc420ad56f758b86c"
+  },
+  "counters": {
+    "firestoreReads": 4,
+    "localFileReads": 3,
+    "productionWrites": 0,
+    "productionUpdates": 0,
+    "productionDeletes": 0,
+    "localReportWrites": 4
+  }
+}
