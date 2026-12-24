@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Layers, Plus, RefreshCw, Search, TriangleAlert, X } from 'lucide-react';
-import { useLotList, useOrdersByLot, useCreateLot, useStartLot, useCompleteLot, useCancelLot } from '../hooks/useProduction';
+import { useLotList, useOrdersByLot, useCreateLot, useStartLot, useCompleteLot, useCancelLot, useUpdateLotWeights } from '../hooks/useProduction';
 import { toUserMessage } from '../../../lib/errorMessages';
 import { TextField, TextAreaField } from '../../../components/forms';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
@@ -9,6 +9,8 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { useAuthStore } from '../../../stores/authStore';
 import { cn } from '../../../lib/utils';
 import type { ProductionLot, LotComponentLine } from '../../../types/firebase/production_lots';
+import { lotWeightVariance, summarizeLotWeightVariance } from '../../../types/firebase/production_lots';
+import { lotConsumedQuantities } from '../../../lib/lotConsumption';
 
 /* ── Warm surface tones (mirrors the production module's other warm pages) ── */
 const LOT_STATUS_TONES: Record<ProductionLot['status'], string> = {
@@ -24,6 +26,9 @@ const LOT_STATUS_LABELS: Record<ProductionLot['status'], string> = {
   completed: 'مكتملة',
   cancelled: 'ملغاة',
 };
+
+/** Order statuses that still keep a lot open (mirrors `ProductionLotService`). */
+const OPEN_ORDER_STATUSES = new Set(['pending', 'approved', 'processing', 'partially_completed']);
 
 /* ── Warm control classes ─────────────────────────────────────────────────── */
 const headerPrimary =
@@ -162,69 +167,104 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
   const startLot = useStartLot();
   const completeLot = useCompleteLot();
   const cancelLot = useCancelLot();
+  const updateWeights = useUpdateLotWeights();
   const [cancelReason, setCancelReason] = useState('');
-  const [issuedText, setIssuedText] = useState('');
   const [error, setError] = useState('');
+  /*
+    Draft values for the issued weights, keyed by productId. Only cells the
+    operator touched live here; every other row falls back to its planned
+    (start) or recorded (correction) value, so async data never overwrites an
+    edit mid-typing.
+  */
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [correcting, setCorrecting] = useState(false);
+  const [correctReason, setCorrectReason] = useState('');
+  // A saved correction is shown immediately: `lot` is a snapshot held by the
+  // parent list, so it would not reflect the write until the dialog reopened.
+  const [savedIssued, setSavedIssued] = useState<LotComponentLine[] | null>(null);
 
   const planned = lot.plannedQuantities ?? [];
-  const issued = lot.issuedQuantities ?? [];
+  const issued = savedIssued ?? lot.issuedQuantities ?? [];
+  const memberList = orders ?? [];
+
+  // Mass balance: what the member completions actually consumed (derived from
+  // each order's frozen BOM snapshot; the lot itself never moves stock).
+  const consumption = lotConsumedQuantities(memberList);
+
+  // Union comparison (planned-only, issued-only and consumed-only rows
+  // included), shared with the list badge so both report the same thing.
+  const weightRows = lotWeightVariance(planned, issued, consumption.lines);
+  const variance = summarizeLotWeightVariance(weightRows);
+  const differingComponents = variance.overIssued + variance.underIssued;
+
+  const editable = canWrite && (lot.status === 'planned' || (lot.status === 'in_progress' && correcting));
+
+  const draftValue = (row: (typeof weightRows)[number]): string =>
+    draft[row.productId]
+    ?? String(round4(correcting ? (row.issued ?? row.planned ?? 0) : (row.planned ?? row.issued ?? 0)));
+
+  /** Validated component lines from the editor; blank cells are skipped. */
+  const draftLines = (): LotComponentLine[] => {
+    const lines: LotComponentLine[] = [];
+    for (const row of weightRows) {
+      const raw = draftValue(row).trim();
+      if (!raw) continue;
+      const quantity = Number(raw);
+      if (!Number.isFinite(quantity) || quantity < 0) {
+        throw new Error(`الوزن المصروف لـ ${row.productName} يجب أن يكون رقماً غير سالب`);
+      }
+      lines.push({ productId: row.productId, productName: row.productName, unit: row.unit, quantity });
+    }
+    if (lines.length === 0) throw new Error('أدخل وزناً واحداً على الأقل');
+    return lines;
+  };
 
   const recordStart = async () => {
     setError('');
-    let issuedQuantities: ProductionLot['issuedQuantities'] | undefined;
-    if (issuedText.trim()) {
-      // One line per component: `الكمية | اسم الصنف` — the operator copies from
-      // the mix sheet. A name that matches no planned component is refused by
-      // mapping it to itself (the service then normalizes it as its own row).
-      issuedQuantities = issuedText
-        .split('\n')
-        .map((raw) => raw.trim())
-        .filter(Boolean)
-        .map((raw) => {
-          const [qtyPart = '', ...rest] = raw.split('|');
-          const namePart = rest.join('|').trim();
-          const plannedLine = planned.find((p) => (p.productName || p.productId) === namePart);
-          const productId = plannedLine?.productId ?? namePart;
-          return {
-            productId,
-            productName: namePart || plannedLine?.productName || productId,
-            unit: plannedLine?.unit ?? '',
-            quantity: Number(qtyPart.trim()),
-          };
-        })
-        .filter((line) => Number.isFinite(line.quantity) && line.productId);
-    }
     try {
-      await startLot.mutateAsync({ id: lot.id, issuedQuantities });
+      await startLot.mutateAsync({ id: lot.id, issuedQuantities: draftLines() });
       onClose();
     } catch (e) {
       setError(toUserMessage(e, { fallback: 'تعذر بدء التشغيلة' }));
     }
   };
 
-  /**
-   * Planned vs transferred weights, one row per component.
-   *
-   * The union of both lists by `productId`: an issued line with no planned
-   * counterpart (an operator recorded a material the recipe does not carry) is
-   * shown rather than dropped, and its planned weight reads `—`.
-   */
-  const weightRows = (() => {
-    const byId = new Map<string, { productId: string; name: string; unit: string; planned: number | null; issued: number | null }>();
-    for (const line of planned) {
-      byId.set(line.productId, { productId: line.productId, name: line.productName || line.productId, unit: line.unit, planned: line.quantity, issued: null });
+  const saveCorrection = async () => {
+    setError('');
+    try {
+      if (!correctReason.trim()) throw new Error('سبب تعديل الأوزان مطلوب');
+      const lines = draftLines();
+      await updateWeights.mutateAsync({ id: lot.id, issuedQuantities: lines, reason: correctReason.trim() });
+      setSavedIssued(lines);
+      setCorrecting(false);
+      setDraft({});
+      setCorrectReason('');
+    } catch (e) {
+      setError(toUserMessage(e, { fallback: 'تعذر تعديل الأوزان' }));
     }
-    for (const line of issued) {
-      const current = byId.get(line.productId);
-      if (current) {
-        current.issued = line.quantity;
-        if (!current.unit) current.unit = line.unit;
-      } else {
-        byId.set(line.productId, { productId: line.productId, name: line.productName || line.productId, unit: line.unit, planned: null, issued: line.quantity });
-      }
-    }
-    return [...byId.values()];
-  })();
+  };
+
+  const resetDraft = () => setDraft({});
+
+  // Output progress across member orders (same "units" convention as the lot's
+  // totalOrderQuantity): produced ÷ planned.
+  const memberPlanned = (orders ?? []).reduce((s, o) => s + (o.quantity ?? 0), 0);
+  const memberProduced = (orders ?? []).reduce((s, o) => s + (o.producedQuantity ?? 0), 0);
+  const memberProgressPct = memberPlanned > 0 ? Math.min(100, Math.round((memberProduced / memberPlanned) * 100)) : null;
+
+  /*
+    Lifecycle availability is derived from the MEMBERS' statuses, not from
+    `lot.orderCount`. `productionOrderIds` keeps cancelled members (their
+    `lotId` stays on the order by design), so `orderCount` over-counts: a lot
+    whose members were all cancelled used to show neither "close" (in_progress
+    only) nor "cancel" (orderCount !== 0) and became a dead end, even though
+    the service would have allowed either. Mirrors the service guards:
+    - close: every member terminal, at least one not cancelled;
+    - cancel: no member left that is not cancelled.
+  */
+  const openMembers = memberList.filter((o) => OPEN_ORDER_STATUSES.has(o.status));  const activeMembers = memberList.filter((o) => o.status !== 'cancelled');
+  const canCloseLot = !isLoading && openMembers.length === 0 && activeMembers.length > 0;
+  const canCancelLot = !isLoading && activeMembers.length === 0;
 
   const shareOf = (quantity: number): number | null =>
     lot.totalOrderQuantity > 0 ? (quantity / lot.totalOrderQuantity) * 100 : null;
@@ -256,75 +296,229 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
         </header>
 
         <div className="flex min-h-0 flex-1 flex-col gap-gutter-lg overflow-y-auto px-gutter-lg py-gutter-lg">
-          {/* Planned vs transferred weights */}
+          {/* Planned vs issued weights */}
           <section aria-labelledby="lot-weights-title">
-            <h3 id="lot-weights-title" className="mb-gutter-sm font-warm-label text-warm-label-lg">الأوزان المخططة مقابل المحولة</h3>
+            <div className="mb-gutter-sm flex flex-wrap items-center justify-between gap-gutter-sm">
+              <h3 id="lot-weights-title" className="font-warm-label text-warm-label-lg">الأوزان المخططة مقابل المصروفة</h3>
+              {issued.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 font-warm-label text-warm-label-sm">
+                  {differingComponents > 0 ? (
+                    <span className="rounded-full bg-light-warning-container px-2.5 py-0.5 text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container">
+                      فرق في {differingComponents} مكون ({variance.overIssued} زيادة / {variance.underIssued} نقص)
+                    </span>
+                  ) : (
+                    <span className="rounded-full bg-light-success-container px-2.5 py-0.5 text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container">
+                      مطابق للمخطط
+                    </span>
+                  )}
+                  {variance.missingIssued > 0 && (
+                    <span className="rounded-full bg-light-surface-container-high px-2.5 py-0.5 text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant">
+                      {variance.missingIssued} بدون وزن مصروف
+                    </span>
+                  )}
+                  {variance.missingPlanned > 0 && (
+                    <span className="rounded-full bg-light-surface-container-high px-2.5 py-0.5 text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant">
+                      {variance.missingPlanned} مادة إضافية
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
             <p className="mb-gutter-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              المخطط = Σ أوامر الأعضاء. الأوزان المحوّلة تنقص مع كل إتمام أمر.
+              المخطط = Σ أوامر الأعضاء. المصروف = الأوزان الفعلية المُدخلة للماكينة، والفرق = المصروف − المخطط.
+              المستهلك = ما استُهلك فعلياً عند إتمام أوامر الأعضاء (لا يحرك المخزون من هنا).
             </p>
             <div className={cn(sectionCard, 'overflow-hidden')}>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[520px] border-collapse text-start">
-                  <caption className="sr-only">مقارنة الأوزان المخططة بالأوزان المحوّلة لكل مكوّن</caption>
+                  <caption className="sr-only">مقارنة الأوزان المخططة بالأوزان المصروفة لكل مكوّن</caption>
                   <thead>
                     <tr className={subTableHead}>
                       <th scope="col" className="px-gutter-md py-gutter-sm text-start">المكون</th>
                       <th scope="col" className="px-gutter-md py-gutter-sm text-end">الوزن المخطط</th>
-                      <th scope="col" className="px-gutter-md py-gutter-sm text-end">الوزن المحول</th>
+                      <th scope="col" className="px-gutter-md py-gutter-sm text-end">الوزن المصروف</th>
+                      <th scope="col" className="px-gutter-md py-gutter-sm text-end">المستهلك</th>
                       <th scope="col" className="px-gutter-md py-gutter-sm text-end">الفرق</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-light-outline-variant font-warm-body text-warm-body-sm dark:divide-dark-outline-variant">
                     {weightRows.length === 0 ? (
                       <tr>
-                        <td colSpan={4} className="px-gutter-md py-gutter-lg text-center text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        <td colSpan={5} className="px-gutter-md py-gutter-lg text-center text-light-on-surface-variant dark:text-dark-on-surface-variant">
                           لا توجد مكونات بعد. تُحسب الأوزان المخططة عند إضافة أوامر إنتاج لهذه التشغيلة.
                         </td>
                       </tr>
                     ) : (
                       weightRows.map((row) => {
-                        const diff = row.planned != null && row.issued != null ? row.issued - row.planned : null;
+                        // While the row is editable the difference follows what is
+                        // typed, not the last saved value.
+                        const typed = editable ? draftValue(row).trim() : '';
+                        const typedQty = typed ? Number(typed) : null;
+                        const shownIssued = editable ? typedQty : row.issued;
+                        const shownDiff =
+                          row.planned != null && shownIssued != null && Number.isFinite(shownIssued)
+                            ? shownIssued - row.planned
+                            : null;
                         return (
-                          <tr key={row.productId}>
-                            <td className="px-gutter-md py-gutter-sm">{row.name}</td>
-                            <td className="px-gutter-md py-gutter-sm text-end">
-                              <bdi dir="ltr" className="font-warm-mono tabular-nums">{row.planned != null ? `${round4(row.planned)} ${row.unit}` : '—'}</bdi>
-                            </td>
-                            <td className="px-gutter-md py-gutter-sm text-end">
-                              <bdi dir="ltr" className="font-warm-mono tabular-nums">{row.issued != null ? `${round4(row.issued)} ${row.unit}` : '—'}</bdi>
-                            </td>
-                            <td className="px-gutter-md py-gutter-sm text-end">
-                              {diff == null ? (
-                                <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>
-                              ) : (
-                                <bdi
+                        <tr key={row.productId}>
+                          <td className="px-gutter-md py-gutter-sm">{row.productName}</td>
+                          <td className="px-gutter-md py-gutter-sm text-end">
+                            <bdi dir="ltr" className="font-warm-mono tabular-nums">{row.planned != null ? `${round4(row.planned)} ${row.unit}` : '—'}</bdi>
+                          </td>
+                          <td className="px-gutter-md py-gutter-sm text-end">
+                            {editable ? (
+                              <span className="inline-flex items-center gap-1">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="any"
                                   dir="ltr"
-                                  className={cn(
-                                    'font-warm-mono tabular-nums',
-                                    Math.abs(diff) < 1e-9
-                                      ? 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
-                                      : diff > 0
-                                        ? 'text-light-error dark:text-dark-error'
-                                        : 'text-light-success dark:text-dark-success',
-                                  )}
-                                >
-                                  {diff > 0 ? '+' : ''}{round4(diff)} {row.unit}
-                                </bdi>
-                              )}
-                            </td>
-                          </tr>
+                                  aria-label={`الوزن المصروف لـ ${row.productName}`}
+                                  value={draftValue(row)}
+                                  onChange={(e) => setDraft((prev) => ({ ...prev, [row.productId]: e.target.value }))}
+                                  className={cn(warmField, 'h-9 w-28 rounded-warm border px-2 text-end font-warm-mono text-warm-mono-sm')}
+                                />
+                                <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">{row.unit}</span>
+                              </span>
+                            ) : row.issued != null ? (
+                              <bdi dir="ltr" className="font-warm-mono tabular-nums">{round4(row.issued)} {row.unit}</bdi>
+                            ) : (
+                              <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>
+                            )}
+                          </td>
+                          <td className="px-gutter-md py-gutter-sm text-end">
+                            {row.consumed != null ? (
+                              <bdi
+                                dir="ltr"
+                                className="font-warm-mono tabular-nums"
+                                title={
+                                  consumption.mixedUnitProductIds.includes(row.productId)
+                                    ? 'وُجدت وحدات مختلفة لهذا المكون في أوامر الإنتاج — الرقم مجموع بوحدات مختلطة، راجع الأوامر'
+                                    : 'المستهلك فعلياً حسب إتمام أوامر الأعضاء (المخزون لا يتحرك من التشغيلة)'
+                                }
+                              >
+                                {round4(row.consumed)}{' '}
+                                {consumption.mixedUnitProductIds.includes(row.productId) ? '⚠' : row.unit}
+                              </bdi>
+                            ) : (
+                              <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>
+                            )}
+                          </td>
+                          <td className="px-gutter-md py-gutter-sm text-end">
+                            {shownDiff == null ? (
+                              <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>
+                            ) : (
+                              <bdi
+                                dir="ltr"
+                                className={cn(
+                                  'font-warm-mono tabular-nums',
+                                  Math.abs(shownDiff) < 1e-9
+                                    ? 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                                    : shownDiff > 0
+                                      ? 'text-light-error dark:text-dark-error'
+                                      : 'text-light-success dark:text-dark-success',
+                                )}
+                              >
+                                {shownDiff > 0 ? '+' : ''}{round4(shownDiff)} {row.unit}
+                              </bdi>
+                            )}
+                          </td>
+                        </tr>
                         );
                       })
                     )}
                   </tbody>
                 </table>
               </div>
+              {(lot.status === 'planned' || (lot.status === 'in_progress' && correcting)) && canWrite && (
+                <div className="flex flex-wrap items-center gap-gutter-sm border-t border-light-outline-variant px-gutter-md py-gutter-sm dark:border-dark-outline-variant">
+                  {correcting ? (
+                    <>
+                      <TextField
+                        label="سبب التعديل (مطلوب)"
+                        value={correctReason}
+                        onChange={(e) => setCorrectReason(e.target.value)}
+                        className={cn(warmField, 'min-w-[220px] flex-1')}
+                      />
+                      <button
+                        type="button"
+                        onClick={saveCorrection}
+                        disabled={updateWeights.isPending || !correctReason.trim()}
+                        className={cn(headerPrimary, 'min-h-[40px] px-gutter-md font-warm-label text-warm-label-sm')}
+                      >
+                        {updateWeights.isPending ? 'جاري الحفظ...' : 'حفظ التعديل'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setCorrecting(false); setDraft({}); setCorrectReason(''); }}
+                        className={headerButton}
+                      >
+                        إلغاء
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={recordStart}
+                        disabled={startLot.isPending || weightRows.length === 0}
+                        className={cn(headerPrimary, 'min-h-[40px] px-gutter-md font-warm-label text-warm-label-sm')}
+                      >
+                        {startLot.isPending ? 'جاري البدء...' : 'بدء التشغيلة'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={resetDraft}
+                        disabled={Object.keys(draft).length === 0}
+                        className={headerButton}
+                      >
+                        إعادة تعيين إلى المخطط
+                      </button>
+                      <p className="min-w-0 flex-1 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        {weightRows.length === 0
+                          ? 'لا مكونات بعد — أضف أوامر إنتاج أولاً لتُحسب الأوزان المخططة.'
+                          : 'عدّل الأوزان المصروفة إن اختلفت عن المخطط، ثم ابدأ التشغيلة لتثبيتها.'}
+                      </p>
+                    </>
+                  )}
+                </div>
+              )}
+              {lot.status === 'in_progress' && canWrite && !correcting && (
+                <div className="flex flex-wrap items-center gap-gutter-sm border-t border-light-outline-variant px-gutter-md py-gutter-sm dark:border-dark-outline-variant">
+                  <button type="button" onClick={() => setCorrecting(true)} className={headerButton}>
+                    تصحيح الأوزان المصروفة
+                  </button>
+                  <p className="min-w-0 flex-1 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    التصحيح يتطلب سبباً ويُسجَّل في سجل التدقيق.
+                  </p>
+                </div>
+              )}
             </div>
+            {consumption.ordersWithoutBasis > 0 && (
+              <p role="note" className="mt-gutter-sm rounded-warm border border-light-warning/40 bg-light-warning-container px-gutter-md py-gutter-sm font-warm-body text-warm-body-sm text-light-on-warning-container dark:border-dark-warning/40 dark:bg-dark-warning-container dark:text-dark-on-warning-container">
+                استهلاك <bdi dir="ltr" className="font-warm-mono tabular-nums">{consumption.ordersWithoutBasis}</bdi> أوامر
+                غير محسوب: أوامر قديمة بلا لقطة قائمة مواد محفوظة، فلا يمكن اشتقاق ما استهلكته.
+              </p>
+            )}
           </section>
 
           {/* Member orders & shares */}
           <section aria-labelledby="lot-orders-title">
-            <h3 id="lot-orders-title" className="mb-gutter-sm font-warm-label text-warm-label-lg">أوامر الإنتاج المشاركة ونسبها</h3>
+            <div className="mb-gutter-sm flex flex-wrap items-center justify-between gap-gutter-sm">
+              <h3 id="lot-orders-title" className="font-warm-label text-warm-label-lg">أوامر الإنتاج المشاركة ونسبها</h3>
+              {canWrite && (
+                <Link to={`/production/orders?create=1&lotId=${lot.id}`} className={headerButton}>
+                  + أمر إنتاج لهذه التشغيلة
+                </Link>
+              )}
+            </div>
+            {!isLoading && orders && orders.length > 0 && (
+              <p className="mb-gutter-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                الإنتاج المنجز: <bdi dir="ltr" className="font-warm-mono tabular-nums">{round4(memberProduced)}</bdi> من{' '}
+                <bdi dir="ltr" className="font-warm-mono tabular-nums">{round4(memberPlanned)}</bdi>
+                {memberProgressPct != null && <> (<bdi dir="ltr" className="font-warm-mono tabular-nums">{memberProgressPct}%</bdi>)</>}
+              </p>
+            )}
             {isLoading ? (
               <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">جاري التحميل...</p>
             ) : !orders || orders.length === 0 ? (
@@ -341,6 +535,7 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
                         <th scope="col" className="px-gutter-md py-gutter-sm text-start">رقم الأمر</th>
                         <th scope="col" className="px-gutter-md py-gutter-sm text-start">المنتج</th>
                         <th scope="col" className="px-gutter-md py-gutter-sm text-end">الكمية</th>
+                        <th scope="col" className="px-gutter-md py-gutter-sm text-end">المنتج</th>
                         <th scope="col" className="px-gutter-md py-gutter-sm text-start">الحالة</th>
                         <th scope="col" className="px-gutter-md py-gutter-sm text-end">نسبة المشاركة</th>
                       </tr>
@@ -351,7 +546,7 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
                         return (
                           <Fragment key={order.id}>
                             <tr>
-                              <td className="px-gutter-md py-gutter-sm align-top">
+                              <td className="px-gutter-md py-gutter-sm align-middle">
                                 <Link
                                   to={`/production/orders/${order.id}`}
                                   className="rounded-warm-sm font-warm-mono text-light-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:text-dark-primary dark:focus-visible:ring-dark-primary"
@@ -359,7 +554,7 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
                                   <bdi dir="ltr">{order.orderNumber}</bdi>
                                 </Link>
                               </td>
-                              <td className="min-w-0 px-gutter-md py-gutter-sm align-top">
+                              <td className="min-w-0 px-gutter-md py-gutter-sm align-middle">
                                 <span className="flex min-w-0 flex-col">
                                   <bdi dir="ltr" title={order.productId} className="truncate font-warm-mono text-warm-mono-sm">{order.productId}</bdi>
                                   {order.bomSnapshot && (
@@ -367,20 +562,23 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
                                   )}
                                 </span>
                               </td>
-                              <td className="px-gutter-md py-gutter-sm align-top text-end">
+                              <td className="px-gutter-md py-gutter-sm align-middle text-end">
                                 <bdi dir="ltr" className="font-warm-mono tabular-nums">{order.quantity}</bdi>
                               </td>
-                              <td className="px-gutter-md py-gutter-sm align-top">
+                              <td className="px-gutter-md py-gutter-sm align-middle text-end">
+                                <bdi dir="ltr" className="font-warm-mono tabular-nums">{order.producedQuantity ?? 0}</bdi>
+                              </td>
+                              <td className="px-gutter-md py-gutter-sm align-middle">
                                 {/* The translated label, not the raw enum. */}
                                 <StatusBadge status={order.status} />
                               </td>
-                              <td className="px-gutter-md py-gutter-sm align-top text-end">
+                              <td className="px-gutter-md py-gutter-sm align-middle text-end">
                                 <bdi dir="ltr" className="font-warm-mono tabular-nums">{share == null ? '—' : `${round1(share)}%`}</bdi>
                               </td>
                             </tr>
                             {order.lotPlannedQuantities && order.lotPlannedQuantities.length > 0 && (
                               <tr className="bg-light-surface-container-low/60 dark:bg-dark-surface-container/40">
-                                <td colSpan={5} className="px-gutter-md py-gutter-sm">
+                                <td colSpan={6} className="px-gutter-md py-gutter-sm">
                                   <LotComponentLines lines={order.lotPlannedQuantities} title="حصة هذا الأمر من التشغيلة" />
                                 </td>
                               </tr>
@@ -398,37 +596,13 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
           {/* Lifecycle panels: start / close / cancel */}
           {(canWrite && (lot.status === 'planned' || lot.status === 'in_progress')) && (
             <div className="grid grid-cols-1 gap-gutter-md md:grid-cols-2 xl:grid-cols-3">
-              {lot.status === 'planned' && (
-                <div className="flex flex-col gap-gutter-sm rounded-warm border border-light-outline-variant bg-light-surface-container-low p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container">
-                  <div className="font-warm-label text-warm-label-md">بدء التشغيلة</div>
-                  <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    تسجيل الأوزان المُدخلة (اختياري، لكل سطر: <bdi dir="ltr">الكمية | اسم الصنف</bdi>)
-                  </p>
-                  <TextAreaField
-                    label="الأوزان الفعلية"
-                    value={issuedText}
-                    onChange={(e) => setIssuedText(e.target.value)}
-                    className={warmField}
-                  />
-                  <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    اتركها فارغة لتسجيل الأوزان المخططة كما هي.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={recordStart}
-                    disabled={startLot.isPending}
-                    className={cn(headerPrimary, 'mt-auto w-full px-gutter-sm font-warm-label text-warm-label-sm')}
-                  >
-                    {startLot.isPending ? 'جاري البدء...' : 'بدء التشغيلة'}
-                  </button>
-                </div>
-              )}
-
-              {lot.status === 'in_progress' && (
+              {canCloseLot && (
                 <div className="flex flex-col gap-gutter-sm rounded-warm border border-light-outline-variant bg-light-surface-container-low p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container">
                   <div className="font-warm-label text-warm-label-md">إغلاق التشغيلة</div>
                   <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    يُسمح بالإغلاق بعد اكتمال أو إلغاء كل أوامر الأعضاء.
+                    {lot.status === 'planned'
+                      ? 'لم تُسجَّل أوزان الصرف بعد، لكن كل أوامر الأعضاء منتهية — يمكن الإغلاق.'
+                      : 'كل أوامر الأعضاء منتهية — يمكن إغلاق التشغيلة.'}
                   </p>
                   <button
                     type="button"
@@ -451,11 +625,11 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
                 </div>
               )}
 
-              {lot.orderCount === 0 && (
+              {canCancelLot && (
                 <div className="flex flex-col gap-gutter-sm rounded-warm border border-light-error/40 bg-light-error-container/20 p-gutter-md dark:border-dark-error/40 dark:bg-dark-error-container/20">
                   <div className="font-warm-label text-warm-label-md text-light-error dark:text-dark-error">إلغاء التشغيلة</div>
                   <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    متاح فقط عندما لا تحتوي التشغيلة على أوامر.
+                    متاح عندما لا تحتوي التشغيلة على أوامر نشطة (الأوامر الملغاة لا تمنع الإلغاء).
                   </p>
                   <TextField
                     label="سبب الإلغاء"
@@ -503,6 +677,7 @@ export function ProductionLotsPage() {
 
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [search, setSearch] = useState('');
+  const [searchField, setSearchField] = useState<'lotNumber' | 'name'>('lotNumber');
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(20);
 
@@ -517,6 +692,8 @@ export function ProductionLotsPage() {
   const { data: listData, isLoading, error, refetch } = useLotList({
     status: statusFilter || undefined,
     search: search || undefined,
+    // Only meaningful while searching; the service matches ONE field.
+    searchField: search ? searchField : undefined,
     cursor,
     pageSize,
   });
@@ -584,16 +761,33 @@ export function ProductionLotsPage() {
         className="flex flex-wrap items-end justify-between gap-gutter-md rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest"
       >
         <div className="flex min-w-[240px] flex-1 flex-col gap-1">
-          <label htmlFor="lot-search" className={toolbarLabel}>بحث</label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="lot-search" className={toolbarLabel}>بحث</label>
+            {/* Which field the term matches. One field at a time because a
+                two-field OR needs a composite index that is not deployed. */}
+            <div className="flex items-center gap-1">
+              <label htmlFor="lot-search-field" className="sr-only">حقل البحث</label>
+              <select
+                id="lot-search-field"
+                aria-label="حقل البحث"
+                value={searchField}
+                onChange={(e) => { setSearchField(e.target.value === 'name' ? 'name' : 'lotNumber'); resetPaging(); }}
+                className="min-h-[36px] rounded-warm border border-light-outline-variant bg-light-surface px-2 font-warm-body text-warm-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface dark:text-dark-on-surface dark:focus:border-dark-primary dark:focus-visible:ring-dark-primary"
+              >
+                <option value="lotNumber">برقم التشغيلة</option>
+                <option value="name">بالاسم</option>
+              </select>
+            </div>
+          </div>
           <div className="relative">
             <Search className="pointer-events-none absolute start-3 top-1/2 h-5 w-5 -translate-y-1/2 text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true" />
             <input
               id="lot-search"
               type="search"
-              aria-label="بحث برقم التشغيلة"
+              aria-label={searchField === 'name' ? 'بحث باسم التشغيلة' : 'بحث برقم التشغيلة'}
               value={search}
               onChange={(e) => { setSearch(e.target.value); resetPaging(); }}
-              placeholder="بحث برقم التشغيلة..."
+              placeholder={searchField === 'name' ? 'بحث باسم التشغيلة...' : 'بحث برقم التشغيلة...'}
               className={cn(toolbarControl, 'ps-10 pe-gutter-md [&::-webkit-search-cancel-button]:appearance-none')}
             />
             {search && (
@@ -616,10 +810,11 @@ export function ProductionLotsPage() {
             className={toolbarControl}
             value={statusFilter}
             // Disabled while searching, and it says so. The service cannot combine
-            // `status` with the `lotNumber` search range without an undeployed
-            // composite index, so leaving the select live while searching returned
-            // lots of every status while the control still read "قيد التنفيذ" — a
-            // silent change of data set under an active filter.
+            // `status` with the search range (on either the lot number or the
+            // name) without an undeployed composite index, so leaving the select
+            // live while searching returned lots of every status while the
+            // control still read "قيد التنفيذ" — a silent change of data set
+            // under an active filter.
             disabled={searchActive}
             aria-describedby={searchActive ? 'lot-status-filter-hint' : undefined}
             onChange={(e) => { setStatusFilter(e.target.value); resetPaging(); }}
@@ -719,7 +914,7 @@ export function ProductionLotsPage() {
                 {rows.map((lot) => (
                   <tr
                     key={lot.id}
-                    className="bg-light-surface-container-lowest align-top transition-colors hover:bg-light-surface-container-low dark:bg-dark-surface-container-lowest dark:hover:bg-dark-surface-container"
+                    className="bg-light-surface-container-lowest align-middle transition-colors hover:bg-light-surface-container-low dark:bg-dark-surface-container-lowest dark:hover:bg-dark-surface-container"
                   >
                     {/* The lot number is the control: it was previously a bare
                         <tr onClick> with no tabIndex, no role and no key handler,
@@ -748,6 +943,32 @@ export function ProductionLotsPage() {
                     </td>
                     <td className="px-gutter-md py-gutter-md text-end">
                       <bdi dir="ltr" className="font-warm-mono tabular-nums">{(lot.plannedQuantities ?? []).length}</bdi> مكون
+                      {(() => {
+                        // Same comparison as the detail table: the badge only
+                        // appears once the machine load was actually recorded.
+                        if ((lot.issuedQuantities ?? []).length === 0) return null;
+                        const v = summarizeLotWeightVariance(
+                          lotWeightVariance(lot.plannedQuantities, lot.issuedQuantities),
+                        );
+                        const differs = v.overIssued + v.underIssued;
+                        return (
+                          <span
+                            className={cn(
+                              'mt-1 flex w-fit items-center gap-1 rounded-full px-2 py-0.5 font-warm-label text-warm-label-sm',
+                              differs > 0
+                                ? 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container'
+                                : 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container',
+                            )}
+                            title={
+                              differs > 0
+                                ? `${v.overIssued} مكونات مصروفة أكثر من المخطط، ${v.underIssued} أقل`
+                                : 'الأوزان المصروفة مطابقة للمخطط'
+                            }
+                          >
+                            {differs > 0 ? `فرق ${differs}` : 'مطابق'}
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="px-gutter-md py-gutter-md">
                       <button type="button" onClick={() => setDetailLot(lot)} className={headerButton}>
@@ -784,7 +1005,7 @@ export function ProductionLotsPage() {
       )}
 
       <CreateLotDialog open={createOpen} onClose={() => setCreateOpen(false)} />
-      {detailLot && <LotDetailDialog lot={detailLot} canWrite={canWrite} onClose={() => setDetailLot(null)} />}
+      {detailLot && <LotDetailDialog key={detailLot.id} lot={detailLot} canWrite={canWrite} onClose={() => setDetailLot(null)} />}
     </div>
   );
 }

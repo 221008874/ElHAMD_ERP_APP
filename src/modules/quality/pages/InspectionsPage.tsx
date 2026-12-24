@@ -6,6 +6,7 @@ import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { FormDialog } from '../../../components/feedback/FormDialog';
+import { InspectionPlansDialog } from '../components/InspectionPlansDialog';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
@@ -127,6 +128,7 @@ export default function InspectionsPage() {
   });
   const [search, setSearch] = useState('');
   const [formOpen, setFormOpen] = useCreateQueryParam();
+  const [plansOpen, setPlansOpen] = useState(false);
   const [form, setForm] = useState({
     inspectionType: 'incoming',
     referenceType: 'manual' as QualityInspection['referenceType'],
@@ -602,19 +604,28 @@ export default function InspectionsPage() {
           <h1 className="font-warm-headline text-warm-headline-lg text-light-on-surface dark:text-dark-on-surface">سجل فحوصات الجودة</h1>
           <p className="font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">جدولة وتتبع فحوصات الجودة الواردة والخطوط والفحوصات النهائية.</p>
         </div>
-        {canWrite && (
+        <div className="flex flex-wrap items-center gap-gutter-sm">
           <button
             type="button"
-            onClick={() => setFormOpen(true)}
-            className="inline-flex min-h-[44px] items-center gap-gutter-xs whitespace-nowrap rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container"
+            onClick={() => setPlansOpen(true)}
+            className="inline-flex min-h-[44px] items-center gap-gutter-xs whitespace-nowrap rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-lg font-warm-label text-warm-label-lg text-light-on-surface transition-colors hover:bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
           >
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-            <span>فحص جديد</span>
+            خطط الفحص
           </button>
-        )}
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() => setFormOpen(true)}
+              className="inline-flex min-h-[44px] items-center gap-gutter-xs whitespace-nowrap rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+              <span>فحص جديد</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Filter bar */}
@@ -1001,6 +1012,8 @@ export default function InspectionsPage() {
           </dl>
         )}
       </ConfirmDialog>
+
+      <InspectionPlansDialog open={plansOpen} onOpenChange={setPlansOpen} />
     </div>
   );
 }

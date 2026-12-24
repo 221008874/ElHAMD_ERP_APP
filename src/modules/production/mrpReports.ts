@@ -22,6 +22,7 @@ const PLANNED_STATUS_LABEL: Record<string, string> = {
   pending: 'معلق',
   approved: 'معتمد',
   converted_to_pr: 'محوَّل لطلب شراء',
+  converted_to_production: 'محوَّل لأمر إنتاج',
   cancelled: 'ملغى',
 };
 

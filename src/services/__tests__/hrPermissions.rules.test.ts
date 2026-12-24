@@ -286,10 +286,18 @@ describe('OWNER - the new HR permissions reach the database', () => {
     }));
   });
 
-  it('owner cannot DELETE HR records - the hard delete stays forbidden for everyone', async () => {
+  it('owner cannot DELETE HR records - except an unapproved payroll draft', async () => {
     await seedRows();
     await assertFails(deleteDoc(doc(db('owner'), 'employees', 'emp-1')));
     await assertFails(deleteDoc(doc(db('owner'), 'employee_attendance', 'emp-1_2026-01-05')));
+    // A DRAFT payroll run is the one deletable HR record: it corrects a
+    // calculation that never reached the ledger.
+    await assertSucceeds(deleteDoc(doc(db('owner'), 'payroll_runs', 'run-1')));
+  });
+
+  it('owner can never DELETE an APPROVED payroll run', async () => {
+    await seedRows();
+    await assertSucceeds(updateDoc(doc(db('owner'), 'payroll_runs', 'run-1'), approveRunUpdate('owner')));
     await assertFails(deleteDoc(doc(db('owner'), 'payroll_runs', 'run-1')));
   });
 
@@ -394,6 +402,12 @@ describe('SEEDED ROLES - HR grants match the canonical seed', () => {
     await assertSucceeds(setDoc(doc(db('manager'), 'employee_attendance', 'emp-new_2026-01-06'),
       attendanceDoc('manager', { employeeId: 'emp-new', date: '2026-01-06' })));
     await assertSucceeds(updateDoc(doc(db('manager'), 'payroll_runs', 'run-1'), approveRunUpdate('manager')));
+  });
+
+  it('manager (hr:write) may delete a draft while viewer may not', async () => {
+    await seedRows();
+    await assertFails(deleteDoc(doc(db('viewer'), 'payroll_runs', 'run-1')));
+    await assertSucceeds(deleteDoc(doc(db('manager'), 'payroll_runs', 'run-1')));
   });
 
   it('viewer can READ HR but not write it, and cannot approve', async () => {

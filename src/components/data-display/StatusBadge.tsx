@@ -78,6 +78,7 @@ const statusVariants: Record<string, string> = {
   fulfilled: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400',
   ignored: 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-400',
   converted_to_pr: 'bg-violet-100 text-violet-800 dark:bg-violet-900/30 dark:text-violet-400',
+  converted_to_production: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400',
   production: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400',
   inspection: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400',
   audit: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400',

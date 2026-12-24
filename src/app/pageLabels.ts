@@ -14,6 +14,8 @@ export const PATH_LABELS: Array<[string, string]> = [
   ['/master-data/locations', 'nav.locations'],
   ['/master-data/import', 'nav.dataImport'],
   ['/documents', 'nav.documents'],
+  ['/verify', 'nav.verifyDocument'],
+  ['/verify/scan', 'nav.scanDocument'],
   ['/inventory', 'nav.inventory'],
   ['/inventory/dashboard', 'sidebar.inventoryDashboard'],
   ['/inventory/stock-levels', 'sidebar.stockLevels'],

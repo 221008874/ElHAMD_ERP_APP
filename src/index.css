@@ -456,6 +456,20 @@
   }
 }
 
+/* One table convention for the whole app: cell content is centred vertically
+   against its row. A row is sized by its tallest cell (usually a stack of row
+   actions), and top-aligned values read as detached from the row they belong
+   to. The explicit `align-top` utilities were removed for the same reason;
+   this rule covers every table that never declared anything. In the base
+   layer on purpose, so a cell can still opt out with a utility if it ever has
+   a real reason to. */
+@layer base {
+  table td,
+  table th {
+    vertical-align: middle;
+  }
+}
+
 @theme {
   /* Stitch cards are flat and border-led; shadows stay whisper-quiet. */
   --shadow-xs: 0 1px 2px rgb(26 28 35 / 0.04);

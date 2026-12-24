@@ -298,14 +298,18 @@ function InvoiceLineRow({ line, index, onRemove, onUpdate, products }: InvoiceLi
             });
           }}
           placeholder="منتج"
-          className="min-w-0 basis-full sm:basis-auto sm:flex-1"
+          className="min-w-0 basis-full sm:basis-[13rem] sm:grow"
         />
-        <div className="grid w-full grid-cols-2 gap-2 sm:flex-1 sm:grid-cols-3 lg:grid-cols-5">
-          <TextField label="الكود" value={line.productCode} onChange={(e) => onUpdate(index, { productCode: e.target.value })} className="w-full sm:w-24" readOnly />
-          <TextField label="الكمية" type="number" value={line.quantity} onChange={(e) => onUpdate(index, { quantity: parseFloat(e.target.value) || 0 })} className="w-full sm:w-24" />
-          <TextField label="الوحدة" value={line.unit} onChange={(e) => onUpdate(index, { unit: e.target.value })} className="w-full sm:w-20" />
-          <TextField label="سعر الوحدة" type="number" value={line.unitPrice} onChange={(e) => onUpdate(index, { unitPrice: parseFloat(e.target.value) || 0 })} className="w-full sm:w-28" />
-          <TextField label="الضريبة %" type="number" value={line.taxRate ?? 0} onChange={(e) => onUpdate(index, { taxRate: parseFloat(e.target.value) || 0 })} className="w-full sm:w-20" />
+        {/* Fixed input widths (`sm:w-24`, `sm:w-28`) inside a `flex-1` grid
+            overflowed their cells once the row got tight and drew the next
+            field's border on top. The inputs fill their cell now, and the
+            block's real basis makes a cramped row wrap instead of squeezing. */}
+        <div className="grid w-full grid-cols-2 gap-2 sm:basis-[20rem] sm:grow sm:grid-cols-3 lg:grid-cols-5">
+          <TextField label="الكود" value={line.productCode} onChange={(e) => onUpdate(index, { productCode: e.target.value })} className="w-full min-w-0" readOnly />
+          <TextField label="الكمية" type="number" value={line.quantity} onChange={(e) => onUpdate(index, { quantity: parseFloat(e.target.value) || 0 })} className="w-full min-w-0" />
+          <TextField label="الوحدة" value={line.unit} onChange={(e) => onUpdate(index, { unit: e.target.value })} className="w-full min-w-0" />
+          <TextField label="سعر الوحدة" type="number" value={line.unitPrice} onChange={(e) => onUpdate(index, { unitPrice: parseFloat(e.target.value) || 0 })} className="w-full min-w-0" />
+          <TextField label="الضريبة %" type="number" value={line.taxRate ?? 0} onChange={(e) => onUpdate(index, { taxRate: parseFloat(e.target.value) || 0 })} className="w-full min-w-0" />
         </div>
         {/* C8: `ml-auto` is a PHYSICAL margin. In RTL `ml` is the RIGHT edge —
            the same edge the product picker already occupies as the first DOM

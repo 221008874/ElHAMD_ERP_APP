@@ -157,10 +157,22 @@ describe('parseExportAuditRequest', () => {
         rowCount: 12,
         sha256: validBody.sha256,
         generatedAt: validBody.generatedAt,
+        exportId: null,
         companyName: validBody.companyName,
         companyTaxId: validBody.companyTaxId,
       },
     });
+  });
+
+  it('records the printed export id when the client sends one', () => {
+    const result = parseExportAuditRequest({ ...validBody, exportId: 'EXP-20261223-QJT788' });
+    expect(result).toMatchObject({ ok: true, value: { exportId: 'EXP-20261223-QJT788' } });
+  });
+
+  it('rejects an export id that is not a machine token', () => {
+    for (const exportId of ['EXP 2026', '../../etc', 'EXP/2026', 'x'.repeat(65), '']) {
+      expect(parseExportAuditRequest({ ...validBody, exportId })).toMatchObject({ ok: false });
+    }
   });
 
   it('rejects a payload without a real SHA-256, because the printed claim depends on it', () => {
@@ -228,6 +240,15 @@ describe('POST /api/exports/record', () => {
       resourceId: 'stock-levels-report',
       userId: 'uid-actor',
       details: { reportName: validBody.reportName, exportFormat: 'csv', rowCount: 12, sha256: validBody.sha256 },
+    });
+  });
+
+  it('stores the export id in the audit details so a scanned QR can be looked up', async () => {
+    const captured = await invoke(recordHandler, { ...validBody, exportId: 'EXP-20261223-QJT788' });
+
+    expect(captured.status).toBe(201);
+    expect(store.auditWrites[0]?.data).toMatchObject({
+      details: { exportId: 'EXP-20261223-QJT788', sha256: validBody.sha256 },
     });
   });
 

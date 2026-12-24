@@ -14,6 +14,7 @@ import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { DocumentUploader } from '../../../components/documents/DocumentUploader';
+import { DocumentPreview } from '../../../components/documents/DocumentPreview';
 import { useDocumentStore } from '../stores/documentStore';
 import { productOption, customerOption, supplierOption, productionOrderOption, salesOrderOption } from '../../../lib/selectLabels';
 import type { DocumentRecord } from '../../../types/firebase/documents';
@@ -69,6 +70,20 @@ const displayUploader = (stored: string): string => {
 
 const fileExtension = (name: string): string =>
   (name.split('.').pop() ?? 'FILE').toUpperCase();
+
+/** The base64 half of a data URL, which is what `DocumentPreview` consumes. */
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result ?? '');
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : '');
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to read file'));
+    reader.readAsDataURL(file);
+  });
+}
 
 /**
  * File-type badge palette. The extension text itself is what carries the
@@ -167,6 +182,18 @@ function DownloadIcon({ className = '' }: { className?: string }) {
   );
 }
 
+/** A file with a magnifier: preview the CONTENT, as opposed to EyeIcon (details). */
+function PreviewIcon({ className = '' }: { className?: string }) {
+  return (
+    <svg {...iconProps} className={className}>
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <polyline points="14 2 14 8 20 8" />
+      <circle cx="11.5" cy="14.5" r="2.5" />
+      <path d="m13.5 16.5 2 2" />
+    </svg>
+  );
+}
+
 function TrashIcon({ className = '' }: { className?: string }) {
   return (
     <svg {...iconProps} className={className}>
@@ -229,6 +256,12 @@ export default function DocumentsPage() {
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  // In-app viewer: stored documents are fetched through the audited service,
+  // a file picked for upload is read locally (no server round trip).
+  const [preview, setPreview] = useState<{ doc: DocumentRecord; mimeType: string; content: string } | null>(null);
+  const [localPreview, setLocalPreview] = useState<{ fileName: string; mimeType: string; content: string } | null>(null);
+  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [uploadModule, setUploadModule] = useState('');
   const [uploadRefType, setUploadRefType] = useState('general');
@@ -512,6 +545,44 @@ export default function DocumentsPage() {
     }
   }, [user]);
 
+  /**
+   * Open a stored document in the in-app viewer.
+   *
+   * Same governed read as a download (`documents:read`, server-side reference
+   * access check), but audited as a VIEW so the trail distinguishes reading a
+   * document on screen from taking its bytes off the system.
+   */
+  const handlePreview = useCallback(async (doc: DocumentRecord) => {
+    const userId = user?.id ?? '';
+    const userEmail = user?.email ?? '';
+    try {
+      setPreviewError(null);
+      setPreviewLoadingId(doc.id);
+      const result = await documentService.getDownloadUrl(doc.id, userId, userEmail, 'view');
+      setPreview({ doc, mimeType: result.mimeType || doc.mimeType, content: result.content });
+    } catch (err) {
+      setPreviewError(toUserMessage(err, { fallback: 'فشل عرض المستند.' }));
+    } finally {
+      setPreviewLoadingId(null);
+    }
+  }, [user]);
+
+  /** Preview the file selected in the upload form, before anything is uploaded. */
+  const handlePreviewSelectedFile = useCallback(async () => {
+    if (!currentFile) return;
+    try {
+      setUploadError(null);
+      const content = await fileToBase64(currentFile);
+      setLocalPreview({
+        fileName: currentFile.name,
+        mimeType: currentFile.type || 'application/octet-stream',
+        content,
+      });
+    } catch {
+      setUploadError('تعذّرت قراءة الملف المحدد للمعاينة.');
+    }
+  }, [currentFile]);
+
   const formatSize = (bytes: number) => {
     if (bytes < 1024) return `${bytes} بايت`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} ك.ب`;
@@ -687,6 +758,15 @@ export default function DocumentsPage() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => void handlePreview(doc)}
+                    disabled={previewLoadingId !== null}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-warm border border-light-outline-variant px-3 font-warm-label text-warm-label-sm text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:opacity-50 sm:min-h-7 dark:border-dark-outline-variant dark:text-dark-on-surface dark:hover:bg-dark-surface-container dark:focus-visible:ring-dark-primary"
+                  >
+                    <PreviewIcon className="h-4 w-4" />
+                    <span>{previewLoadingId === doc.id ? 'جارٍ العرض…' : 'معاينة'}</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleDownload(doc)}
                     disabled={isDownloading}
                     className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-warm border border-light-outline-variant px-3 font-warm-label text-warm-label-sm text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:opacity-50 sm:min-h-7 dark:border-dark-outline-variant dark:text-dark-on-surface dark:hover:bg-dark-surface-container dark:focus-visible:ring-dark-primary"
@@ -712,13 +792,13 @@ export default function DocumentsPage() {
         )}
       </section>
 
-      {downloadError && (
+      {(downloadError || previewError) && (
         <div
           role="alert"
           className="flex items-center gap-gutter-sm rounded-warm-md border border-light-error bg-light-error-container/30 p-gutter-md font-warm-body text-warm-body-sm text-light-on-error-container dark:border-dark-error dark:bg-dark-error-container/30 dark:text-dark-on-error-container"
         >
           <AlertIcon className="h-4 w-4 shrink-0" />
-          <span>{downloadError}</span>
+          <span>{downloadError ?? previewError}</span>
         </div>
       )}
 
@@ -870,6 +950,15 @@ export default function DocumentsPage() {
           <div className="rounded-warm-lg border p-3">
             <p title={currentFile.name} className="max-w-full truncate text-sm font-medium">{currentFile.name}</p>
             <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{`${(currentFile.size / 1024 / 1024).toFixed(2)} MB`}</p>
+            {/* Preview before uploading: the file never leaves the browser. */}
+            <button
+              type="button"
+              onClick={() => void handlePreviewSelectedFile()}
+              className="mt-2 inline-flex min-h-[36px] items-center justify-center gap-1 rounded-warm border border-light-outline-variant px-3 font-warm-label text-warm-label-sm text-light-on-surface transition-colors hover:bg-light-surface-container dark:border-dark-outline-variant dark:text-dark-on-surface dark:hover:bg-dark-surface-container"
+            >
+              <PreviewIcon className="h-4 w-4" />
+              <span>معاينة الملف المحدد</span>
+            </button>
           </div>
         )}
       </FormDialog>
@@ -899,6 +988,24 @@ export default function DocumentsPage() {
         title={detailsDocument?.name ?? 'تفاصيل المستند'}
         fields={detailsFields}
       />
+
+      {preview && (
+        <DocumentPreview
+          mimeType={preview.mimeType}
+          content={preview.content}
+          fileName={preview.doc.name}
+          onClose={() => setPreview(null)}
+          onDownload={() => void handleDownload(preview.doc)}
+        />
+      )}
+      {localPreview && (
+        <DocumentPreview
+          mimeType={localPreview.mimeType}
+          content={localPreview.content}
+          fileName={localPreview.fileName}
+          onClose={() => setLocalPreview(null)}
+        />
+      )}
     </div>
   );
 }

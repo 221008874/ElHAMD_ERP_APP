@@ -1003,14 +1003,20 @@ export default function CustomerInvoicesPage() {
                fields sit in a 2/4-column grid, and the total + delete get their
                own line. */
             <div key={idx} className="flex flex-wrap items-end gap-2 p-2">
-              <SelectField label="المنتج" options={productOptions} value={line.productId} onChange={e => handleLineProductPick(idx, e.target.value)} className="min-w-0 basis-full sm:basis-auto sm:flex-1" />
-              <div className="grid w-full grid-cols-2 gap-2 sm:flex-1 sm:grid-cols-4">
-                <TextField label="الكمية" type="number" value={line.quantity} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; const qty = parseFloat(e.target.value) || 0; arr[idx] = { productId: prev.productId, productCode: prev.productCode, productName: prev.productName, unit: prev.unit, quantity: qty, unitPrice: prev.unitPrice, totalPrice: qty * prev.unitPrice, taxAmount: prev.taxAmount, taxRate: prev.taxRate, discountAmount: prev.discountAmount, discountRate: prev.discountRate, description: prev.description }; form.setValue('lines', arr); }} className="w-full sm:w-20" />
-                <TextField label="السعر" type="number" value={line.unitPrice} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; const price = parseFloat(e.target.value) || 0; arr[idx] = { productId: prev.productId, productCode: prev.productCode, productName: prev.productName, unit: prev.unit, quantity: prev.quantity, unitPrice: price, totalPrice: prev.quantity * price, taxAmount: prev.taxAmount, taxRate: prev.taxRate, discountAmount: prev.discountAmount, discountRate: prev.discountRate, description: prev.description }; form.setValue('lines', arr); }} className="w-full sm:w-24" />
+              {/* `flex-1` is `basis: 0%`, so the picker and the numeric block
+                  could each be squeezed below the width of their own content.
+                  Real bases make a cramped row WRAP instead, and the inputs now
+                  fill their cell (`w-full`) instead of keeping a fixed `w-20`
+                  that overflowed the neighbouring cell and drew borders on top
+                  of the next field. */}
+              <SelectField label="المنتج" options={productOptions} value={line.productId} onChange={e => handleLineProductPick(idx, e.target.value)} className="min-w-0 basis-full sm:basis-[13rem] sm:grow" />
+              <div className={cn('grid w-full grid-cols-2 gap-2 sm:basis-[18rem] sm:grow', watchedDeliveryId ? 'sm:grid-cols-2' : 'sm:grid-cols-4')}>
+                <TextField label="الكمية" type="number" value={line.quantity} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; const qty = parseFloat(e.target.value) || 0; arr[idx] = { productId: prev.productId, productCode: prev.productCode, productName: prev.productName, unit: prev.unit, quantity: qty, unitPrice: prev.unitPrice, totalPrice: qty * prev.unitPrice, taxAmount: prev.taxAmount, taxRate: prev.taxRate, discountAmount: prev.discountAmount, discountRate: prev.discountRate, description: prev.description }; form.setValue('lines', arr); }} className="w-full min-w-0" />
+                <TextField label="السعر" type="number" value={line.unitPrice} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; const price = parseFloat(e.target.value) || 0; arr[idx] = { productId: prev.productId, productCode: prev.productCode, productName: prev.productName, unit: prev.unit, quantity: prev.quantity, unitPrice: price, totalPrice: prev.quantity * price, taxAmount: prev.taxAmount, taxRate: prev.taxRate, discountAmount: prev.discountAmount, discountRate: prev.discountRate, description: prev.description }; form.setValue('lines', arr); }} className="w-full min-w-0" />
                 {!watchedDeliveryId && (
                   <>
-                    <TextField label="الضريبة" type="number" value={line.taxAmount ?? 0} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; arr[idx] = { ...prev, taxAmount: parseFloat(e.target.value) || 0 }; form.setValue('lines', arr); }} className="w-full sm:w-20" />
-                    <TextField label="الخصم" type="number" value={line.discountAmount ?? 0} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; arr[idx] = { ...prev, discountAmount: parseFloat(e.target.value) || 0 }; form.setValue('lines', arr); }} className="w-full sm:w-20" />
+                    <TextField label="الضريبة" type="number" value={line.taxAmount ?? 0} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; arr[idx] = { ...prev, taxAmount: parseFloat(e.target.value) || 0 }; form.setValue('lines', arr); }} className="w-full min-w-0" />
+                    <TextField label="الخصم" type="number" value={line.discountAmount ?? 0} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; arr[idx] = { ...prev, discountAmount: parseFloat(e.target.value) || 0 }; form.setValue('lines', arr); }} className="w-full min-w-0" />
                   </>
                 )}
               </div>

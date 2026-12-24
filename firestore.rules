@@ -1811,7 +1811,10 @@ service cloud.firestore {
         && resource.data.status == 'draft'
         && request.resource.data.status == 'draft'
       );
-      allow delete: if false;
+      // Only a DRAFT may be deleted. An approved run's journal entry is in the
+      // ledger, so the document is an accounting fact with no client delete
+      // path; the service re-reads the status inside its transaction as well.
+      allow delete: if hasPerm('hr:write') && resource.data.status == 'draft';
     }
 
     // HR — payroll period claims.

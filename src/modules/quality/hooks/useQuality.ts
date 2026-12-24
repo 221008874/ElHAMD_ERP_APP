@@ -1,5 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { qualityService } from '../../../services/QualityService';
+import { inspectionPlanService } from '../../../services/InspectionPlanService';
+import type { InspectionPlanCreate } from '../../../types/firebase/inspection_plans';
 import type { InspectionResult, Ncr, Capa } from '../../../types/firebase';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { toUserMessage } from '../../../lib/errorMessages';
@@ -277,6 +279,49 @@ export function useUpdateCapaStatus() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['quality', 'capas'] });
       qc.invalidateQueries({ queryKey: ['quality', 'dashboard'] });
+    },
+    onError,
+  });
+}
+
+// ── Inspection plans ────────────────────────────────────────────────────────
+//
+// Configuration data (tens of rows), read as a whole list. A `final` plan for
+// a product is what turns a production completion into a quarantine + one
+// inspection, so this list is the switch for the finished-goods quality gate.
+
+export function useInspectionPlans() {
+  return useQuery({
+    queryKey: ['quality', 'inspection-plans'],
+    queryFn: () => inspectionPlanService.query({
+      orderByField: 'createdAt',
+      orderDirection: 'desc',
+      limitCount: 100,
+    }),
+  });
+}
+
+export function useCreateInspectionPlan() {
+  const qc = useQueryClient();
+  const onError = useMutationErrorToast();
+  return useMutation({
+    mutationFn: (input: { data: InspectionPlanCreate; createdBy: string }) =>
+      inspectionPlanService.createPlan(input.data, input.createdBy),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['quality', 'inspection-plans'] });
+    },
+    onError,
+  });
+}
+
+export function useSetInspectionPlanActive() {
+  const qc = useQueryClient();
+  const onError = useMutationErrorToast();
+  return useMutation({
+    mutationFn: (input: { id: string; isActive: boolean }) =>
+      inspectionPlanService.setActive(input.id, input.isActive),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['quality', 'inspection-plans'] });
     },
     onError,
   });

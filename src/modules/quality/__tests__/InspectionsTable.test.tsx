@@ -73,6 +73,10 @@ vi.mock('../hooks/useQuality', () => {
     useStartInspection: mutation,
     useCompleteInspection: mutation,
     useCancelInspection: mutation,
+    // The plans dialog is mounted by the page: keep it inert in this table test.
+    useInspectionPlans: () => ({ data: [], isLoading: false }),
+    useCreateInspectionPlan: mutation,
+    useSetInspectionPlanActive: mutation,
   };
 });
 

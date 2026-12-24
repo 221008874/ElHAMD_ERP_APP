@@ -31,7 +31,7 @@ import { footerCopy, rhythm, typeScale } from './theme';
 import { buildVerificationQrValue, type FactoryDocumentIdentity } from './identity';
 import { buildFacts, buildFooter, buildLetterhead } from './chrome';
 import { tafqeet } from './tafqeet';
-import { parseFormattedNumber } from './model';
+import { defaultAlign, parseFormattedNumber } from './model';
 import type { CanonicalDocumentModel, DocumentValueType } from './model';
 
 // The sheet root is `dir="rtl"`, so these are written as LOGICAL utilities
@@ -256,6 +256,7 @@ export function DocumentPrintSheet({
           the scroll container from clipping the page. */}
       <div className="-mx-1 overflow-x-auto px-1 print:mx-0 print:overflow-visible print:px-0">
         <table className="doc-print-table w-full border-collapse border border-black">
+          <caption className="sr-only">{model.title}</caption>
           {columnWidthPct && (
             <colgroup>
               {model.columns.map((column, index) => (
@@ -269,7 +270,8 @@ export function DocumentPrintSheet({
                 <th
                   key={column.key}
                   scope="col"
-                  className="border border-light-outline-variant bg-light-surface-container-high px-2.5 py-2 text-center font-bold"
+                  // Same rule as the PDF: a header sits over its own data.
+                  className={`border border-light-outline-variant bg-light-surface-container-high px-2.5 py-2 font-bold ${alignClass(column.align ?? defaultAlign(column.type ?? 'text'))}`}
                   style={{ fontSize: typeScale.tableHeader }}
                 >
                   {column.label}
@@ -285,7 +287,7 @@ export function DocumentPrintSheet({
                   return (
                     <td
                       key={column.key}
-                      className={`border border-neutral-400 px-1.5 py-1 align-top ${alignClass(cell?.align ?? 'start')}`}
+                      className={`border border-neutral-400 px-1.5 py-1 align-middle ${alignClass(cell?.align ?? 'start')}`}
                       style={{ fontSize: typeScale.tableCell }}
                     >
                       {renderCellText(cell?.type, cell?.text)}

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
 import {
   useProductionOrderList, useCreateProductionOrder,
@@ -27,6 +27,7 @@ import type { ProductionOrder } from '../../../types/firebase/production_orders'
 import { filterProductsForUse } from '../../../types/firebase/products';
 import type { ProductionOrderFormData } from '../../../schemas/productionOrderSchema';
 import { toUserMessage } from '../../../lib/errorMessages';
+import { newIdempotencyKey } from '../../../lib/idempotencyKey';
 import { cn } from '../../../lib/utils';
 
 const columnHelper = createColumnHelper<ProductionOrder>();
@@ -225,6 +226,11 @@ const LOADING_TIMEOUT_MS = 15_000;
 export default function ProductionOrdersPage() {
   const { user, hasPermission } = useAuthStore();
   const navigate = useNavigate();
+  // Deep link from a lot's detail dialog: ?create=1&lotId=… opens the order
+  // form with that lot already chosen. Only honoured while the create param is
+  // present, so a lingering lotId in the URL cannot prefill a later manual open.
+  const [searchParams] = useSearchParams();
+  const lotPrefill = searchParams.get('create') === '1' ? (searchParams.get('lotId') ?? '') : '';
   const canWrite = hasPermission('production:write');
   const canApprove = hasPermission('production:approve');
   // The service requires more than production:write for these transitions:
@@ -250,6 +256,9 @@ export default function ProductionOrdersPage() {
   const [completeScrapReason, setCompleteScrapReason] = useState<string>('');
   const [completeRework, setCompleteRework] = useState<string>('');
   const [completeReworkNotes, setCompleteReworkNotes] = useState<string>('');
+  // One key per opened dialog: a retry of the SAME submission is a replay the
+  // service ignores, while a later intentional partial completion gets a new one.
+  const [completeKey, setCompleteKey] = useState<string>('');
   const [completeOverride, setCompleteOverride] = useState(false);
   const [completeOverrideReason, setCompleteOverrideReason] = useState('');
   const [cancelId, setCancelId] = useState<string | null>(null);
@@ -296,6 +305,7 @@ export default function ProductionOrdersPage() {
     setCompleteReworkNotes('');
     setCompleteOverride(false);
     setCompleteOverrideReason('');
+    setCompleteKey('');
   };
 
   const openComplete = (order: ProductionOrder) => {
@@ -312,6 +322,8 @@ export default function ProductionOrdersPage() {
     setCompleteReworkNotes('');
     setCompleteOverride(false);
     setCompleteOverrideReason('');
+    // Fresh key per opened dialog. A retry of this submission reuses it.
+    setCompleteKey(newIdempotencyKey());
   };
 
   const handleSearch = (value: string) => {
@@ -450,6 +462,7 @@ export default function ProductionOrdersPage() {
         reworkQuantity: reworkQuantity > 0 ? reworkQuantity : undefined,
         reworkNotes: reworkQuantity > 0 ? completeReworkNotes : undefined,
         overproductionReason: completeExceedsPlan && completeOverride ? completeOverrideReason.trim() : undefined,
+        completionKey: completeKey || undefined,
         userId: user.id,
         userEmail: user.email,
       });
@@ -1120,6 +1133,7 @@ export default function ProductionOrdersPage() {
           bomOptions={bomOptions}
           boms={activeBoms ?? []}
           warehouseOptions={warehouseOptions}
+          defaultValues={lotPrefill ? { lotId: lotPrefill } : undefined}
         />
       </FormDialog>
 
@@ -1337,6 +1351,9 @@ export default function ProductionOrdersPage() {
               className={dialogField}
             />
           )}
+          <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            إذا كان للمنتج خطة فحص نهائي نشطة، يُحتجز الناتج في الحجر الصحي حتى اعتماد الجودة، ويُنشأ فحص تلقائي لهذه الدفعة. يتطلب ذلك صلاحية الجودة.
+          </p>
         </div>
       </ConfirmDialog>
 

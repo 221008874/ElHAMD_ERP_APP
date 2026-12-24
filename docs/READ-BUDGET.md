@@ -109,8 +109,8 @@ Produced by `node scripts/check-read-scopes.mjs --json`. Regenerate with
 
 | Metric | Value |
 |---|---:|
-| Read call sites classified | 137 unbounded (+ 6 carrying a registered scope) |
-| Unscoped, unbounded (the remediation backlog) | **131** = 54 that grow with the business + 77 bounded by construction |
+| Read call sites classified | 139 unbounded (+ 6 carrying a registered scope) |
+| Unscoped, unbounded (the remediation backlog) | **133** = 54 that grow with the business + 79 bounded by construction |
 | Ratchet baseline (REMEDIATE only — must never rise) | **54** @ 2026-12-23 |
 | Registered scopes | 3 |
 | Measured cardinality evidence | `audit/.collection-cardinality.json` (2026-10-04) |
@@ -125,7 +125,7 @@ Produced by `node scripts/check-read-scopes.mjs --json`. Regenerate with
 | `RANGE` | 5 | 0 | **REVIEW** | A date/status window is naturally bounded by the window, but the window grows with the reporting range. Confirm the range is user-bounded, then either paginate or register the scope. |
 | `IN_LIST` | 11 | 0 | **ACCEPT-SMALL** | Bounded by the length of the `in` list, which callers already chunk (30 at a time). Confirm every caller chunks; no scope needed. |
 | `PARENT_SCOPED` | 30 | 0 | **ACCEPT-SMALL** | One parent document (a delivery, an order, a run). Structurally small: the parent owns its children. No scope needed — the default limit will not bite. |
-| `SINGLE_EQ` | 36 | 1 | **ACCEPT-SMALL** | A single equality. Small by nature, but NOT automatically: confirm the field is not one where rows accumulate (a customer with 10k invoices). Reviewed in bulk below. |
+| `SINGLE_EQ` | 38 | 1 | **ACCEPT-SMALL** | A single equality. Small by nature, but NOT automatically: confirm the field is not one where rows accumulate (a customer with 10k invoices). Reviewed in bulk below. |
 
 The verdict is the whole point of the classification: `ACCEPT-SMALL` reads need no
 scope and will simply inherit the default limit when it lands, while `REMEDIATE` reads
@@ -153,6 +153,7 @@ make a bucket look better.
 | `supplier_prices` | 3 |
 | `employee_attendance` | 2 |
 | `dunning_notices` | 2 |
+| `payroll_runs` | 2 |
 | `production_stages` | 2 |
 | `users` | 2 |
 | `work_centers` | 2 |
@@ -194,9 +195,9 @@ make a bucket look better.
 | `src/services/AccountBalanceService.ts:246` | `balances` | query | account_balances | accountId == | `SINGLE_EQ` |
 | `src/services/AccountBalanceService.ts:270` | `balances` | query | account_balances | accountId == | `SINGLE_EQ` |
 | `src/services/AccountBalanceService.ts:299` | `balances` | query | account_balances | accountId == | `SINGLE_EQ` |
-| `src/services/AssetService.ts:294` | `all` | getAll | ? | no filter | `FULL_COLLECTION` |
-| `src/services/AttendanceService.ts:63` | `listForDate` | query | employee_attendance | date == | `SINGLE_EQ` |
-| `src/services/AttendanceService.ts:69` | `listForRange` | query | employee_attendance | date >= + date <= | `RANGE` |
+| `src/services/AssetService.ts:313` | `all` | getAll | ? | no filter | `FULL_COLLECTION` |
+| `src/services/AttendanceService.ts:78` | `listForDate` | query | employee_attendance | date == | `SINGLE_EQ` |
+| `src/services/AttendanceService.ts:84` | `listForRange` | query | employee_attendance | date >= + date <= | `RANGE` |
 | `src/services/BaseEntityService.ts:95` | `rows` | query | ? | deletedAt == | `SINGLE_EQ` |
 | `src/services/BomRevisionService.ts:103` | `getRevisionsByBom` | query | bom_revisions | bomId ==, orderBy revisionNumber | `PARENT_SCOPED` |
 | `src/services/CustomerInvoiceService.ts:251` | `getInvoicesByCustomer` | query | customer_invoices | customerId ==, orderBy invoiceDate | `PARENT_SCOPED` |
@@ -239,10 +240,12 @@ make a bucket look better.
 | `src/services/MaintenanceService.ts:455` | `planWorkOrders` | query | ? | maintenancePlanId == | `PARENT_SCOPED` |
 | `src/services/MaintenanceService.ts:499` | `existingWorkOrders` | query | ? | assetId == | `PARENT_SCOPED` |
 | `src/services/MasterDataService.ts:365` | `records` | getAll | ? | no filter | `FULL_COLLECTION` |
-| `src/services/MrpService.ts:649` | `getResultsByRun` | query | ? | mrpRunId ==, orderBy shortageCost | `SINGLE_EQ` |
-| `src/services/MrpService.ts:657` | `getPlannedOrdersByRun` | query | ? | mrpRunId ==, orderBy totalCost | `SINGLE_EQ` |
-| `src/services/MrpService.ts:665` | `getPendingPlannedOrders` | query | ? | status ==, orderBy requiredByDate | `SINGLE_EQ` |
+| `src/services/MrpService.ts:911` | `getResultsByRun` | query | ? | mrpRunId ==, orderBy shortageCost | `SINGLE_EQ` |
+| `src/services/MrpService.ts:919` | `getPlannedOrdersByRun` | query | ? | mrpRunId ==, orderBy totalCost | `SINGLE_EQ` |
+| `src/services/MrpService.ts:927` | `getPendingPlannedOrders` | query | ? | status ==, orderBy requiredByDate | `SINGLE_EQ` |
 | `src/services/OverheadAllocationService.ts:70` | `allStages` | query | ? | productionOrderId ==, orderBy stepNumber | `PARENT_SCOPED` |
+| `src/services/PayrollService.ts:107` | `runsForPeriod` | query | payroll_runs | period == | `SINGLE_EQ` |
+| `src/services/PayrollService.ts:397` | `runsForPeriod` | query | payroll_runs | period == | `SINGLE_EQ` |
 | `src/services/PriceListService.ts:55` | `rows` | query | price_lists | customerId == + productId in + isActive == | `MULTI` |
 | `src/services/ProcurementService.ts:104` | `getSuppliersByStatus` | query | ? | isActive == | `SINGLE_EQ` |
 | `src/services/ProcurementService.ts:110` | `getRequisitionsByStatus` | query | ? | status ==, orderBy createdAt | `SINGLE_EQ` |
@@ -251,20 +254,20 @@ make a bucket look better.
 | `src/services/ProcurementService.ts:1895` | `getPurchaseReturnsForNcr` | query | ? | ncrId ==, orderBy createdAt | `PARENT_SCOPED` |
 | `src/services/ProductionCostSummaryService.ts:25` | `orders` | query | ? | status == | `SINGLE_EQ` |
 | `src/services/ProductionCostSummaryService.ts:80` | `orders` | query | ? | status == | `SINGLE_EQ` |
-| `src/services/ProductionService.ts:112` | `getBomsByProduct` | query | boms | productId == | `PARENT_SCOPED` |
-| `src/services/ProductionService.ts:118` | `getActiveBoms` | query | boms | status == | `SINGLE_EQ` |
-| `src/services/ProductionService.ts:124` | `getOrdersByStatus` | query | production_orders | status == | `SINGLE_EQ` |
-| `src/services/ProductionService.ts:130` | `getOrdersByProduct` | query | production_orders | productId == | `PARENT_SCOPED` |
-| `src/services/ProductionService.ts:153` | `orders` | query | production_orders | bomId == | `PARENT_SCOPED` |
-| `src/services/ProductionService.ts:167` | `orders` | query | production_orders | lotId == | `SINGLE_EQ` |
-| `src/services/ProductionService.ts:2125` | `existingActives` | query | boms | productId == + status == | `MULTI` |
-| `src/services/ProductionService.ts:2196` | `actives` | query | boms | productId == + status == | `MULTI` |
+| `src/services/ProductionService.ts:117` | `getBomsByProduct` | query | boms | productId == | `PARENT_SCOPED` |
+| `src/services/ProductionService.ts:123` | `getActiveBoms` | query | boms | status == | `SINGLE_EQ` |
+| `src/services/ProductionService.ts:129` | `getOrdersByStatus` | query | production_orders | status == | `SINGLE_EQ` |
+| `src/services/ProductionService.ts:135` | `getOrdersByProduct` | query | production_orders | productId == | `PARENT_SCOPED` |
+| `src/services/ProductionService.ts:158` | `orders` | query | production_orders | bomId == | `PARENT_SCOPED` |
+| `src/services/ProductionService.ts:172` | `orders` | query | production_orders | lotId == | `SINGLE_EQ` |
+| `src/services/ProductionService.ts:2303` | `existingActives` | query | boms | productId == + status == | `MULTI` |
+| `src/services/ProductionService.ts:2374` | `actives` | query | boms | productId == + status == | `MULTI` |
 | `src/services/ProductionStageService.ts:238` | `getStagesByOrder` | query | production_stages | productionOrderId ==, orderBy stepNumber | `PARENT_SCOPED` |
 | `src/services/ProductionStageService.ts:245` | `getStagesByWorkCenter` | query | production_stages | workCenterId == + status in, orderBy stepNumber | `MULTI` |
 | `src/services/ProductsService.ts:212` | `openSales` | query | sales_orders | status in | `IN_LIST` |
 | `src/services/ProductsService.ts:220` | `openPos` | query | purchase_orders | status in | `IN_LIST` |
 | `src/services/ProductsService.ts:236` | `openProd` | query | production_orders | status in | `IN_LIST` |
-| `src/services/QualityService.ts:120` | `existing` | query | ? | referenceId == | `SINGLE_EQ` |
+| `src/services/QualityService.ts:121` | `existing` | query | ? | referenceId == | `SINGLE_EQ` |
 | `src/services/RolesService.ts:122` | `readProvisionedUsers` | query | users | deletedAt == | `SINGLE_EQ` |
 | `src/services/RoutingService.ts:234` | `all` | query | production_routings | productId == + status ==, orderBy createdAt | `MULTI` |
 | `src/services/RoutingService.ts:261` | `getRoutingsByProduct` | query | production_routings | productId ==, orderBy createdAt | `PARENT_SCOPED` |

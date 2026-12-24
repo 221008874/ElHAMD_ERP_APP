@@ -170,6 +170,7 @@ vi.mock('../AccountingEventHandler', () => ({
 vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
 const { ProductionService } = await import('../ProductionService');
+const { qualityService } = await import('../QualityService');
 
 function seedBase() {
   // A2-iii′: the unit guard compares each BOM line's `unit` against the unit its
@@ -178,6 +179,7 @@ function seedBase() {
   // guard is satisfied and these tests exercise their own subject, not the guard.
   mockStore.data[COLLECTIONS.PRODUCTS] = {
     'prod-rm': { id: 'prod-rm', code: 'RM', name: 'Raw', unit: 'pcs', costPrice: 5, unitPrice: 10, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'prod-fg': { id: 'prod-fg', code: 'FG', name: 'Finished', unit: 'pcs', baseUnit: 'pcs', costPrice: 10, unitPrice: 20, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   mockStore.data[COLLECTIONS.BOMS] = {
     'bom-1': {
@@ -488,5 +490,117 @@ describe('production scrap + partial completion', () => {
     const lot = mockStore.data[COLLECTIONS.PRODUCTION_LOTS]!['lot-1'] as Record<string, unknown>;
     const issued = lot.issuedQuantities as Array<{ quantity: number }>;
     expect(issued[0]!.quantity).toBeCloseTo(8, 6);
+  });
+
+  // ── Finished-goods quality gate ──────────────────────────────────────────
+  describe('finished-goods quality gate', () => {
+    function seedFinalPlan(overrides: Record<string, unknown> = {}) {
+      const col = COLLECTIONS.INSPECTION_PLANS;
+      if (!mockStore.data[col]) mockStore.data[col] = {};
+      mockStore.data[col]!['plan-1'] = {
+        id: 'plan-1', planNumber: 'IP-0001', name: 'فحص نهائي', productId: 'prod-fg',
+        inspectionType: 'final', checks: [{ parameter: 'الأبعاد', expectedValue: '±0.1', required: true }],
+        samplingMethod: 'full', samplingValue: 100, isActive: true, createdBy: 'u',
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        ...overrides,
+      };
+    }
+    const fgLevel = () =>
+      Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] ?? {})
+        .find((l) => (l as Record<string, unknown>).productId === 'prod-fg') as Record<string, any> | undefined;
+    const inspections = () =>
+      Object.values(mockStore.data[COLLECTIONS.QUALITY_INSPECTIONS] ?? {}) as Record<string, any>[];
+    /**
+     * The harness clock is frozen at `mockTimestamp`, while the auto-created
+     * inspection is scheduled at the real completion instant. Align the stored
+     * date so `startInspection`'s date guard tests logic rather than the
+     * mismatch between the frozen mock clock and the wall clock.
+     */
+    function alignScheduledDate(inspectionId: string) {
+      mockStore.data[COLLECTIONS.QUALITY_INSPECTIONS]![inspectionId]!.scheduledDate = mockTimestamp;
+    }
+
+    it('receives output into quarantine and creates one inspection when a final plan exists', async () => {
+      seedFinalPlan();
+
+      await service.completeProduction('order-1', 6, 'wh-1');
+
+      expect(fgLevel()).toMatchObject({ quantity: 6, quarantinedQuantity: 6, availableQuantity: 0 });
+      expect(inspections()).toHaveLength(1);
+      expect(inspections()[0]).toMatchObject({
+        inspectionType: 'final',
+        referenceType: 'production_order',
+        referenceId: 'order-1',
+        inspectedQuantity: 6,
+        qualityHoldQuantity: 6,
+        qualityHoldReleasedQuantity: 0,
+        status: 'scheduled',
+      });
+    });
+
+    it('keeps the old behaviour (available immediately, no inspection) without a plan', async () => {
+      await service.completeProduction('order-1', 6, 'wh-1');
+
+      expect(fgLevel()).toMatchObject({ quantity: 6, availableQuantity: 6 });
+      expect(fgLevel()!.quarantinedQuantity ?? 0).toBe(0);
+      expect(inspections()).toHaveLength(0);
+    });
+
+    it('releases only the accepted quantity after a conditional usage decision', async () => {
+      seedFinalPlan();
+      await service.completeProduction('order-1', 6, 'wh-1');
+      const inspection = inspections()[0]!;
+      alignScheduledDate(inspection.id);
+
+      await qualityService.startInspection(inspection.id);
+      await qualityService.completeInspection(inspection.id, 'conditional', [], 4, 2, 0);
+      // A conditional decision does not auto-release anything.
+      expect(fgLevel()).toMatchObject({ quarantinedQuantity: 6, availableQuantity: 0 });
+
+      await qualityService.releaseInspectionStock(inspection.id, 4);
+
+      expect(fgLevel()).toMatchObject({ quantity: 6, quarantinedQuantity: 2, availableQuantity: 4 });
+      expect((await qualityService.getInspectionById(inspection.id))!.qualityHoldReleasedQuantity).toBe(4);
+    });
+
+    it('releases the whole remaining hold after a passing decision', async () => {
+      seedFinalPlan();
+      await service.completeProduction('order-1', 6, 'wh-1');
+      const inspection = inspections()[0]!;
+      alignScheduledDate(inspection.id);
+
+      await qualityService.startInspection(inspection.id);
+      await qualityService.completeInspection(inspection.id, 'pass', [], 6, 0, 0);
+
+      expect(fgLevel()).toMatchObject({ quantity: 6, quarantinedQuantity: 0, availableQuantity: 6 });
+    });
+
+    it('keeps rejected quantities quarantined', async () => {
+      seedFinalPlan();
+      await service.completeProduction('order-1', 6, 'wh-1');
+      const inspection = inspections()[0]!;
+      alignScheduledDate(inspection.id);
+
+      await qualityService.startInspection(inspection.id);
+      await qualityService.completeInspection(inspection.id, 'fail', [], 0, 6, 0);
+
+      await expect(qualityService.releaseInspectionStock(inspection.id)).rejects.toThrow(/passing/);
+      expect(fgLevel()).toMatchObject({ quarantinedQuantity: 6, availableQuantity: 0 });
+    });
+
+    it('a repeated submission with the same key posts no second receipt or inspection', async () => {
+      seedFinalPlan();
+
+      await service.completeProduction('order-1', 3, 'wh-1', { completionKey: 'submit-1' });
+      await service.completeProduction('order-1', 3, 'wh-1', { completionKey: 'submit-1' });
+
+      expect(fgLevel()!.quantity).toBe(3);
+      expect(inspections()).toHaveLength(1);
+
+      // A NEW submission is a new batch: accepted and inspected.
+      await service.completeProduction('order-1', 3, 'wh-1', { completionKey: 'submit-2' });
+      expect(fgLevel()!.quantity).toBe(6);
+      expect(inspections()).toHaveLength(2);
+    });
   });
 });

@@ -205,16 +205,22 @@ export interface MrpPlannedOrder extends Timestamps {
   requiredByDate: Timestamp;
   /** Suggested order release date */
   suggestedOrderDate: Timestamp;
-  /** 'pending' | 'approved' | 'converted_to_pr' | 'cancelled' */
-  status: 'pending' | 'approved' | 'converted_to_pr' | 'cancelled';
+  /** 'pending' | 'approved' | 'converted_to_pr' | 'converted_to_production' | 'cancelled' */
+  status: 'pending' | 'approved' | 'converted_to_pr' | 'converted_to_production' | 'cancelled';
   /** Buy or make proposal (a manufactured component is not purchased). */
   orderType?: MrpPlannedOrderType;
   /** Action messages carried from the driving result (see `MrpException`). */
   exceptions?: MrpException[];
-  /** If converted, reference to the purchase requisition */
+  /** If converted to a purchase requisition, reference to it. */
   purchaseRequisitionId?: string;
   /** PR number if converted */
   prNumber?: string;
+  /**
+   * If converted to a PRODUCTION order, reference to it. Written in the same
+   * transaction that creates the order (see `ProductionService.createProductionOrder`),
+   * so a planned order and its released order can never both exist or both be missing.
+   */
+  productionOrderId?: string;
   /** Which production orders contributed to this planned order */
   sourceOrderIds: string[];
   /** Distinct demand sources behind this planned order */
@@ -261,7 +267,7 @@ export interface DemandForecastCreate {
 
 export type MrpResultUpdate = Partial<Pick<MrpResult, 'disposition' | 'notes'>>;
 
-export type MrpPlannedOrderUpdate = Partial<Pick<MrpPlannedOrder, 'status' | 'supplierId' | 'supplierName' | 'purchaseRequisitionId' | 'prNumber' | 'notes'>>;
+export type MrpPlannedOrderUpdate = Partial<Pick<MrpPlannedOrder, 'status' | 'supplierId' | 'supplierName' | 'purchaseRequisitionId' | 'prNumber' | 'productionOrderId' | 'notes'>>;
 
 /**
  * Display label for an MRP row/run warehouse scope.

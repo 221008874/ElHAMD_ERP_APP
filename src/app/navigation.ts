@@ -162,6 +162,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   { labelKey: 'nav.reports', to: '/reports', icon: 'bar-chart-3', permission: 'reports:read', groupLabel: 'المعرفة والإدارة' },
   { labelKey: 'nav.documents', to: '/documents', icon: 'file-text', permission: 'documents:read' },
+  { labelKey: 'nav.verifyDocument', to: '/verify', icon: 'shield' },
   { labelKey: 'nav.users', to: '/users', icon: 'users-group', permission: 'users:read' },
   { labelKey: 'nav.roles', to: '/roles', icon: 'lock', permission: 'roles:read' },
   { labelKey: 'nav.auditLogs', to: '/audit-logs', icon: 'shield', permission: 'audit:read' },

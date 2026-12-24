@@ -105,6 +105,27 @@ vi.mock('firebase/firestore', () => {
       }
       return { data: () => ({ count: size }) };
     }),
+    getAggregateFromServer: vi.fn(async (q: unknown, spec: Record<string, { __aggregate: string; field?: string }>) => {
+      const qObj = q as Record<string, unknown>;
+      const colName = (qObj.col as string) || (qObj.collectionName as string);
+      const cs = (qObj.constraints as { field: string; op: string; value: unknown }[]) ?? [];
+      const colData = mockStore.data[colName];
+      let entries: Record<string, unknown>[] = [];
+      if (colData) {
+        entries = Object.values(colData).filter((d) => matchesConstraints(d as Record<string, unknown>, cs));
+      }
+      const result: Record<string, number> = {};
+      for (const [alias, aggregate] of Object.entries(spec)) {
+        if (aggregate.__aggregate === 'count') {
+          result[alias] = entries.length;
+        } else if (aggregate.__aggregate === 'sum') {
+          result[alias] = entries.reduce((acc, e) => acc + (Number(e[aggregate.field]) || 0), 0);
+        } else if (aggregate.__aggregate === 'average') {
+          result[alias] = entries.length === 0 ? 0 : entries.reduce((acc, e) => acc + (Number(e[aggregate.field]) || 0), 0) / entries.length;
+        }
+      }
+      return { data: () => result };
+    }),
     addDoc: vi.fn(async (colRef: { id: string }, data: Record<string, unknown>) => {
       const id = genId();
       const entry = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
@@ -133,6 +154,16 @@ vi.mock('firebase/firestore', () => {
       return { col: colRef.id, collectionName: colRef.id, constraints: parsedConstraints };
     }),
     where: vi.fn((field: string, op: string, value: unknown) => ({ field, op, value })),
+    query: vi.fn((colRef: { id: string }, ...constraints: unknown[]) => {
+      const parsedConstraints: { field: string; op: string; value: unknown }[] = [];
+      for (const c of constraints) {
+        if (c && typeof c === 'object' && 'field' in (c as Record<string, unknown>) && 'op' in (c as Record<string, unknown>)) {
+          parsedConstraints.push(c as { field: string; op: string; value: unknown });
+        }
+      }
+      return { col: colRef.id, collectionName: colRef.id, constraints: parsedConstraints };
+    }),
+    sum: vi.fn((val: unknown) => val),
     orderBy: vi.fn((_field: string, _dir?: string) => ({})),
     limit: vi.fn((_n: number) => ({})),
     startAfter: vi.fn((_cursor: unknown) => ({})),

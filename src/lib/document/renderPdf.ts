@@ -75,6 +75,19 @@ function reverseRow<T>(items: T[]): T[] {
   return [...items].reverse();
 }
 
+/**
+ * Facts per row in the scoping band. Five keeps two-word Arabic labels apart at
+ * the portrait content width (533pt) and still fills a landscape page.
+ */
+const FACTS_PER_ROW = 5;
+
+/** Split `items` into consecutive chunks of at most `size`. */
+function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
 function columnWidth(type: string | undefined): string {
   switch (type) {
     case 'integer':
@@ -107,6 +120,13 @@ function pdfAlign(align: 'start' | 'center' | 'end'): 'left' | 'center' | 'right
  *
  * `summaryRowIndex` is the totals (or empty-state) row, or -1 when the table
  * has neither - a data row must never be shaded like a total.
+ *
+ * The header row gets its own, larger padding: at 3.5pt top/bottom with
+ * two-word Arabic labels the header band read as one continuous line of text
+ * glued to the table's top rule. Data rows keep the airy horizontal-only look.
+ *
+ * (No vertical rules: pdfmake's `vLineWidth` only receives the COLUMN index, so
+ * a line could not be limited to the header band - it would grid every row.)
  */
 function tableLayout(summaryRowIndex: number): PdfTableLayout {
   return {
@@ -116,10 +136,10 @@ function tableLayout(summaryRowIndex: number): PdfTableLayout {
     },
     vLineWidth: () => 0,
     hLineColor: () => pdfPalette.rule,
-    paddingLeft: () => 6,
-    paddingRight: () => 6,
-    paddingTop: () => 3.5,
-    paddingBottom: () => 3.5,
+    paddingLeft: () => 7,
+    paddingRight: () => 7,
+    paddingTop: (rowIndex) => (rowIndex === 0 ? 6 : 4),
+    paddingBottom: (rowIndex) => (rowIndex === 0 ? 6 : 4),
     fillColor: (rowIndex) => {
       if (rowIndex === 0) return pdfPalette.headerFill;
       if (rowIndex === summaryRowIndex) return pdfPalette.totalFill;
@@ -226,17 +246,35 @@ export function buildPdfDocDefinition(
   if (model.subtitle) {
     content.push({ text: model.subtitle, style: 'docSubtitle', margin: [0, 0, 0, rhythm.afterSubtitle] });
   }
+  // The machine code that cross-references this document in the audit trail.
+  // The print sheet already carries it; the PDF dropped it entirely.
+  if (model.reportCode) {
+    content.push({ text: model.reportCode, style: 'reportCode', margin: [0, 0, 0, 4] });
+  }
 
-  // ── 3. Facts that scope it, one band, label above value ──────────────────
+  // ── 3. Facts that scope it, wrapped rows of label above value ──────────────
   if (facts.length > 0) {
+    // One `columns` row per chunk. All facts in a single row gave each one an
+    // equal share of the page width; a payroll document brings eight of them,
+    // so two-word Arabic labels ("إجمالي المستحق") collided with their
+    // neighbours in portrait and looked glued in landscape.
     content.push({
-      columns: facts.map((fact) => ({
-        stack: [
-          { text: fact.label, style: 'factLabel', alignment: 'center' as const },
-          { text: fact.value, style: 'factValue', alignment: 'center' as const },
+      stack: chunk(facts, FACTS_PER_ROW).map((factRow, rowIndex) => ({
+        columns: [
+          ...factRow.map((fact) => ({
+            stack: [
+              { text: fact.label, style: 'factLabel', alignment: 'center' as const },
+              { text: fact.value, style: 'factValue', alignment: 'center' as const },
+            ],
+          })),
+          // Filler columns keep the grid: a short last row would otherwise
+          // stretch its remaining facts across the whole page, so they no
+          // longer sit under the columns of the row above.
+          ...Array.from({ length: FACTS_PER_ROW - factRow.length }, () => ({ text: '' })),
         ],
+        columnGap: 14,
+        ...(rowIndex > 0 ? { margin: [0, 6, 0, 0] } : {}),
       })),
-      columnGap: 18,
       margin: [0, 0, 0, rhythm.afterFacts],
     });
     content.push({
@@ -252,7 +290,15 @@ export function buildPdfDocDefinition(
   // numbers and left everything else on the default `right`, so date columns -
   // which the model explicitly centres - printed right-aligned.
   const headerCells = reverseRow(
-    model.columns.map((column) => ({ text: column.label, style: 'th' })),
+    model.columns.map((column) => ({
+      text: column.label,
+      style: 'th',
+      // Header alignment follows its column's data alignment (the standard
+      // table rule): text start, money end, dates centre. Every header used to
+      // be centred, so a money header sat over the middle of figures it did not
+      // align with - and adjacent two-word headers ran together.
+      alignment: pdfAlign(column.align ?? defaultAlign(column.type ?? 'text')),
+    })),
   );
   const dataCells = model.rows.map((row) =>
     reverseRow(
@@ -373,6 +419,7 @@ export function buildPdfDocDefinition(
       letterheadContact: { fontSize: typeScale.letterheadDetail, alignment: 'left', color: pdfPalette.muted },
       docTitle: { fontSize: typeScale.docTitle, bold: true, alignment: 'right', color: pdfPalette.ink },
       docSubtitle: { fontSize: typeScale.docSubtitle, alignment: 'right', color: pdfPalette.body },
+      reportCode: { fontSize: typeScale.footerRef, alignment: 'right', color: pdfPalette.muted },
       factLabel: { fontSize: typeScale.factLabel, alignment: 'center', color: pdfPalette.muted },
       factValue: { fontSize: typeScale.factValue, bold: true, alignment: 'center', color: pdfPalette.ink },
       th: {
@@ -434,6 +481,27 @@ export function buildPdfDocDefinition(
       ],
       margin: [28, 6, 28, 0],
     }),
+    /*
+      Continuation pages have no letterhead, so a printed page 2+ would be
+      unattributable once separated from page 1. Pages after the first carry a
+      small running header with the document's identity; page 1 stays clean
+      because its own title block already says all of it.
+    */
+    header: (currentPage: number) => prepareContentText(
+      currentPage === 1
+        ? { text: '' }
+        : {
+            columns: [
+              { text: identity.exportId, style: 'pageFoot', alignment: 'left' },
+              {
+                text: `${model.title}${identity.company?.name ? ` · ${identity.company.name}` : ''}`,
+                style: 'pageFoot',
+                alignment: 'right',
+              },
+            ],
+            margin: [28, 8, 28, 0],
+          },
+    ),
     info: {
       title: model.title,
       subject: model.subtitle ?? model.title,

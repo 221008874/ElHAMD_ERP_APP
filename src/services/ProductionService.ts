@@ -17,6 +17,9 @@ import { productionVarianceService } from './ProductionVarianceService';
 import { notifyUsers } from './NotificationFanout';
 import { productionStageService } from './ProductionStageService';
 import { routingService } from './RoutingService';
+import { inspectionPlanService } from './InspectionPlanService';
+import { qualityService } from './QualityService';
+import { resolveActorLabel } from './actorIdentity';
 import { COLLECTIONS } from '../constants/collections';
 import type { Bom, BomCreate, BomItem, BomActivationClaim, BomActivationClaimEntry } from '../types/firebase/boms';
 import type { ProductionOrder, ProductionOrderCreate } from '../types/firebase/production_orders';
@@ -25,6 +28,7 @@ import { lotAllocatedQuantities } from '../types/firebase/production_lots';
 import type { LotComponentLine } from '../types/firebase/production_lots';
 import { productionLotService } from './ProductionLotService';
 import type { ProductionRouting } from '../types/firebase/production_routings';
+import type { MrpPlannedOrder } from '../types/firebase/mrp';
 import { Permissions } from '../constants/permissions';
 import { AccountingPostingError, ActionRequiredError } from '../types/errors';
 import { NEXT_STEP } from '../lib/errorAction';
@@ -400,8 +404,37 @@ export class ProductionService {
     };
   }
 
-  async createProductionOrder(data: ProductionOrderCreate): Promise<ProductionOrder> {
+  async createProductionOrder(
+    data: ProductionOrderCreate,
+    options: { plannedOrderId?: string } = {},
+  ): Promise<ProductionOrder> {
     await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+
+    // MRP release. The planned-order flip is written in the SAME transaction
+    // as the order (below), so a double click can never release twice: the
+    // loser re-reads the converted document and aborts. Validated here too so a
+    // refusal happens before a PO number is consumed.
+    if (options.plannedOrderId) {
+      const plannedOrder = await new BaseService<MrpPlannedOrder>(COLLECTIONS.MRP_PLANNED_ORDERS)
+        .getById(options.plannedOrderId);
+      if (!plannedOrder) throw new Error(`Planned order not found: ${options.plannedOrderId}`);
+      if ((plannedOrder.orderType ?? 'purchase') !== 'manufacturing') {
+        throw new Error('Only a manufacturing planned order can be released as a production order');
+      }
+      if (plannedOrder.status !== 'pending' && plannedOrder.status !== 'approved') {
+        throw new Error(`Only pending or approved planned orders can be released (this one is ${plannedOrder.status})`);
+      }
+      if (plannedOrder.productId !== data.productId) {
+        throw new Error('The planned order is for a different product than this production order');
+      }
+      // The release must carry the planned quantity: the planned order is
+      // marked converted, so a different quantity would make the plan lie.
+      if (!(plannedOrder.quantity > 0) || Math.abs(plannedOrder.quantity - data.quantity) > 1e-9) {
+        throw new Error(
+          `The released order must use the planned quantity (${plannedOrder.quantity}) — got ${data.quantity}`,
+        );
+      }
+    }
 
     // M15: every downstream guard divides by this number (unit cost, expected
     // costs, stage quantity), so a zero/negative order quantity produced an
@@ -516,6 +549,20 @@ export class ProductionService {
 
     return runBusinessTransaction({
       operation: async (ctx) => {
+        // READ phase. The MRP planned order (when releasing) is re-read FIRST:
+        // its status is the release's precondition, and the write below must
+        // follow every read in the transaction.
+        const plannedRef = options.plannedOrderId
+          ? ctx.docRef(COLLECTIONS.MRP_PLANNED_ORDERS, options.plannedOrderId)
+          : null;
+        if (plannedRef) {
+          const freshPlanned = (await ctx.get(plannedRef)).data() as MrpPlannedOrder | undefined;
+          if (!freshPlanned) throw new Error(`Planned order not found: ${options.plannedOrderId}`);
+          if (freshPlanned.status !== 'pending' && freshPlanned.status !== 'approved') {
+            throw new Error(`This planned order was already released or cancelled (status: ${freshPlanned.status})`);
+          }
+        }
+
         // READ phase — re-read the lot INSIDE the transaction so a concurrent
         // close/cancel or a simultaneous member attach is seen before we
         // build the aggregates. The optimistic-concurrency retry then
@@ -597,6 +644,18 @@ export class ProductionService {
         };
         ctx.set(ref, docData);
 
+        // WRITE phase: the planned order is marked converted in the SAME
+        // commit as the order it produced. Either both documents exist or
+        // neither does, so a crash or a retry cannot release twice or lose the
+        // release.
+        if (plannedRef) {
+          ctx.update(plannedRef, {
+            status: 'converted_to_production',
+            productionOrderId: ref.id,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
         // Attach the member INSIDE the same transaction as the order itself,
         // so a crash cannot leave an order orphaned from its lot (or a lot
         // entry counting an order that never landed).
@@ -638,7 +697,7 @@ export class ProductionService {
         action: 'create',
         resource: COLLECTIONS.PRODUCTION_ORDERS,
         resourceId: (r) => r.id,
-        metadata: { data, routingId: routing?.id, stagesCreated: routing?.steps.length ?? 0 },
+        metadata: { data, routingId: routing?.id, stagesCreated: routing?.steps.length ?? 0, plannedOrderId: options.plannedOrderId ?? null },
       },
     });
   }
@@ -877,9 +936,15 @@ async completeProduction(
        * Never set this automatically from a typed quantity.
        */
       overproductionOverride?: { reason: string };
+      /**
+       * Idempotency key for this submission. The UI mints one when the
+       * completion dialog opens, so a retry after a network error cannot post a
+       * second receipt (and a second quality inspection) for the same click.
+       */
+      completionKey?: string;
     } = {},
   ): Promise<void> {
-    await AuthorizationService.requireAllPermissions([
+    const authCtx = await AuthorizationService.requireAllPermissions([
       Permissions.PRODUCTION_WRITE,
       Permissions.INVENTORY_WRITE,
       Permissions.ACCOUNTING_WRITE,
@@ -888,6 +953,10 @@ async completeProduction(
 
     const order = await this.productionOrders.getById(id);
     if (!order) throw new Error('Production order not found');
+    // Idempotent replay. Checked BEFORE the status guards because after a
+    // successful first attempt the order is `completed`, and a retry of the
+    // SAME submission must be a no-op rather than an "only processing" error.
+    if (opts.completionKey && order.lastCompletionKey === opts.completionKey) return;
     if (order.status !== 'processing' && order.status !== 'partially_completed') {
       throw new Error('Only processing or partially completed orders can be completed');
     }
@@ -942,6 +1011,32 @@ async completeProduction(
     // The in-transaction re-check may only let the write through when the
     // override was requested AND authorized against the pre-transaction state.
     const overrideAuthorized = exceedsPlan && !!overrideReason;
+
+    // ── Finished-goods quality gate ────────────────────────────────────────
+    //
+    // An ACTIVE final-inspection plan for the finished product turns the
+    // receipt into a quarantine: the produced units enter stock as on-hand and
+    // `quarantinedQuantity`, never as available, and one inspection is created
+    // for this batch in the same transaction. No plan keeps the old behaviour
+    // exactly, which is what every existing product does.
+    //
+    // The stock-level quarantine is the SAME hold the rest of the system
+    // already understands: available = quantity − reserved − quarantined −
+    // blocked (enforced by the rules), and every allocation, reservation,
+    // pick and shipment checks available. No parallel stock mechanism.
+    const finalInspectionPlan = producedQuantity > 0
+      ? await inspectionPlanService.getPlanForProduct(order.productId, 'final')
+      : null;
+    let finalInspectionNumber: string | undefined;
+    let finalInspectorName: string | undefined;
+    if (finalInspectionPlan) {
+      // firestore.rules requires `quality:write` to create the inspection in
+      // the same commit as the receipt, so it is checked up front (the failure
+      // then names the cause instead of surfacing as permission-denied).
+      await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
+      finalInspectionNumber = await documentNumberService.next('QI');
+      finalInspectorName = await resolveActorLabel(authCtx.userId);
+    }
 
     // G09: resolve the BOM ONCE and use the same basis for both the quantities
     // consumed here and the cost booked by `MaterialCostingService` below.
@@ -1300,8 +1395,13 @@ async completeProduction(
           scrapEntryId?: string;
           materialIssueEntryIds?: string[]; laborEntryIds?: string[]; overheadEntryIds?: string[];
           completionEntryIds?: string[]; varianceEntryIds?: string[]; scrapEntryIds?: string[];
+          lastCompletionKey?: string;
         } | undefined;
         if (!orderData) throw new Error('Production order not found');
+        // Same idempotency check against FRESH state: a concurrent retry of the
+        // same submission that committed between the read above and this
+        // transaction must not post again.
+        if (opts.completionKey && orderData.lastCompletionKey === opts.completionKey) return;
         if (orderData.status !== 'processing' && orderData.status !== 'partially_completed') {
           throw new Error('Only processing or partially completed orders can be completed');
         }
@@ -1546,6 +1646,11 @@ async completeProduction(
         if (producedQuantity > 0) {
           const finishedRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, finishedStockLevelId);
           const finishedData = finishedSnap.data();
+          // Quality gate: the receipt lands as on-hand + quarantine, never as
+          // available, when a final inspection is required. Downstream
+          // allocation/reservation/picking/shipping all gate on available, so
+          // nothing more is needed to keep it unshippable.
+          const holdReason = finalInspectionPlan ? `فحص نهائي — ${order.orderNumber}` : undefined;
           if (!finishedData) {
             ctx.set(finishedRef, {
               productId: order.productId,
@@ -1554,15 +1659,19 @@ async completeProduction(
               productCode: finishedProduct?.code ?? '',
               quantity: producedQuantity,
               reservedQuantity: 0,
-              availableQuantity: producedQuantity,
-              quarantinedQuantity: 0,
+              availableQuantity: finalInspectionPlan ? 0 : producedQuantity,
+              quarantinedQuantity: finalInspectionPlan ? producedQuantity : 0,
               blockedQuantity: 0,
+              ...(holdReason ? { holdReason } : {}),
               minimumStockLevel: 0,
             });
           } else {
             const fgQuantity = finishedData.quantity as number;
             const fgReserved = InventoryTransactionService.num(finishedData.reservedQuantity);
+            const fgQuarantined = InventoryTransactionService.num(finishedData.quarantinedQuantity);
+            const fgBlocked = InventoryTransactionService.num(finishedData.blockedQuantity);
             const fgNew = fgQuantity + producedQuantity;
+            const fgQuarantinedNew = finalInspectionPlan ? fgQuarantined + producedQuantity : fgQuarantined;
             if (!allowNegativeStock && fgNew < 0) {
               throw new Error(
                 `Stock quantity cannot be negative for product ${order.productId}. Current: ${finishedData.quantity}, delta: ${producedQuantity}`
@@ -1570,11 +1679,12 @@ async completeProduction(
             }
             ctx.update(finishedRef, {
               quantity: fgNew,
+              ...(finalInspectionPlan ? { quarantinedQuantity: fgQuarantinedNew, ...(holdReason ? { holdReason } : {}) } : {}),
               availableQuantity: InventoryTransactionService.availableOf({
                 quantity: fgNew,
                 reservedQuantity: fgReserved,
-                quarantinedQuantity: finishedData.quarantinedQuantity,
-                blockedQuantity: finishedData.blockedQuantity,
+                quarantinedQuantity: fgQuarantinedNew,
+                blockedQuantity: fgBlocked,
               }),
             });
           }
@@ -1588,6 +1698,34 @@ async completeProduction(
             referenceId: id,
             notes: `إنتاج من الأمر ${order.orderNumber}`,
           });
+
+          // One inspection per receipt, in the SAME transaction as the stock
+          // and the journal entries: a receipt can never exist without its
+          // inspection, nor an inspection without its quarantine.
+          if (finalInspectionPlan && finalInspectionNumber) {
+            qualityService.createInspectionInTxn(ctx, {
+              inspectionType: 'final',
+              referenceType: 'production_order',
+              referenceId: id,
+              productId: order.productId,
+              productCode: finishedProduct?.code?.trim() || order.productId,
+              productName: finishedProduct?.name?.trim() || order.orderNumber,
+              warehouseId,
+              inspectorId: ctx.userId,
+              inspectorName: finalInspectorName?.trim() || ctx.userEmail || ctx.userId,
+              scheduledDate: completionDate,
+              checks: finalInspectionPlan.checks.map((check) => ({
+                parameter: check.parameter,
+                expectedValue: check.expectedValue ?? '',
+                unit: check.unit,
+                toleranceLower: check.toleranceLower,
+                toleranceUpper: check.toleranceUpper,
+              })),
+              inspectedQuantity: producedQuantity,
+              qualityHoldQuantity: producedQuantity,
+              notes: `فحص نهائي تلقائي لإتمام أمر الإنتاج ${order.orderNumber}`,
+            }, finalInspectionNumber);
+          }
         }
 
         // 2. Upsert all account balances for F1-F5 (single read-then-write phase)
@@ -1711,6 +1849,10 @@ async completeProduction(
             completedAt: serverTimestamp(),
             endDate: serverTimestamp(),
           } : {}),
+          // Stored so a retry of the SAME submission is a no-op (see the guard
+          // at the top of this method). Absent when the caller passes no key,
+          // which keeps every existing caller unchanged.
+          ...(opts.completionKey ? { lastCompletionKey: opts.completionKey } : {}),
           updatedAt: serverTimestamp(),
           updatedBy: ctx.userId,
         });

@@ -18,6 +18,7 @@ import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { TextField } from '../../../components/forms';
 import { OverproductionOverride, exceedsPlannedQuantity } from '../components/OverproductionOverride';
 import { toUserMessage } from '../../../lib/errorMessages';
+import { newIdempotencyKey } from '../../../lib/idempotencyKey';
 import { cn } from '../../../lib/utils';
 import { useProductionCostTolerancePct } from '../../../hooks/useGeneralSettings';
 import { reconcileMaterialCosts } from '../../../lib/productionCostReconciliation';
@@ -273,6 +274,8 @@ export default function ProductionOrderDetailPage() {
   const [completeReworkNotes, setCompleteReworkNotes] = useState('');
   const [completeOverride, setCompleteOverride] = useState(false);
   const [completeOverrideReason, setCompleteOverrideReason] = useState('');
+  // One key per opened dialog: retries of the same submit are replays.
+  const [completeKey, setCompleteKey] = useState('');
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [shortCloseOpen, setShortCloseOpen] = useState(false);
@@ -483,10 +486,12 @@ export default function ProductionOrderDetailPage() {
         reworkQuantity: reworkQuantity > 0 ? reworkQuantity : undefined,
         reworkNotes: reworkQuantity > 0 ? completeReworkNotes : undefined,
         overproductionReason: completeExceedsPlan && completeOverride ? completeOverrideReason.trim() : undefined,
+        completionKey: completeKey || undefined,
         userId: user.id,
         userEmail: user.email,
       });
       setCompleteOpen(false);
+      setCompleteKey('');
       setCompleteQty(0);
       setCompleteWarehouse('');
       setCompleteScrap('');
@@ -580,7 +585,7 @@ export default function ProductionOrderDetailPage() {
           {(order.status === 'processing' || order.status === 'partially_completed') && canCompleteOrder && (
             <button
               type="button"
-              onClick={() => { setCompleteOpen(true); setCompleteQty(remaining); setCompleteWarehouse(''); setCompleteScrap(''); setCompleteScrapReason(''); setCompleteRework(''); setCompleteReworkNotes(''); setCompleteOverride(false); setCompleteOverrideReason(''); }}
+              onClick={() => { setCompleteOpen(true); setCompleteQty(remaining); setCompleteWarehouse(''); setCompleteScrap(''); setCompleteScrapReason(''); setCompleteRework(''); setCompleteReworkNotes(''); setCompleteOverride(false); setCompleteOverrideReason(''); setCompleteKey(newIdempotencyKey()); }}
               className={actionSecondary}
             >
               إكمال
@@ -1209,6 +1214,9 @@ export default function ProductionOrderDetailPage() {
               onChange={(e) => setCompleteReworkNotes(e.target.value)}
             />
           )}
+          <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            إذا كان للمنتج خطة فحص نهائي نشطة، يُحتجز الناتج في الحجر الصحي حتى اعتماد الجودة، ويُنشأ فحص تلقائي لهذه الدفعة. يتطلب ذلك صلاحية الجودة.
+          </p>
         </div>
       </ConfirmDialog>
 

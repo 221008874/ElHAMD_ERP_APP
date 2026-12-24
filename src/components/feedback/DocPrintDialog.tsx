@@ -12,6 +12,7 @@ import {
 } from '../../lib/documentVerification';
 import { surfaceError } from '../../lib/surfaceError';
 import { toUserMessage } from '../../lib/errorMessages';
+import { buildVerificationQrValue } from '../../lib/document/identity';
 
 /**
  * Printable business document.
@@ -90,24 +91,13 @@ function buildPrintVerificationPayload(
   });
 }
 
-function buildVerificationQrValue(
-  verification: Pick<DocumentVerification, 'exportId' | 'sha256'>,
-): string {
-  return JSON.stringify({
-    type: 'factory-erp-document-verification',
-    version: 1,
-    exportId: verification.exportId,
-    sha256: verification.sha256,
-  });
-}
-
 /*
   Table cell vocabulary for the monochrome paper sheet. Black rules around the
   table and the header band, lighter rules between data cells, so the grid reads
   at a glance but the header still leads.
 */
 const thClass = 'border border-black px-2 py-1.5 text-start font-warm-label text-warm-label-sm';
-const tdClass = 'border border-neutral-400 px-2 py-1.5 align-top';
+const tdClass = 'border border-neutral-400 px-2 py-1.5 align-middle';
 
 /**
  * Loads verification on mount (mounted fresh per open — the parent portal

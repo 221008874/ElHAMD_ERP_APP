@@ -9,6 +9,9 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { resolveSourceDocument, sourceModuleLabel, sourceDocumentTypeLabel } from '../../../lib/sourceDocumentResolver';
 import type { JournalLine } from '../../../types/firebase/journal_entries';
 import { toUserMessage } from '../../../lib/errorMessages';
+import { prepareGovernedExport, type GovernedExport } from '../../../lib/document/exportDocument';
+import { DocumentPrintDialog } from '../../../lib/document/DocumentPrintDialog';
+import { buildJournalPrintDocument } from '../lib/journalPrintDocument';
 
 function formatDate(ts: { toDate(): Date } | undefined): string {
   if (!ts) return '-';
@@ -118,6 +121,9 @@ export default function JournalEntryDetailPage() {
   const postMutation = usePostJournalEntry();
   const reverseMutation = useReverseJournalEntry();
   const [reverseOpen, setReverseOpen] = useState(false);
+  /** The audited print model, set only after the audit row was recorded. */
+  const [printDoc, setPrintDoc] = useState<GovernedExport | null>(null);
+  const [printing, setPrinting] = useState(false);
   const [reverseDate, setReverseDate] = useState<string>(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -141,6 +147,23 @@ export default function JournalEntryDetailPage() {
       setReverseOpen(false);
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل عكس القيد' }) });
+    }
+  };
+
+  /**
+   * Print through the governed pipeline: hash the document, mint an export id,
+   * record the audit row, and only then show the print sheet. A refusal
+   * surfaces its own error and produces no document (the previous
+   * `window.print()` printed the screen with no hash and no audit row).
+   */
+  const handlePrint = async () => {
+    if (!entry) return;
+    setPrinting(true);
+    try {
+      const governed = await prepareGovernedExport(buildJournalPrintDocument(entry), 'print');
+      if (governed) setPrintDoc(governed);
+    } finally {
+      setPrinting(false);
     }
   };
 
@@ -248,11 +271,12 @@ export default function JournalEntryDetailPage() {
           )}
           <button
             type="button"
-            onClick={() => window.print()}
-            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-3 font-warm-label text-warm-label-md text-light-on-surface hover:bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface dark:hover:bg-dark-surface-container"
+            onClick={() => { void handlePrint(); }}
+            disabled={printing}
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-3 font-warm-label text-warm-label-md text-light-on-surface hover:bg-light-surface-container disabled:opacity-50 dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface dark:hover:bg-dark-surface-container"
           >
             <PrinterIcon className="h-4 w-4" />
-            طباعة القيد
+            {printing ? 'جارٍ التوثيق…' : 'طباعة القيد'}
           </button>
         </div>
 
@@ -453,6 +477,17 @@ export default function JournalEntryDetailPage() {
           </div>
         </div>
       </section>
+
+      {/* The governed print sheet: export id, SHA-256 and verification QR, all
+          backed by the audit row recorded before this was rendered. */}
+      {printDoc && (
+        <DocumentPrintDialog
+          open
+          onClose={() => setPrintDoc(null)}
+          model={printDoc.model}
+          identity={printDoc.identity}
+        />
+      )}
 
       <ConfirmDialog
         open={reverseOpen}
