@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { parseVerificationPayload, type VerificationPayload } from '../../../lib/document/verificationLink';
 import { isPhoneDevice } from '../../../lib/device';
 import { arDateTime, fmtNum } from '../../../lib/arLocale';
-import { verifyDocument, VerifyRequestError, type DocumentVerifyResult } from '../services/documentVerifyApi';
+import { verifyDocument, type DocumentVerifyResult } from '../services/documentVerifyApi';
 import { toUserMessage } from '../../../lib/errorMessages';
 
 /**
@@ -33,7 +33,8 @@ function Verdict({ phase }: { phase: Phase }) {
     return <p role="status" className="text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">جارٍ التحقق…</p>;
   }
   if (phase.kind === 'error') {
-    return <p role="alert" className="rounded-warm-md border border-light-error/40 bg-light-error-container p-4 text-sm text-light-on-error-container dark:border-dark-error/40 dark:bg-dark-error-container dark:text-dark-on-error-container">{phase.message}</p>;
+    const message = phase.message;
+    return <p role="alert" className="rounded-warm-md border border-light-error/40 bg-light-error-container p-4 text-sm text-light-on-error-container dark:border-dark-error/40 dark:bg-dark-error-container dark:text-dark-on-error-container">{message}</p>;
   }
   if (phase.kind !== 'done') return null;
 
@@ -129,9 +130,7 @@ export default function VerifyDocumentPage() {
     } catch (error) {
       setPhase({
         kind: 'error',
-        message: error instanceof VerifyRequestError
-          ? toUserMessage(error, { fallback: 'تعذّر إتمام التحقق. تحقق من الاتصال وحاول مجددًا.' })
-          : 'تعذّر إتمام التحقق. تحقق من الاتصال وحاول مجددًا.',
+        message: toUserMessage(error, { fallback: 'تعذّر إتمام التحقق. تحقق من الاتصال وحاول مجددًا.' }),
       });
     }
   }, []);

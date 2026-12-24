@@ -267,7 +267,7 @@ make a bucket look better.
 | `src/services/ProductsService.ts:212` | `openSales` | query | sales_orders | status in | `IN_LIST` |
 | `src/services/ProductsService.ts:220` | `openPos` | query | purchase_orders | status in | `IN_LIST` |
 | `src/services/ProductsService.ts:236` | `openProd` | query | production_orders | status in | `IN_LIST` |
-| `src/services/QualityService.ts:120` | `existing` | query | ? | referenceId == | `SINGLE_EQ` |
+| `src/services/QualityService.ts:241` | `existing` | query | ? | referenceId == | `SINGLE_EQ` |
 | `src/services/RolesService.ts:122` | `readProvisionedUsers` | query | users | deletedAt == | `SINGLE_EQ` |
 | `src/services/RoutingService.ts:234` | `all` | query | production_routings | productId == + status ==, orderBy createdAt | `MULTI` |
 | `src/services/RoutingService.ts:261` | `getRoutingsByProduct` | query | production_routings | productId ==, orderBy createdAt | `PARENT_SCOPED` |

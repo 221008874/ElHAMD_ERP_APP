@@ -8,6 +8,11 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      # `tsc -b` (typecheck app) and `npm run build` (tsc -b + api + vite)
+      # need more heap than Node's default for this project; without this the
+      # step dies with "JavaScript heap out of memory".
+      NODE_OPTIONS: --max-old-space-size=8192
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
