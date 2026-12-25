@@ -494,6 +494,31 @@ export class JournalService extends BaseEntityService<JournalEntry> {
   }
 
   /** Create a draft journal entry. */
+  /**
+   * Bare-create bypass guard.
+   *
+   * $(System.Collections.Hashtable.ent) has domain invariants that ONLY `createDraft()` enforces, because
+   * it recomputes the balanced totals and period that every posting path depends on. BaseService.create() is a plain ddDoc with no such check, so
+   * reaching for it produces a document that silently violates those invariants.
+   *
+   * Deliberately a runtime THROW rather than protected: create() is public on
+   * the base class and is the idiomatic path for entities with no extra rules, so
+   * narrowing the base would break ~6 legitimate master-data call sites for no
+   * benefit. This throws instead, so an untyped or s any caller fails loudly
+   * rather than writing a bad document.
+   *
+   * NOT a security boundary - any client with SDK access can ddDoc this
+   * collection directly. irestore.rules is the actual enforcement; see the
+   * delivery_invoice_locks work for the uniqueness this cannot provide.
+   */
+  override async create(
+    _data: Partial<JournalEntry> & Record<string, unknown>,
+  ): Promise<JournalEntry> {
+    throw new Error(
+      'JournalService.create() is disabled: it bypasses createDraft() and the invariants it enforces. ' +
+        'Call createDraft() instead.',
+    );
+  }
   async createDraft(data: JournalEntryCreate): Promise<JournalEntry> {
     await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
 
