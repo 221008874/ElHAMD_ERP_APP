@@ -73,6 +73,8 @@ export interface ProductionOrder extends Timestamps, BusinessDocumentAudit {
    * receipt or a second quality inspection.
    */
   lastCompletionKey?: string;
+  /** True when forward flush already consumed material at order start. */
+  materialIssued?: boolean;
   status: ProductionOrderStatus;
   startedBy?: string;
   startedAt?: Timestamp;
@@ -84,11 +86,26 @@ export interface ProductionOrder extends Timestamps, BusinessDocumentAudit {
   notes?: string;
   createdBy: string;
   costCenterId?: string;
-  /**
-   * Optional receiving/output warehouse chosen at creation (display-only
-   * intent — completion keeps asking for its own warehouse input).
-   */
-  warehouseId?: string;
+    /**
+     * Optional receiving/output warehouse chosen at creation (display-only
+     * intent — completion keeps asking for its own warehouse input).
+     */
+    warehouseId?: string;
+    /**
+     * Material consumption timing for production orders:
+     *  - 'backward'   consume at completion (default, unchanged behavior)
+     *  - 'forward'    consume at order start/release
+     *  - 'manual'     no automatic consumption; explicit material issue required
+     */
+    flushingMethod?: 'manual' | 'forward' | 'backward';
+    /**
+     * Manufacturing batch unit: production output quantity is measured in this
+     * unit while stock is tracked in `stockUnit`/`baseUnit`. Conversion between
+     * the two uses the product's declared `uomConversions`. Absent = units identical.
+     */
+    productionUnit?: string;
+    /** Stock (inventory) unit this order tracks against; defaults to product baseUnit. */
+    stockUnit?: string;
   /** Total material cost consumed (sum of component costs × quantities). Populated on completion. */
   totalMaterialCost?: number;
   /** Total labor/machine cost absorbed (sum of stage times × work center rates). Populated on completion. */
@@ -163,6 +180,10 @@ export interface ProductionOrderCreate {
   costCenterId?: string;
   /** Optional receiving/output warehouse (persisted as-is, never required). */
   warehouseId?: string;
+  /** Material consumption timing for this order; inherited from product if absent. */
+  flushingMethod?: 'manual' | 'forward' | 'backward';
+  /** Manufacturing batch unit for production output quantity. */
+  productionUnit?: string;
 }
 
 export interface ProductionOrderUpdate {
@@ -176,6 +197,12 @@ export interface ProductionOrderUpdate {
   notes?: string;
   costCenterId?: string;
   warehouseId?: string;
+  /** Material consumption timing for this order. */
+  flushingMethod?: 'manual' | 'forward' | 'backward';
+  /** Manufacturing batch unit for production output quantity. */
+  productionUnit?: string;
+  /** True when forward flush already consumed material at order start. */
+  materialIssued?: boolean;
   /**
    * Present ONLY in the additive in-flight backfill, never in an ordinary edit.
    *

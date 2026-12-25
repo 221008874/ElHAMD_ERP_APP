@@ -1,4 +1,5 @@
 import type { Product } from '../types/firebase/products';
+import type { StockLot } from '../types/firebase/stock_lots';
 
 /**
  * UOM conversions — pure functions over the product master.
@@ -148,4 +149,43 @@ export function toBaseQuantity(
   fromUnit: string,
 ): number {
   return quantity * factorToBase(product, fromUnit);
+}
+
+/**
+ * Resolve a conversion factor honoring lot-specific overrides first.
+ *
+ * When a `StockLot` declares its own `uomConversions`, those take precedence
+ * over product-level conversions for THIS lot (e.g. steel coil kg/m varies by
+ * lot thickness). Falls back to product-level conversions, then canonical.
+ */
+export function tryFactorToBaseWithLot(
+  product: Pick<Product, 'unit' | 'baseUnit' | 'uomConversions'>,
+  lot: Pick<StockLot, 'uomConversions'> | null | undefined,
+  fromUnit: string,
+): number | null {
+  if (!fromUnit?.trim()) return null;
+  const base = baseUnitOf(product);
+  if (norm(fromUnit) === norm(base)) return 1;
+
+  // Lot-specific override wins first.
+  if (lot?.uomConversions) {
+    const conv = lot.uomConversions.find((c) => norm(c.fromUnit) === norm(fromUnit));
+    if (conv && Number.isFinite(conv.factor) && conv.factor > 0) return conv.factor;
+    if (conv) return null; // declared-but-unusable: statement, not fallback
+  }
+
+  return tryFactorToBase(product, fromUnit);
+}
+
+/** Factor honoring lot-specific overrides first. Throws when unknown. */
+export function factorToBaseWithLot(
+  product: Pick<Product, 'unit' | 'baseUnit' | 'uomConversions'>,
+  lot: Pick<StockLot, 'uomConversions'> | null | undefined,
+  fromUnit: string,
+): number {
+  const factor = tryFactorToBaseWithLot(product, lot, fromUnit);
+  if (factor === null) {
+    throw new Error(`No UOM conversion from '${fromUnit}' to base unit '${baseUnitOf(product)}' for product`);
+  }
+  return factor;
 }

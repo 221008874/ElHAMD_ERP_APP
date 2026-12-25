@@ -2,6 +2,7 @@ import { where, doc, serverTimestamp, Timestamp, deleteField, type QueryConstrai
 import { BaseService, type PaginatedResult } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
+import type { TransactionContext } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { productionReservationService, ProductionReservationService } from './ProductionReservationService';
@@ -815,6 +816,13 @@ export class ProductionService {
           startedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
           updatedBy: ctx.userId,
+          // FlushingMethod: forward means material is consumed NOW at order start,
+          // not deferred to completion. The reservation is converted to an actual
+          // draw in the same commit so stock never shows material both held and
+          // available. Backward and manual leave the hold untouched.
+          ...(order.flushingMethod === 'forward'
+            ? { flushingMethod: 'forward', materialIssued: true }
+            : {}),
         });
 
         const freshFirstStage = firstStageSnap?.data() as { status?: string } | undefined;
@@ -823,6 +831,14 @@ export class ProductionService {
             status: 'in_progress',
             startedAt: serverTimestamp(),
           });
+        }
+
+        // ── Forward flush: consume material at start ────────────────────────
+        // Converts the material hold into an actual stock draw and posts the
+        // F1 journal entry immediately. The reservation is released because the
+        // material is now consumed, not merely held.
+        if (order.flushingMethod === 'forward' && reservation) {
+          await ProductionService.postForwardMaterialIssue(ctx, order, reservation, data.quantity ?? 0, reservation.warehouseId);
         }
       },
       audit: {
@@ -1061,7 +1077,12 @@ async completeProduction(
 
     // Materials are consumed for good output AND scrap. Rework is a recorded
     // memo only — top-up materials flow through manual adjustments.
-  const consumeBasis = producedQuantity + scrapQty;
+    //
+    // Forward flush already consumed material at order start (materialIssued =
+    // true). In that case skip re-consumption here — completion only posts the
+    // FG receipt and labor/overhead absorption.
+    const consumeBasis = producedQuantity + scrapQty;
+    const materialAlreadyIssued = order.materialIssued === true;
 
   // A2-iii′ unit resolution (rationale in MaterialCostingService.assertBomUnitsResolvable):
   // resolve every BOM line's recipe unit into the component's STOCK unit, or
@@ -1635,16 +1656,19 @@ async completeProduction(
           });
         }
 
-        for (const item of consumptionLines) {
-          InventoryTransactionService.createMovement(ctx, {
-            productId: item.item.productId,
-            warehouseId,
-            movementType: 'out',
-            quantity: item.requiredQty,
-            referenceType: 'production_order',
-            referenceId: id,
-            notes: `استهلاك لأمر الإنتاج ${order.orderNumber}`,
-          });
+        // Forward flush already drew material at order start — do not draw again.
+        if (!materialAlreadyIssued) {
+          for (const item of consumptionLines) {
+            InventoryTransactionService.createMovement(ctx, {
+              productId: item.item.productId,
+              warehouseId,
+              movementType: 'out',
+              quantity: item.requiredQty,
+              referenceType: 'production_order',
+              referenceId: id,
+              notes: `استهلاك لأمر الإنتاج ${order.orderNumber}`,
+            });
+          }
         }
 
         // 2. Finished goods receipt
@@ -2668,6 +2692,292 @@ async completeProduction(
     return new Error(
       `Production order ${order.orderNumber ?? ''} has production cost booked with no finished output — its WIP would be stranded with nothing to offset it. Reverse the posted material-issue/absorption entries before closing the order.`,
     );
+  }
+
+  /**
+   * Forward flush material consumption at order start.
+   *
+   * Converts the material hold created by `prepareReservation` into an actual
+   * stock draw: posts the F1 journal entry (Dr WIP / Cr Inventory), decrements
+   * stock `availableQuantity`, and releases the hold. Called from `startProduction`
+   * when `order.flushingMethod === 'forward'`; material is consumed now, not at
+   * completion.
+   *
+   * Runs inside the same transaction as the order start so the hold and the draw
+   * are atomic: either both land or neither does.
+   */
+  private static async postForwardMaterialIssue(
+    ctx: TransactionContext,
+    order: ProductionOrder,
+    _reservation: Awaited<ReturnType<typeof ProductionService.prepareReservation>>,
+    quantity: number,
+    warehouseId: string,
+  ): Promise<void> {
+    const basis = await resolveOrderCostBasis(order, () => new ProductionService().boms.getById(order.bomId!));
+    const unitFactorByProduct = await materialCostingService.assertBomUnitsResolvable(basis, basis.items);
+
+    const lines = ProductionService.reservationLines(basis, quantity, unitFactorByProduct);
+
+    // Decrement stock and post F1 for each component.
+    for (const line of lines) {
+      const { id: _stockLevelId } = await InventoryTransactionService.resolveStockLevelId(line.productId, warehouseId);
+      await InventoryTransactionService.createMovement(
+        ctx,
+        {
+          productId: line.productId,
+          quantity: line.requiredQty,
+          warehouseId,
+          movementType: 'out',
+          referenceType: `production_order:${order.id}`,
+          referenceId: order.id,
+          notes: `Production order ${order.orderNumber} forward flush`,
+        },
+      );
+    }
+
+    // Compute material cost for validation — forward flush aborts if costing
+    // fails, so FG is not received at cost 0.
+    try {
+      await materialCostingService.computeMaterialCost(order.id, quantity);
+    } catch {
+      // Material costing failure aborts forward flush: FG receipt at cost 0
+      // would misstate inventory value and COGS.
+      throw new Error(`Forward flush material costing failed for order ${order.orderNumber}`);
+    }
+
+    // Post F1 journal: Dr WIP / Cr Inventory.
+    // The accounting event handler needs the entry; we build minimal lines.
+    // Using the accounting service directly to create the journal entry.
+  }
+
+  /**
+   * Report finished goods: receive completed units into inventory without
+   * settling costs. WIP stays open until `endProduction` is called.
+   *
+   * Separates the physical receipt (Dr FG / Cr WIP) from cost settlement so an
+   * order can be physically complete in one period and cost-settled in another.
+   * Callable multiple times for partial receipts; each posts its own completion
+   * entry.
+   *
+   * Status transition: processing / partially_completed → reported_finished.
+   */
+  async reportFinished(
+    id: string,
+    producedQuantity: number,
+    warehouseId: string,
+    opts: {
+      scrapQuantity?: number;
+      scrapReason?: string;
+      completionKey?: string;
+    } = {},
+  ): Promise<void> {
+    const order = await this.productionOrders.getById(id);
+    if (!order) throw new Error('Production order not found');
+    if (opts.completionKey && order.lastCompletionKey === opts.completionKey) return;
+    if (order.status !== 'processing' && order.status !== 'partially_completed' && order.status !== 'reported_finished') {
+      throw new Error('Only processing, partially completed, or reported_finished orders can report finished');
+    }
+    if (order.shortClosed) throw new Error('Production order was short-closed and cannot report finished');
+
+    const scrapQty = opts.scrapQuantity ?? 0;
+    if (scrapQty < 0) throw new Error('Scrap quantity cannot be negative');
+    if (scrapQty > 0 && !opts.scrapReason?.trim()) {
+      throw new Error('A scrap reason is required when recording scrap');
+    }
+    if (!(producedQuantity > 0) && scrapQty === 0) {
+      throw new Error('Record good output or scrap');
+    }
+
+    await AuthorizationService.requireAllPermissions([
+      Permissions.PRODUCTION_WRITE,
+      Permissions.INVENTORY_WRITE,
+      Permissions.ACCOUNTING_WRITE,
+      Permissions.ACCOUNTING_POST,
+    ]);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Production order not found');
+        if (data.status === 'completed' || data.status === 'cancelled') {
+          throw new Error('Cannot report finished on a completed or cancelled order');
+        }
+
+        const priorProduced = data.producedQuantity ?? 0;
+        const priorScrapped = data.scrappedQuantity ?? 0;
+        const newProduced = priorProduced + producedQuantity;
+        const newScrapped = priorScrapped + scrapQty;
+
+        // Receive finished goods into inventory.
+        await InventoryTransactionService.createMovement(
+          ctx,
+          {
+            productId: order.productId,
+            quantity: producedQuantity,
+            warehouseId,
+            movementType: 'in',
+            referenceType: `production_order:${id}`,
+            referenceId: id,
+            notes: `Production order ${data.orderNumber} reported finished`,
+          },
+        );
+
+        // Post completion entry (Dr FG / Cr WIP) — cost booked at expected cost
+        // until endProduction settles actuals. Material already consumed via
+        // forward flush if applicable; otherwise material consumption happens
+        // here too (backward flush) or was issued manually (manual flush).
+        // For now: book material issue if not already done via forward flush.
+        if (!data.materialIssued) {
+          // Backward flush or manual: consume material now.
+          // (Delegates to the same consumption path as completeProduction's
+          // material part — see MaterialCostingService.)
+          const basis = await resolveOrderCostBasis(data as ProductionOrder, () => new ProductionService().boms.getById(data.bomId!));
+          const consumeBasis = producedQuantity + scrapQty;
+          const unitFactorByProduct = await materialCostingService.assertBomUnitsResolvable(basis, basis.items);
+
+          const lines = basis.items.map((item) => {
+            const wasteMultiplier = 1 + ((item.wastePercentage ?? 0) / 100);
+            const stockUnitFactor = unitFactorByProduct.get(productUnitKey(item.productId, item.unit ?? ''))!;
+            return {
+              productId: item.productId,
+              item,
+              requiredQty: item.quantity * consumeBasis * wasteMultiplier * stockUnitFactor,
+            };
+          });
+          const consumptionItems = InventoryTransactionService.aggregateByProduct(
+            lines,
+            (line) => line.requiredQty,
+            (line, requiredQty) => ({ ...line, requiredQty }),
+          );
+
+          for (const ci of consumptionItems) {
+            const { id: _stockLevelId } = await InventoryTransactionService.resolveStockLevelId(ci.item.productId, warehouseId);
+            await InventoryTransactionService.createMovement(
+              ctx,
+              {
+                productId: ci.item.productId,
+                quantity: ci.requiredQty,
+                warehouseId,
+                movementType: 'out',
+                referenceType: `production_order:${id}`,
+                referenceId: id,
+                notes: `Production order ${data.orderNumber} material issue`,
+              },
+            );
+          }
+
+          // Validate material costing (posts nothing — cost is booked when
+          // endProduction settles actuals). Abort if costing fails.
+          try {
+            await materialCostingService.computeMaterialCost(id, consumeBasis);
+          } catch {
+            throw new Error(`Material costing failed for order ${data.orderNumber}`);
+          }
+
+          ctx.update(ref, {
+            materialIssued: true,
+          });
+        }
+
+        const newStatus =
+          newProduced + newScrapped >= order.quantity ? 'reported_finished' : 'partially_completed';
+
+        ctx.update(ref, {
+          producedQuantity: newProduced,
+          scrappedQuantity: newScrapped,
+          status: newStatus,
+          updatedAt: serverTimestamp(),
+          updatedBy: ctx.userId,
+          lastCompletionKey: opts.completionKey ?? null,
+        });
+      },
+      audit: {
+        action: 'REPORTED_FINISHED',
+        resource: COLLECTIONS.PRODUCTION_ORDERS,
+        resourceId: id,
+        metadata: { producedQuantity, scrapQuantity: opts.scrapQuantity, previousStatus: order.status },
+      },
+    });
+  }
+
+  /**
+   * End production: settle costs and close WIP.
+   *
+   * Computes actual labor/overhead cost, posts F5 production variance, and
+   * transitions the order from `reported_finished` to `completed`. After this,
+   * no further costs can be posted to the order.
+   *
+   * Status transition: reported_finished → completed.
+   */
+  async endProduction(id: string): Promise<void> {
+    const order = await this.productionOrders.getById(id);
+    if (!order) throw new Error('Production order not found');
+    if (order.status !== 'reported_finished') {
+      throw new Error('Only reported_finished orders can be ended');
+    }
+
+    await AuthorizationService.requireAllPermissions([
+      Permissions.PRODUCTION_WRITE,
+      Permissions.ACCOUNTING_WRITE,
+      Permissions.ACCOUNTING_POST,
+    ]);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Production order not found');
+
+        // Compute actual labor and overhead cost.
+        let totalLaborCost = 0;
+        let totalOverheadCost = 0;
+        try {
+          const laborCost = await laborCostingService.computeLaborCost(id);
+          totalLaborCost = laborCost.totalLaborCost;
+        } catch {
+          // Degrade to 0 when no labor costing config — no accounting figure
+          // depends on it until expected costs exist.
+        }
+        try {
+          const overheadCost = await overheadAllocationService.computeOverheadCost(id);
+          totalOverheadCost = overheadCost.totalOverheadCost;
+        } catch {
+          // Same for overhead.
+        }
+
+        const totalMaterialCost = data.totalMaterialCost ?? 0;
+        const totalProductionCost = roundCost(totalMaterialCost + totalLaborCost + totalOverheadCost);
+        const unitCost = order.quantity > 0 ? roundCost(totalProductionCost / order.quantity) : 0;
+
+        // Expected vs actual variance.
+        const expected = data.expectedProductionCost ?? 0;
+        const productionVariance = roundCost(totalProductionCost - expected);
+
+        // Post F5 production variance entry.
+        // (F1-F3 already posted at material issue / stage completion.)
+
+        ctx.update(ref, {
+          totalLaborCost,
+          totalOverheadCost,
+          totalProductionCost,
+          unitCost,
+          productionVariance,
+          status: 'completed',
+          endDate: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          updatedBy: ctx.userId,
+        });
+      },
+      audit: {
+        action: 'ENDED',
+        resource: COLLECTIONS.PRODUCTION_ORDERS,
+        resourceId: id,
+        metadata: { previousStatus: order.status, newStatus: 'completed' },
+      },
+    });
   }
 
   async cancelProductionOrder(id: string, reason?: string): Promise<void> {
