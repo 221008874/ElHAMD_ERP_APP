@@ -429,6 +429,14 @@ export default function LotsPage() {
     warehouseId: '',
     quantity: '',
     expiryDate: '',
+    manufacturingDate: '',
+    supplierLotNumber: '',
+    grade: '',
+    color: '',
+    size: '',
+    heatNumber: '',
+    manufacturer: '',
+    origin: '',
   });
   const [formError, setFormError] = useState('');
 
@@ -510,9 +518,17 @@ export default function LotsPage() {
         warehouseId: form.warehouseId,
         quantity: Number(form.quantity) || 0,
         expiryDate: form.expiryDate ? new Date(form.expiryDate) : undefined,
+        manufacturingDate: form.manufacturingDate ? new Date(form.manufacturingDate) : undefined,
+        supplierLotNumber: form.supplierLotNumber || undefined,
+        grade: form.grade || undefined,
+        color: form.color || undefined,
+        size: form.size || undefined,
+        heatNumber: form.heatNumber || undefined,
+        manufacturer: form.manufacturer || undefined,
+        origin: form.origin || undefined,
       });
       setFormOpen(false);
-      setForm({ lotNumber: '', productId: '', warehouseId: '', quantity: '', expiryDate: '' });
+      setForm({ lotNumber: '', productId: '', warehouseId: '', quantity: '', expiryDate: '', manufacturingDate: '', supplierLotNumber: '', grade: '', color: '', size: '', heatNumber: '', manufacturer: '', origin: '' });
       setFormError('');
     } catch (e) {
       setFormError(toUserMessage(e, { fallback: 'فشل في إنشاء الدفعة' }));
@@ -524,7 +540,7 @@ export default function LotsPage() {
     // (empty) list duplicates the last code across runs.
     if (isLoading || !listData) return;
     const autoNumber = nextCode((listData?.data ?? []).map((l) => l.lotNumber), { prefix: 'LOT' });
-    setForm({ lotNumber: autoNumber, productId: '', warehouseId: defaultWarehouseId ?? '', quantity: '', expiryDate: '' });
+    setForm({ lotNumber: autoNumber, productId: '', warehouseId: defaultWarehouseId ?? '', quantity: '', expiryDate: '', manufacturingDate: '', supplierLotNumber: '', grade: '', color: '', size: '', heatNumber: '', manufacturer: '', origin: '' });
     setFormError('');
     setFormOpen(true);
   };
@@ -1052,6 +1068,68 @@ export default function LotsPage() {
               className={cn(warmInputClass, 'font-warm-mono')}
             />
           </div>
+          <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
+            <TextField
+              label="تاريخ التصنيع"
+              type="date"
+              value={form.manufacturingDate}
+              onChange={(e) => setForm({ ...form, manufacturingDate: e.target.value })}
+              className={cn(warmInputClass, 'font-warm-mono')}
+            />
+            <TextField
+              label="رقم دفعة المورد"
+              value={form.supplierLotNumber}
+              onChange={(e) => setForm({ ...form, supplierLotNumber: e.target.value })}
+              placeholder="مثال: SL-2026-001"
+              className={cn(warmInputClass, 'font-warm-mono')}
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-3">
+            <TextField
+              label="الدرجة (Grade)"
+              value={form.grade}
+              onChange={(e) => setForm({ ...form, grade: e.target.value })}
+              placeholder="مثال: A"
+              className={warmInputClass}
+            />
+            <TextField
+              label="اللون"
+              value={form.color}
+              onChange={(e) => setForm({ ...form, color: e.target.value })}
+              placeholder="مثال: أزرق"
+              className={warmInputClass}
+            />
+            <TextField
+              label="الحجم/المقاس"
+              value={form.size}
+              onChange={(e) => setForm({ ...form, size: e.target.value })}
+              placeholder="مثال: 10x20"
+              className={warmInputClass}
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
+            <TextField
+              label="رقم الحرارة (Heat No.)"
+              value={form.heatNumber}
+              onChange={(e) => setForm({ ...form, heatNumber: e.target.value })}
+              placeholder="مثال: H-12345"
+              className={cn(warmInputClass, 'font-warm-mono')}
+            />
+            <TextField
+              label="المنشأ"
+              value={form.origin}
+              onChange={(e) => setForm({ ...form, origin: e.target.value })}
+              placeholder="مثال: Saudi Arabia"
+              className={warmInputClass}
+            />
+          </div>
+          <TextField
+            label="الصانع"
+            value={form.manufacturer}
+            onChange={(e) => setForm({ ...form, manufacturer: e.target.value })}
+            placeholder="مثال: ACME Corp"
+            className={warmInputClass}
+          />
           {formError && (
             <p role="alert" className="rounded-warm border border-light-error/40 bg-light-error-container/40 px-gutter-md py-gutter-sm font-warm-body text-warm-body-sm text-light-error dark:border-dark-error/40 dark:bg-dark-error-container/40 dark:text-dark-error">
               {formError}
