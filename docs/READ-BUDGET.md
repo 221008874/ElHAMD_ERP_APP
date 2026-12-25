@@ -200,16 +200,16 @@ make a bucket look better.
 | `D:/factory-erp-recovery-20261224/src/services/AttendanceService.ts:84` | `listForRange` | query | employee_attendance | date >= + date <= | `RANGE` |
 | `D:/factory-erp-recovery-20261224/src/services/BaseEntityService.ts:95` | `rows` | query | ? | deletedAt == | `SINGLE_EQ` |
 | `D:/factory-erp-recovery-20261224/src/services/BomRevisionService.ts:103` | `getRevisionsByBom` | query | bom_revisions | bomId ==, orderBy revisionNumber | `PARENT_SCOPED` |
-| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:251` | `getInvoicesByCustomer` | query | customer_invoices | customerId ==, orderBy invoiceDate | `PARENT_SCOPED` |
-| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:260` | `getInvoicesByDelivery` | query | customer_invoices | deliveryId ==, orderBy invoiceDate | `PARENT_SCOPED` |
-| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:830` | `allInvoices` | query | customer_invoices | status in, orderBy invoiceDate | `IN_LIST` |
-| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:890` | `allInvoices` | query | customer_invoices | status in, orderBy dueDate | `IN_LIST` |
-| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:944` | `allInvoices` | query | customer_invoices | status in, orderBy dueDate | `IN_LIST` |
-| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:1044` | `getDunningNotices` | query | dunning_notices | invoiceId ==, orderBy sentAt | `PARENT_SCOPED` |
-| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:1065` | `rows` | query | dunning_notices | invoiceId in | `IN_LIST` |
-| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:1087` | `invoices` | query | customer_invoices | customerId == | `PARENT_SCOPED` |
-| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:1096` | `orders` | query | sales_orders | customerId == | `PARENT_SCOPED` |
-| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:1101` | `customerDeliveries` | query | deliveries | customerId == | `PARENT_SCOPED` |
+| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:255` | `getInvoicesByCustomer` | query | customer_invoices | customerId ==, orderBy invoiceDate | `PARENT_SCOPED` |
+| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:264` | `getInvoicesByDelivery` | query | customer_invoices | deliveryId ==, orderBy invoiceDate | `PARENT_SCOPED` |
+| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:834` | `allInvoices` | query | customer_invoices | status in, orderBy invoiceDate | `IN_LIST` |
+| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:894` | `allInvoices` | query | customer_invoices | status in, orderBy dueDate | `IN_LIST` |
+| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:948` | `allInvoices` | query | customer_invoices | status in, orderBy dueDate | `IN_LIST` |
+| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:1048` | `getDunningNotices` | query | dunning_notices | invoiceId ==, orderBy sentAt | `PARENT_SCOPED` |
+| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:1069` | `rows` | query | dunning_notices | invoiceId in | `IN_LIST` |
+| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:1091` | `invoices` | query | customer_invoices | customerId == | `PARENT_SCOPED` |
+| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:1100` | `orders` | query | sales_orders | customerId == | `PARENT_SCOPED` |
+| `D:/factory-erp-recovery-20261224/src/services/CustomerInvoiceService.ts:1105` | `customerDeliveries` | query | deliveries | customerId == | `PARENT_SCOPED` |
 | `D:/factory-erp-recovery-20261224/src/services/DepreciationService.ts:237` | `periodRuns` | query | depreciation_runs | period == | `SINGLE_EQ` |
 | `D:/factory-erp-recovery-20261224/src/services/DocumentChainService.ts:525` | `find` | query | ? | no filter | `NO_FILTER` |
 | `D:/factory-erp-recovery-20261224/src/services/EmployeesService.ts:296` | `rows` | query | employees | userId == | `SINGLE_EQ` |
@@ -224,14 +224,14 @@ make a bucket look better.
 | `D:/factory-erp-recovery-20261224/src/services/InventoryService.ts:266` | `getStockLevelsByWarehouse` | query | stock_levels | warehouseId == | `PARENT_SCOPED` |
 | `D:/factory-erp-recovery-20261224/src/services/InventoryService.ts:321` | `getNegativeStock` | query | stock_levels | quantity < | `RANGE` |
 | `D:/factory-erp-recovery-20261224/src/services/InventoryService.ts:1065` | `getBinBalances` | query | ? | no filter, orderBy binId | `NO_FILTER` |
-| `D:/factory-erp-recovery-20261224/src/services/InvoiceService.ts:649` | `getInvoicesBySupplier` | query | supplier_invoices | supplierId ==, orderBy invoiceDate | `PARENT_SCOPED` |
-| `D:/factory-erp-recovery-20261224/src/services/InvoiceService.ts:669` | `getInvoicesByPO` | query | supplier_invoices | purchaseOrderId == | `PARENT_SCOPED` |
-| `D:/factory-erp-recovery-20261224/src/services/InvoiceService.ts:680` | `getInvoicesByGoodsReceipt` | query | supplier_invoices | goodsReceiptIds array-contains, orderBy invoiceDate | `MULTI` |
-| `D:/factory-erp-recovery-20261224/src/services/InvoiceService.ts:1608` | `allInvoices` | query | supplier_invoices | status in, orderBy dueDate | `IN_LIST` |
-| `D:/factory-erp-recovery-20261224/src/services/InvoiceService.ts:1664` | `allInvoices` | query | supplier_invoices | status in, orderBy dueDate | `IN_LIST` |
-| `D:/factory-erp-recovery-20261224/src/services/JournalService.ts:412` | `getDraftEntries` | query | journal_entries | status ==, orderBy entryDate | `SINGLE_EQ` |
-| `D:/factory-erp-recovery-20261224/src/services/JournalService.ts:435` | `getEntriesByStatus` | query | journal_entries | status in, orderBy entryDate | `IN_LIST` |
-| `D:/factory-erp-recovery-20261224/src/services/JournalService.ts:444` | `getEntriesBySource` | query | journal_entries | sourceDocumentId ==, orderBy entryDate | `SINGLE_EQ` |
+| `D:/factory-erp-recovery-20261224/src/services/InvoiceService.ts:653` | `getInvoicesBySupplier` | query | supplier_invoices | supplierId ==, orderBy invoiceDate | `PARENT_SCOPED` |
+| `D:/factory-erp-recovery-20261224/src/services/InvoiceService.ts:673` | `getInvoicesByPO` | query | supplier_invoices | purchaseOrderId == | `PARENT_SCOPED` |
+| `D:/factory-erp-recovery-20261224/src/services/InvoiceService.ts:684` | `getInvoicesByGoodsReceipt` | query | supplier_invoices | goodsReceiptIds array-contains, orderBy invoiceDate | `MULTI` |
+| `D:/factory-erp-recovery-20261224/src/services/InvoiceService.ts:1612` | `allInvoices` | query | supplier_invoices | status in, orderBy dueDate | `IN_LIST` |
+| `D:/factory-erp-recovery-20261224/src/services/InvoiceService.ts:1668` | `allInvoices` | query | supplier_invoices | status in, orderBy dueDate | `IN_LIST` |
+| `D:/factory-erp-recovery-20261224/src/services/JournalService.ts:416` | `getDraftEntries` | query | journal_entries | status ==, orderBy entryDate | `SINGLE_EQ` |
+| `D:/factory-erp-recovery-20261224/src/services/JournalService.ts:439` | `getEntriesByStatus` | query | journal_entries | status in, orderBy entryDate | `IN_LIST` |
+| `D:/factory-erp-recovery-20261224/src/services/JournalService.ts:448` | `getEntriesBySource` | query | journal_entries | sourceDocumentId ==, orderBy entryDate | `SINGLE_EQ` |
 | `D:/factory-erp-recovery-20261224/src/services/LaborCostingService.ts:69` | `allStages` | query | ? | productionOrderId ==, orderBy stepNumber | `PARENT_SCOPED` |
 | `D:/factory-erp-recovery-20261224/src/services/LocationsService.ts:45` | `listByWarehouse` | query | locations | deletedAt == + warehouseId ==, orderBy name | `MULTI` |
 | `D:/factory-erp-recovery-20261224/src/services/LotService.ts:187` | `lots` | query | stock_lots | no filter, orderBy lotNumber | `NO_FILTER` |
@@ -240,9 +240,9 @@ make a bucket look better.
 | `D:/factory-erp-recovery-20261224/src/services/MaintenanceService.ts:455` | `planWorkOrders` | query | ? | maintenancePlanId == | `PARENT_SCOPED` |
 | `D:/factory-erp-recovery-20261224/src/services/MaintenanceService.ts:499` | `existingWorkOrders` | query | ? | assetId == | `PARENT_SCOPED` |
 | `D:/factory-erp-recovery-20261224/src/services/MasterDataService.ts:365` | `records` | getAll | ? | no filter | `FULL_COLLECTION` |
-| `D:/factory-erp-recovery-20261224/src/services/MrpService.ts:911` | `getResultsByRun` | query | ? | mrpRunId ==, orderBy shortageCost | `SINGLE_EQ` |
-| `D:/factory-erp-recovery-20261224/src/services/MrpService.ts:919` | `getPlannedOrdersByRun` | query | ? | mrpRunId ==, orderBy totalCost | `SINGLE_EQ` |
-| `D:/factory-erp-recovery-20261224/src/services/MrpService.ts:927` | `getPendingPlannedOrders` | query | ? | status ==, orderBy requiredByDate | `SINGLE_EQ` |
+| `D:/factory-erp-recovery-20261224/src/services/MrpService.ts:905` | `getResultsByRun` | query | ? | mrpRunId ==, orderBy shortageCost | `SINGLE_EQ` |
+| `D:/factory-erp-recovery-20261224/src/services/MrpService.ts:913` | `getPlannedOrdersByRun` | query | ? | mrpRunId ==, orderBy totalCost | `SINGLE_EQ` |
+| `D:/factory-erp-recovery-20261224/src/services/MrpService.ts:921` | `getPendingPlannedOrders` | query | ? | status ==, orderBy requiredByDate | `SINGLE_EQ` |
 | `D:/factory-erp-recovery-20261224/src/services/OverheadAllocationService.ts:70` | `allStages` | query | ? | productionOrderId ==, orderBy stepNumber | `PARENT_SCOPED` |
 | `D:/factory-erp-recovery-20261224/src/services/PayrollService.ts:107` | `runsForPeriod` | query | payroll_runs | period == | `SINGLE_EQ` |
 | `D:/factory-erp-recovery-20261224/src/services/PayrollService.ts:397` | `runsForPeriod` | query | payroll_runs | period == | `SINGLE_EQ` |
