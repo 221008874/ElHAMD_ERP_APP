@@ -1,4 +1,6 @@
 import { useState, useCallback, useMemo } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../../stores/authStore';
 import { rolesService } from '../../../services/RolesService';
@@ -15,6 +17,7 @@ import type { Permission } from '../../../types/firebase/roles';
 import { ALL_PERMISSIONS } from '../../../types/firebase/roles';
 import { PERMISSION_LABELS } from '../permissionLabels';
 import { toUserMessage } from '../../../lib/errorMessages';
+import { roleFormSchema, type RoleFormData } from '../../../schemas/stocktakeRoleRequisitionSchema';
 
 const cardAction =
   'inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md font-warm-label text-warm-label-sm text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface dark:hover:bg-dark-surface-container dark:focus-visible:ring-dark-primary';
@@ -32,9 +35,10 @@ export default function RolesPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [reactivateId, setReactivateId] = useState<string | null>(null);
-  const [formName, setFormName] = useState('');
-  const [formDescription, setFormDescription] = useState('');
-  const [formPermissions, setFormPermissions] = useState<Permission[]>([]);
+  const form = useForm<RoleFormData>({
+    resolver: zodResolver(roleFormSchema),
+    defaultValues: { name: '', description: '', permissions: [] },
+  });
 
   const canWrite = hasPermission('roles:write');
   const canReadUsers = hasPermission('users:read');
@@ -106,27 +110,25 @@ export default function RolesPage() {
 
   const handleCreate = useCallback(() => {
     setEditingId(null);
-    setFormName('');
-    setFormDescription('');
-    setFormPermissions([]);
+    form.reset({ name: '', description: '', permissions: [] });
     setFormOpen(true);
-  }, [setFormOpen]);
+  }, [form, setFormOpen]);
 
   const handleEdit = useCallback((role: Role) => {
     setEditingId(role.id);
-    setFormName(role.name);
-    setFormDescription(role.description);
-    setFormPermissions(role.permissions);
+    form.reset({ name: role.name, description: role.description ?? '', permissions: role.permissions });
     setFormOpen(true);
-  }, [setFormOpen]);
+  }, [form, setFormOpen]);
 
   const handleSubmit = useCallback(async () => {
-    if (!formName.trim()) return;
+    const valid = await form.trigger();
+    if (!valid) return;
+    const { name, description, permissions } = form.getValues();
     try {
       if (editingId) {
-        await updateMutation.mutateAsync({ id: editingId, name: formName.trim(), description: formDescription.trim(), permissions: formPermissions });
+        await updateMutation.mutateAsync({ id: editingId, name, description, permissions });
       } else {
-        await createMutation.mutateAsync({ name: formName.trim(), description: formDescription.trim(), permissions: formPermissions });
+        await createMutation.mutateAsync({ name, description, permissions });
       }
       setFormOpen(false);
       setEditingId(null);
@@ -135,7 +137,7 @@ export default function RolesPage() {
       const message = toUserMessage(err);
       toast({ type: 'error', title: message });
     }
-  }, [editingId, formName, formDescription, formPermissions, createMutation, updateMutation, toast, t, setFormOpen]);
+  }, [editingId, form, createMutation, updateMutation, toast, t, setFormOpen]);
 
   const handleDelete = useCallback(async () => {
     if (!deleteId) return;
@@ -162,10 +164,10 @@ export default function RolesPage() {
   }, [reactivateId, reactivateMutation, toast]);
 
   const togglePermission = useCallback((perm: Permission) => {
-    setFormPermissions((prev) =>
+    form.setValue('permissions', (prev: Permission[]) =>
       prev.includes(perm) ? prev.filter((p) => p !== perm) : [...prev, perm],
     );
-  }, []);
+  }, [form]);
 
   // Display-only: the role pending deletion + how many loaded users hold it.
   const deleteRole = (roles ?? []).find((r) => r.id === deleteId) ?? null;
@@ -365,18 +367,19 @@ export default function RolesPage() {
             <input
               id="role-name"
               type="text"
-              value={formName}
-              onChange={(e) => setFormName(e.target.value)}
+              {...form.register('name')}
               className="flex h-10 w-full rounded-warm border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-3 py-2 text-sm ring-offset-background shadow-xs transition-colors hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             />
+            {form.formState.errors.name && (
+              <p className="text-xs text-light-error dark:text-dark-error mt-1">{form.formState.errors.name.message}</p>
+            )}
           </div>
           <div>
             <label htmlFor="role-description" className="mb-1 block text-sm font-medium leading-snug">الوصف</label>
             <input
               id="role-description"
               type="text"
-              value={formDescription}
-              onChange={(e) => setFormDescription(e.target.value)}
+              {...form.register('description')}
               className="flex h-10 w-full rounded-warm border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-3 py-2 text-sm ring-offset-background shadow-xs transition-colors hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             />
           </div>
@@ -412,7 +415,7 @@ export default function RolesPage() {
                     <input
                       type="checkbox"
                       className="h-4 w-4 shrink-0 rounded border-light-outline-variant dark:border-dark-outline-variant text-light-primary dark:text-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed"
-                      checked={formPermissions.includes(perm)}
+                      checked={form.watch('permissions').includes(perm)}
                       onChange={() => togglePermission(perm)}
                       disabled={!canWrite || !actorMayGrant}
                       title={actorMayGrant ? undefined : 'لا يمكنك منح صلاحية لا تملكها'}
