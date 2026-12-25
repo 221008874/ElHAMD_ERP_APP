@@ -2720,7 +2720,7 @@ async completeProduction(
 
     // Decrement stock and post F1 for each component.
     for (const line of lines) {
-      const { id: _stockLevelId } = await InventoryTransactionService.resolveStockLevelId(line.productId, warehouseId);
+      await InventoryTransactionService.resolveStockLevelId(line.productId, warehouseId);
       await InventoryTransactionService.createMovement(
         ctx,
         {
@@ -2853,7 +2853,7 @@ async completeProduction(
           );
 
           for (const ci of consumptionItems) {
-            const { id: _stockLevelId } = await InventoryTransactionService.resolveStockLevelId(ci.item.productId, warehouseId);
+      await InventoryTransactionService.resolveStockLevelId(ci.item.productId, warehouseId);
             await InventoryTransactionService.createMovement(
               ctx,
               {
