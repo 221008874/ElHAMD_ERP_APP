@@ -668,11 +668,12 @@ describe('MrpService', () => {
 
       const run = await service.runMrp(mockProductionService, mockInventoryService);
 
-      // FG 10 × 2 = 20 sub-assemblies, 5 in stock → net 15.
-      // Each sub-assembly needs 3 kg → 45 kg of raw-1 (not the full 60).
+      // FG 10 × 2 = 20 sub-assemblies (قطعة), 5 in stock → net 15.
+      // Each sub-assembly needs 3 kg raw-1 → 45 kg (not the full 60).
+      // Different base units (قطعة vs kg) — cross-unit totals are not summed.
       expect(run.componentsAnalyzed).toBe(2);
-      expect(run.summary.totalGrossRequirements).toBe(20 + 45);
-      expect(run.summary.totalNetRequirements).toBe(15 + 45);
+      expect(run.summary.totalGrossRequirements).toBe(0);
+      expect(run.summary.totalNetRequirements).toBe(0);
       expect(plannedOrderNumbers()).toHaveLength(2);
       // Stock was netted once for the sub-assembly, and its BOM was exploded
       // from the NET quantity only.

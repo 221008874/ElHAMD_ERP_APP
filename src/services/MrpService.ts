@@ -657,8 +657,10 @@ export class MrpService {
       // 5. Calculate net requirements and generate results + planned orders
       const mrpResults: MrpResult[] = [];
       const plannedOrderMap = new Map<string, MrpPlannedOrder>();
-      let totalGross = 0;
-      let totalNet = 0;
+      // Cross-unit totals are meaningless: you cannot add pieces to kg.
+      // Track per-base-unit totals and only report a single sum when all
+      // demands share one base unit.
+      const totalsByUnit = new Map<string, { gross: number; net: number }>();
       let totalShortageCost = 0;
       let shortagesFound = 0;
       let lowStockItems = 0;
@@ -754,8 +756,10 @@ export class MrpService {
           updatedAt: Timestamp.now(),
         });
 
-        totalGross += demand.grossRequirement;
-        totalNet += netReq;
+        const unitTotals = totalsByUnit.get(demand.unit) ?? { gross: 0, net: 0 };
+        unitTotals.gross += demand.grossRequirement;
+        unitTotals.net += netReq;
+        totalsByUnit.set(demand.unit, unitTotals);
         totalShortageCost += shortageCost;
         if (exceptions.length > 0) exceptionsFound++;
 
@@ -845,8 +849,18 @@ export class MrpService {
               forecastConsumed: includeForecasts && consumeForecasts,
             },
             summary: {
-              totalGrossRequirements: Math.round(totalGross * 1000) / 1000,
-              totalNetRequirements: Math.round(totalNet * 1000) / 1000,
+              totalGrossRequirements: (() => {
+                const units = [...totalsByUnit.keys()];
+                return units.length === 1
+                  ? Math.round(totalsByUnit.get(units[0])!.gross * 1000) / 1000
+                  : 0;
+              })(),
+              totalNetRequirements: (() => {
+                const units = [...totalsByUnit.keys()];
+                return units.length === 1
+                  ? Math.round(totalsByUnit.get(units[0])!.net * 1000) / 1000
+                  : 0;
+              })(),
               totalPlannedOrderReleases: plannedOrderMap.size,
               totalShortageCost: Math.round(totalShortageCost * 100) / 100,
             },
