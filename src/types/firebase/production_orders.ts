@@ -1,5 +1,5 @@
 import type { Timestamp } from 'firebase/firestore';
-import type { Timestamps, ProductionOrderStatus } from './common';
+import type { ScrapReasonCode, ScrapDisposition, Timestamps, ProductionOrderStatus } from './common';
 import type { BusinessDocumentAudit } from './business_document';
 import type { BomItem } from './boms';
 import type { LotComponentLine } from './production_lots';
@@ -64,6 +64,14 @@ export interface ProductionOrder extends Timestamps, BusinessDocumentAudit {
   /** Cumulative units sent to rework (memo only — never added to produced). */
   reworkQuantity?: number;
   reworkNotes?: string;
+  /** Structured scrap reason code (required when scrap is recorded). */
+  scrapReasonCode?: ScrapReasonCode;
+  /** What to do with scrap units: scrap, rework, use_as_is, return_to_supplier. */
+  scrapDisposition?: ScrapDisposition;
+  /** Original work order this rework references (for cost/traceability). */
+  reworkLinkedOrderId?: string;
+  /** Original output/lot this rework references. */
+  reworkLinkedOutputId?: string;
   /** True when closed with remaining quantity unproduced (short-close). */
   shortClosed?: boolean;
   shortCloseReason?: string;
@@ -217,6 +225,10 @@ export interface ProductionOrderUpdate {
   completionPercentage?: number;
   costVariance?: number;
   yieldPercentage?: number;
+  scrapReasonCode?: ScrapReasonCode;
+  scrapDisposition?: ScrapDisposition;
+  reworkLinkedOrderId?: string;
+  reworkLinkedOutputId?: string;
   /**
    * Present ONLY in the additive in-flight backfill, never in an ordinary edit.
    *

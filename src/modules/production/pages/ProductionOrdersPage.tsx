@@ -21,9 +21,10 @@ import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { ProductionOrderForm } from '../components/ProductionOrderForm';
 import { OverproductionOverride, exceedsPlannedQuantity } from '../components/OverproductionOverride';
-import { TextField } from '../../../components/forms';
+import { TextField, SelectField } from '../../../components/forms';
 import { useReactTable, getCoreRowModel, getSortedRowModel, createColumnHelper, flexRender, type SortingState } from '@tanstack/react-table';
 import type { ProductionOrder } from '../../../types/firebase/production_orders';
+import type { ScrapReasonCode, ScrapDisposition } from '../../../types/firebase/common';
 import { filterProductsForUse } from '../../../types/firebase/products';
 import type { ProductionOrderFormData } from '../../../schemas/productionOrderSchema';
 import { toUserMessage } from '../../../lib/errorMessages';
@@ -253,9 +254,11 @@ export default function ProductionOrdersPage() {
   const [completeQty, setCompleteQty] = useState<number>(0);
   const [completeWarehouse, setCompleteWarehouse] = useState<string>('');
   const [completeScrap, setCompleteScrap] = useState<string>('');
-  const [completeScrapReason, setCompleteScrapReason] = useState<string>('');
+  const [completeScrapReasonCode, setCompleteScrapReasonCode] = useState<ScrapReasonCode>('material_defect');
+  const [completeScrapDisposition, setCompleteScrapDisposition] = useState<ScrapDisposition>('scrap');
   const [completeRework, setCompleteRework] = useState<string>('');
-  const [completeReworkNotes, setCompleteReworkNotes] = useState<string>('');
+  const [completeReworkLinkedOrderId, setCompleteReworkLinkedOrderId] = useState<string>('');
+  const [completeReworkLinkedOutputId, setCompleteReworkLinkedOutputId] = useState<string>('');
   // One key per opened dialog: a retry of the SAME submission is a replay the
   // service ignores, while a later intentional partial completion gets a new one.
   const [completeKey, setCompleteKey] = useState<string>('');
@@ -300,9 +303,11 @@ export default function ProductionOrdersPage() {
     setCompleteQty(0);
     setCompleteWarehouse('');
     setCompleteScrap('');
-    setCompleteScrapReason('');
+    setCompleteScrapReasonCode('material_defect');
+    setCompleteScrapDisposition('scrap');
     setCompleteRework('');
-    setCompleteReworkNotes('');
+    setCompleteReworkLinkedOrderId('');
+    setCompleteReworkLinkedOutputId('');
     setCompleteOverride(false);
     setCompleteOverrideReason('');
     setCompleteKey('');
@@ -317,9 +322,11 @@ export default function ProductionOrdersPage() {
     // never promised.
     setCompleteWarehouse(order.warehouseId ?? '');
     setCompleteScrap('');
-    setCompleteScrapReason('');
+    setCompleteScrapReasonCode('material_defect');
+    setCompleteScrapDisposition('scrap');
     setCompleteRework('');
-    setCompleteReworkNotes('');
+    setCompleteReworkLinkedOrderId('');
+    setCompleteReworkLinkedOutputId('');
     setCompleteOverride(false);
     setCompleteOverrideReason('');
     // Fresh key per opened dialog. A retry of this submission reuses it.
@@ -458,9 +465,11 @@ export default function ProductionOrdersPage() {
         producedQuantity: completeQty,
         warehouseId: completeWarehouse,
         scrapQuantity: scrapQuantity > 0 ? scrapQuantity : undefined,
-        scrapReason: scrapQuantity > 0 ? completeScrapReason : undefined,
+        scrapReasonCode: scrapQuantity > 0 ? completeScrapReasonCode : undefined,
+        scrapDisposition: scrapQuantity > 0 ? completeScrapDisposition : undefined,
         reworkQuantity: reworkQuantity > 0 ? reworkQuantity : undefined,
-        reworkNotes: reworkQuantity > 0 ? completeReworkNotes : undefined,
+        reworkLinkedOrderId: reworkQuantity > 0 ? completeReworkLinkedOrderId : undefined,
+        reworkLinkedOutputId: reworkQuantity > 0 ? completeReworkLinkedOutputId : undefined,
         overproductionReason: completeExceedsPlan && completeOverride ? completeOverrideReason.trim() : undefined,
         completionKey: completeKey || undefined,
         userId: user.id,
@@ -1315,12 +1324,36 @@ export default function ProductionOrdersPage() {
             مواد الإنتاج السليم والهالك تُصرف من وصفة واحدة، لذلك لا يمكن أن تتجاوز كمية الهالك ما لم يُحاسب عنه بعد في هذا الأمر.
           </p>
           {Number(completeScrap) > 0 && (
-            <TextField
-              label="سبب الهالك (مطلوب عند تسجيل الهالك)"
-              value={completeScrapReason}
-              onChange={(e) => setCompleteScrapReason(e.target.value)}
-              className={dialogField}
-            />
+            <>
+              <SelectField
+                label="ط³ط¨ط¨ ط§ظ„ظ‡ط§ظ„ظƒ (الرمز)"
+                options={[
+                  { value: 'material_defect', label: 'عيب في المواد الخام' },
+                  { value: 'operator_error', label: 'خطأ المشغل' },
+                  { value: 'machine_failure', label: 'عطل الآلة' },
+                  { value: 'tooling_wear', label: 'تآكل الأدوات' },
+                  { value: 'process_deviation', label: 'انحراف العملية' },
+                  { value: 'contamination', label: 'تلوث' },
+                  { value: 'dimensional_out_of_spec', label: 'أبعاد خارج المواصفات' },
+                  { value: 'other', label: 'أخرى' },
+                ]}
+                value={completeScrapReasonCode}
+                onChange={(e) => setCompleteScrapReasonCode(e.target.value)}
+                className={dialogField}
+              />
+              <SelectField
+                label="تصرف الخردة"
+                options={[
+                  { value: 'scrap', label: 'تخريد' },
+                  { value: 'rework', label: 'إعادة تصنيع' },
+                  { value: 'use_as_is', label: 'استخدام كما هو' },
+                  { value: 'return_to_supplier', label: 'إرجاع للمورد' },
+                ]}
+                value={completeScrapDisposition}
+                onChange={(e) => setCompleteScrapDisposition(e.target.value)}
+                className={dialogField}
+              />
+            </>
           )}
           {completeOrder && (
             <OverproductionOverride
@@ -1344,12 +1377,22 @@ export default function ProductionOrdersPage() {
             className={dialogField}
           />
           {Number(completeRework) > 0 && (
-            <TextField
-              label="ملاحظات إعادة التشغيل"
-              value={completeReworkNotes}
-              onChange={(e) => setCompleteReworkNotes(e.target.value)}
-              className={dialogField}
-            />
+            <>
+              <TextField
+                label="المرتبط بأمر إنتاج (مذكر - للتكلفة والتتبع)"
+                placeholder="مثال: PO-2026-001"
+                value={completeReworkLinkedOrderId}
+                onChange={(e) => setCompleteReworkLinkedOrderId(e.target.value)}
+                className={dialogField}
+              />
+              <TextField
+                label="المرتبط بمخرج/دفعة الإنتاج الأصلي"
+                placeholder="مثال: LOT-2026-001"
+                value={completeReworkLinkedOutputId}
+                onChange={(e) => setCompleteReworkLinkedOutputId(e.target.value)}
+                className={dialogField}
+              />
+            </>
           )}
           <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
             إذا كان للمنتج خطة فحص نهائي نشطة، يُحتجز الناتج في الحجر الصحي حتى اعتماد الجودة، ويُنشأ فحص تلقائي لهذه الدفعة. يتطلب ذلك صلاحية الجودة.

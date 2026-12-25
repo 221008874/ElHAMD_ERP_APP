@@ -25,6 +25,7 @@ import { resolveActorLabel } from './actorIdentity';
 import { COLLECTIONS } from '../constants/collections';
 import type { Bom, BomCreate, BomItem, BomActivationClaim, BomActivationClaimEntry } from '../types/firebase/boms';
 import type { ProductionOrder, ProductionOrderCreate } from '../types/firebase/production_orders';
+import type { ScrapReasonCode, ScrapDisposition } from '../types/firebase/common';
 import type { ProductionLot } from '../types/firebase/production_lots';
 import { lotAllocatedQuantities } from '../types/firebase/production_lots';
 import type { LotComponentLine } from '../types/firebase/production_lots';
@@ -950,8 +951,12 @@ async completeProduction(
     opts: {
       scrapQuantity?: number;
       scrapReason?: string;
+      scrapReasonCode?: ScrapReasonCode;
+      scrapDisposition?: ScrapDisposition;
       reworkQuantity?: number;
       reworkNotes?: string;
+      reworkLinkedOrderId?: string;
+      reworkLinkedOutputId?: string;
       /**
        * Explicit, reasoned permission to let good output + scrap exceed the
        * order quantity. Requires `production:approve`; the reason is audited.
@@ -989,6 +994,23 @@ async completeProduction(
     if (scrapQty < 0 || reworkQty < 0) throw new Error('Scrap and rework quantities cannot be negative');
     if (scrapQty > 0 && !opts.scrapReason?.trim()) {
       throw new Error('A scrap reason is required when recording scrap');
+    }
+    if (scrapQty > 0 && !opts.scrapReasonCode) {
+      throw new Error('A scrap reason code is required when recording scrap');
+    }
+    const validReasonCodes = ['material_defect', 'operator_error', 'machine_failure', 'tooling_wear', 'process_deviation', 'contamination', 'dimensional_out_of_spec', 'other'];
+    if (opts.scrapReasonCode && !validReasonCodes.includes(opts.scrapReasonCode)) {
+      throw new Error(`Invalid scrap reason code: ${opts.scrapReasonCode}`);
+    }
+    if (scrapQty > 0 && !opts.scrapDisposition) {
+      throw new Error('A scrap disposition is required when recording scrap');
+    }
+    const validDispositions = ['scrap', 'rework', 'use_as_is', 'return_to_supplier'];
+    if (opts.scrapDisposition && !validDispositions.includes(opts.scrapDisposition)) {
+      throw new Error(`Invalid scrap disposition: ${opts.scrapDisposition}`);
+    }
+    if (reworkQty > 0 && !opts.reworkLinkedOrderId && !opts.reworkLinkedOutputId) {
+      throw new Error('Rework must reference an original work order or output lot for traceability');
     }
     // A completion must record SOMETHING: good output or scrap. Refusing an
     // all-scrap batch used to leave the operator no path at all: the material
@@ -1842,6 +1864,10 @@ async completeProduction(
           scrappedQuantity: (orderData.scrappedQuantity ?? 0) + scrapQty,
           reworkQuantity: (orderData.reworkQuantity ?? 0) + reworkQty,
           reworkNotes: opts.reworkNotes ?? orderData.reworkNotes,
+          scrapReasonCode: opts.scrapReasonCode ?? orderData.scrapReasonCode,
+          scrapDisposition: opts.scrapDisposition ?? orderData.scrapDisposition,
+          reworkLinkedOrderId: opts.reworkLinkedOrderId ?? orderData.reworkLinkedOrderId,
+          reworkLinkedOutputId: opts.reworkLinkedOutputId ?? orderData.reworkLinkedOutputId,
           totalMaterialCost: (orderData.totalMaterialCost ?? 0) + totalMaterialCost,
           totalLaborCost: (orderData.totalLaborCost ?? 0) + totalLaborCost,
           totalOverheadCost: (orderData.totalOverheadCost ?? 0) + totalOverheadCost,
@@ -1894,7 +1920,11 @@ async completeProduction(
           producedQuantity,
           scrapQuantity: scrapQty,
           scrapReason: opts.scrapReason,
+          scrapReasonCode: opts.scrapReasonCode,
+          scrapDisposition: opts.scrapDisposition,
           reworkQuantity: reworkQty,
+          reworkLinkedOrderId: opts.reworkLinkedOrderId,
+          reworkLinkedOutputId: opts.reworkLinkedOutputId,
           cumulativeProduced: newProducedTotal,
         });
 
@@ -2768,6 +2798,8 @@ async completeProduction(
     opts: {
       scrapQuantity?: number;
       scrapReason?: string;
+      scrapReasonCode?: ScrapReasonCode;
+      scrapDisposition?: ScrapDisposition;
       completionKey?: string;
     } = {},
   ): Promise<void> {
@@ -2783,6 +2815,20 @@ async completeProduction(
     if (scrapQty < 0) throw new Error('Scrap quantity cannot be negative');
     if (scrapQty > 0 && !opts.scrapReason?.trim()) {
       throw new Error('A scrap reason is required when recording scrap');
+    }
+    if (scrapQty > 0 && !opts.scrapReasonCode) {
+      throw new Error('A scrap reason code is required when recording scrap');
+    }
+    const validReasonCodes = ['material_defect', 'operator_error', 'machine_failure', 'tooling_wear', 'process_deviation', 'contamination', 'dimensional_out_of_spec', 'other'];
+    if (opts.scrapReasonCode && !validReasonCodes.includes(opts.scrapReasonCode)) {
+      throw new Error(`Invalid scrap reason code: ${opts.scrapReasonCode}`);
+    }
+    if (scrapQty > 0 && !opts.scrapDisposition) {
+      throw new Error('A scrap disposition is required when recording scrap');
+    }
+    const validDispositions = ['scrap', 'rework', 'use_as_is', 'return_to_supplier'];
+    if (opts.scrapDisposition && !validDispositions.includes(opts.scrapDisposition)) {
+      throw new Error(`Invalid scrap disposition: ${opts.scrapDisposition}`);
     }
     if (!(producedQuantity > 0) && scrapQty === 0) {
       throw new Error('Record good output or scrap');
@@ -2887,6 +2933,8 @@ async completeProduction(
         ctx.update(ref, {
           producedQuantity: newProduced,
           scrappedQuantity: newScrapped,
+          scrapReasonCode: opts.scrapReasonCode ?? order.scrapReasonCode,
+          scrapDisposition: opts.scrapDisposition ?? order.scrapDisposition,
           status: newStatus,
           updatedAt: serverTimestamp(),
           updatedBy: ctx.userId,
