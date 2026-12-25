@@ -68,9 +68,16 @@ export interface QualityInspection extends Timestamps {
   failedQuantity: number;
   /** Quantity on hold */
   holdQuantity: number;
-  qualityHoldQuantity?: number;
-  qualityHoldReleasedQuantity?: number;
-}
+  /** Disposition for failed quantity: scrap, rework, use_as_is, return_to_supplier */
+  failedDisposition?: 'scrap' | 'rework' | 'use_as_is' | 'return_to_supplier';
+  /** Reason code for failure */
+  failureReasonCode?: string;
+  /** Linked NCR (Non-Conformance Report) ID */
+  ncrId?: string;
+  /** Linked CAPA (Corrective and Preventive Action) ID */
+  capaId?: string;
+  /** Inspection point in the production flow */
+  inspectionPoint?: 'receipt' | 'in_process' | 'final_output' | 'pre_dispatch';
 
 export interface InspectionCheck {
   /** Check parameter name, e.g. "Dimensions", "Color", "pH Level" */
