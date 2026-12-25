@@ -30,7 +30,7 @@ function decodeBase64Text(content: string): string {
 }
 
 function getFileIcon(mimeType: string): string {
-  if (mimeType === 'application/pdf') return 'pdf';
+  if (mimeType.toLowerCase().includes('pdf')) return 'pdf';
   if (mimeType.includes('word')) return 'docx';
   if (mimeType.includes('sheet')) return 'xlsx';
   if (mimeType.includes('png') || mimeType.includes('jpeg')) return 'image';
@@ -80,7 +80,7 @@ export function DocumentPreview({ mimeType, content, fileName, onClose, onDownlo
   }, [onClose]);
 
   const isImage = mimeType.startsWith('image/');
-  const isPdf = mimeType === 'application/pdf';
+  const isPdf = mimeType.toLowerCase().includes('pdf');
   const isText = isTextLike(mimeType);
   let text = '';
   if (isText) {
