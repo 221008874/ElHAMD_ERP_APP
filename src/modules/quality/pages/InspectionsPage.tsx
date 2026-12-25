@@ -131,6 +131,7 @@ export default function InspectionsPage() {
   const [plansOpen, setPlansOpen] = useState(false);
   const [form, setForm] = useState({
     inspectionType: 'incoming',
+    inspectionPoint: 'receipt' as QualityInspection['inspectionPoint'],
     referenceType: 'manual' as QualityInspection['referenceType'],
     referenceId: '',
     productCode: '',
@@ -339,6 +340,7 @@ export default function InspectionsPage() {
         inspectorName: form.inspectorName,
         scheduledDate: new Date(form.scheduledDate),
         inspectedQuantity: Number(form.inspectedQuantity),
+        inspectionPoint: form.inspectionPoint,
         checks: form.checkParameter
           ? [{
               parameter: form.checkParameter,
@@ -349,7 +351,7 @@ export default function InspectionsPage() {
           : [],
       });
       setFormOpen(false);
-      setForm({ inspectionType: 'incoming', referenceType: 'manual', referenceId: '', productCode: '', productName: '', productId: '', lotNumber: '', serialNumber: '', inspectorName: '', inspectorId: '', scheduledDate: new Date().toISOString().slice(0, 10), inspectedQuantity: '', checkParameter: '', checkExpected: '', toleranceLower: '', toleranceUpper: '' });
+      setForm({ inspectionType: 'incoming', inspectionPoint: 'receipt', referenceType: 'manual', referenceId: '', productCode: '', productName: '', productId: '', lotNumber: '', serialNumber: '', inspectorName: '', inspectorId: '', scheduledDate: new Date().toISOString().slice(0, 10), inspectedQuantity: '', checkParameter: '', checkExpected: '', toleranceLower: '', toleranceUpper: '' });
     } catch (e) {
       setFormError(toUserMessage(e, { fallback: 'فشل في إنشاء الفحص' }));
     }
@@ -846,10 +848,21 @@ export default function InspectionsPage() {
         error={formError}
       >
         <SelectField
-          label="نوع الفحص"
+          label="ظ†ظˆط¹ ط§ظ„ظپط­طµ"
           value={form.inspectionType}
           onChange={(e) => setForm((f) => ({ ...f, inspectionType: e.target.value }))}
           options={inspectionTypeOptions}
+        />
+        <SelectField
+          label="ظ…ظˆط§ط¯ ط§ظ„ظپط­طµ"
+          value={form.inspectionPoint}
+          onChange={(e) => setForm((f) => ({ ...f, inspectionPoint: e.target.value as QualityInspection['inspectionPoint'] }))}
+          options={[
+            { value: 'receipt', label: 'الاستلام (المواد الخام)' },
+            { value: 'in_process', label: 'أثناء الإنتاج' },
+            { value: 'final_output', label: 'المخرج النهائي' },
+            { value: 'pre_dispatch', label: 'قبل الشحن' },
+          ]}
         />
         <SelectField
           label="مرجع الفحص"
