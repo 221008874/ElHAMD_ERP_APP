@@ -34,7 +34,12 @@ export interface StockLot extends Timestamps {
    * from this lot, these take precedence over product.uomConversions.
    */
   uomConversions?: UomConversion[];
-  // ── Lot specifications (best practice: flexible attributes) ──
+  // -- Lot Genealogy -------------------------------------------------------
+  parentLotIds?: string[];
+  childLotIds?: string[];
+  productionOrderId?: string;
+  lastInspectionPoint?: 'receipt' | 'in_process' | 'final_output' | 'pre_dispatch';
+  inspectionResult?: 'pass' | 'fail' | 'conditional' | 'pending';
   /** Supplier's lot/batch number (separate from internal lot number). */
   supplierLotNumber?: string;
   /** Manufacturer name or code. */
@@ -83,6 +88,9 @@ export interface StockLotCreate {
   locationZone?: string;
   locationBin?: string;
   uomConversions?: UomConversion[];
+  parentLotIds?: string[];
+  childLotIds?: string[];
+  productionOrderId?: string;
   // Lot specifications
   supplierLotNumber?: string;
   manufacturer?: string;
