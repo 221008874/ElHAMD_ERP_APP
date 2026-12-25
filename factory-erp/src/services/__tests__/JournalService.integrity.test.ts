@@ -200,6 +200,42 @@ describe('assertValidJournalLines', () => {
   it('rejects a non-string line description', () => {
     expect(() => assertValidJournalLines([line({ debit: 1, credit: 1, description: 5 })], 'test')).toThrow(/description/);
   });
+
+  // ── P0-09: a balanced entry of all zeros must not post ──────────────────────
+  // Dr 0 / Cr 0 passes every check above — lines present, accounts named,
+  // amounts finite and non-negative, debit === credit. It then posts as a
+  // permanent "posted" ledger row with a zero period movement, which is
+  // indistinguishable from a real posting and hides an upstream cost failure.
+  it('rejects a balanced entry that debits and credits nothing', () => {
+    const zeroEntry = [
+      line({ debit: 0, credit: 0 }),
+      line({ accountId: 'acc-2', accountCode: '2110', accountName: 'AP', debit: 0, credit: 0 }),
+    ];
+    expect(() => assertValidJournalLines(zeroEntry, 'test')).toThrow(/non-zero total/i);
+  });
+
+  it('rejects an all-zero entry that is NOT balanced either, reporting the zero first', () => {
+    // The zero-total refusal must fire before the balance check so the message
+    // names the real problem (nothing was posted) rather than a symptom.
+    expect(() => assertValidJournalLines([line({ debit: 0, credit: 0 })], 'test')).toThrow(/non-zero total/i);
+  });
+
+  it('rejects a single line carrying zero on both sides', () => {
+    expect(() => assertValidJournalLines([line({ debit: 0, credit: 0 })], 'test')).toThrow(/non-zero total/i);
+  });
+
+  it('still accepts the smallest legitimate posting, so the guard does not fire on rounding dust', () => {
+    const dust = [
+      line({ debit: 0.004, credit: 0 }),
+      line({ accountId: 'acc-2', accountCode: '2110', accountName: 'AP', debit: 0, credit: 0.004 }),
+    ];
+    expect(() => assertValidJournalLines(dust, 'test')).toThrow(/non-zero total/i);
+    const real = [
+      line({ debit: 0.01, credit: 0 }),
+      line({ accountId: 'acc-2', accountCode: '2110', accountName: 'AP', debit: 0, credit: 0.01 }),
+    ];
+    expect(() => assertValidJournalLines(real, 'test')).not.toThrow();
+  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -362,5 +398,56 @@ describe('journal write paths are validated', () => {
     getById.mockResolvedValue({ ...entry, status: 'draft' } as never);
     await expect(journalService.updateDraft(entry.id, { lines: [line({ debit: 100, credit: 0 })] as never }, 'u1', 'u@test.com'))
       .rejects.toThrow(/must balance/);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Slice-reversed accruals cannot be fully reversed again
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe('partial release ledger', () => {
+  const postingAccount = (id: string) => ({
+    id, code: '1110', name: id, isGroup: false, allowPosting: true, isActive: true, deletedAt: null,
+  });
+
+  function seedAccrual(over: Record<string, unknown> = {}) {
+    mockStore.data['journal_entries'] = {
+      'je-partial': {
+        entryNumber: 'JE-0009',
+        status: 'posted',
+        entryDate: { toDate: () => new Date('2026-06-01') },
+        lines: [
+          line({ debit: 100, credit: 0 }),
+          line({ accountId: 'acc-2', accountCode: '2110', accountName: 'AP', debit: 0, credit: 100 }),
+        ],
+        totalDebit: 100,
+        totalCredit: 100,
+        ...over,
+      },
+    };
+  }
+
+  it('refuses a FULL reversal when a slice was already released', async () => {
+    // A slice release leaves the entry `posted` with `reversedAmount` set and no
+    // `reversedByEntryId`, so a full mirror reversal would release the same
+    // value twice.
+    seedAccrual({ reversedAmount: 40 });
+    getById.mockImplementation(async (id: string) => postingAccount(id) as never);
+
+    await expect(journalService.reverseEntry('je-partial', new Date('2026-06-10')))
+      .rejects.toThrow(/partially released/);
+
+    // Nothing was written: the accrual keeps its slice state and no reversal exists.
+    expect(mockStore.data['journal_entries']!['je-partial']!.status).toBe('posted');
+    expect(mockStore.data['journal_entries']!['je-partial']!.reversedAmount).toBe(40);
+    expect(Object.keys(mockStore.data['journal_entries']!)).toEqual(['je-partial']);
+  });
+
+  it('still allows a full reversal of an untouched accrual', async () => {
+    seedAccrual();
+    getById.mockImplementation(async (id: string) => postingAccount(id) as never);
+
+    await expect(journalService.reverseEntry('je-partial', new Date('2026-06-10'))).resolves.toBeDefined();
+    expect(mockStore.data['journal_entries']!['je-partial']!.status).toBe('reversed');
   });
 });

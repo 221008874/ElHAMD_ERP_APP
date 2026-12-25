@@ -29,6 +29,16 @@ export const employeeFormSchema = z
     status: z.enum(['active', 'on_leave', 'inactive', 'terminated'], { message: 'حالة الموظف مطلوبة' }),
     salary: salarySchema,
     costCenterId: z.string().optional(),
+    /**
+     * Required, unlike every other optional field on this form: it is the
+     * accounting destination of this employee's gross pay. A factory charges
+     * direct labour to manufacturing and administration to operations, so the
+     * destination is a property of the individual — an employee saved without
+     * one would block the next payroll approval instead of merely being
+     * incomplete. `EmployeesService` re-validates it as a postable leaf expense
+     * account, so this only catches "nothing picked".
+     */
+    payrollExpenseAccountId: z.string().min(1, 'حساب مصروف راتب الموظف مطلوب'),
     bankName: z.string().optional(),
     iban: z.string().optional(),
     notes: z.string().optional(),

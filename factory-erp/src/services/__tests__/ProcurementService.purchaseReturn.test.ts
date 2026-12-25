@@ -147,6 +147,9 @@ const { AuthorizationService } = await import('../AuthorizationService');
 const { ProcurementService } = await import('../ProcurementService');
 
 function seedBase() {
+  mockStore.data[COLLECTIONS.WAREHOUSES] = {
+    'wh-1': { id: 'wh-1', name: 'Main WH', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
   mockStore.data[COLLECTIONS.SUPPLIERS] = {
     'supplier-1': { id: 'supplier-1', name: 'Test Supplier', code: 'SUP-001', createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
@@ -157,8 +160,8 @@ function seedBase() {
     'prod-Q': { id: 'prod-Q', code: 'PC-Q', name: 'Dear', unit: 'pcs', baseUnit: 'pcs', unitPrice: 30, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   mockStore.data[COLLECTIONS.ACCOUNTS] = {
-    'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', accountType: 'asset', createdAt: mockTimestamp, updatedAt: mockTimestamp },
-    'acc-ap': { id: 'acc-ap', code: '2110', name: 'AP', accountType: 'liability', createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', accountType: 'asset', allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-ap': { id: 'acc-ap', code: '2110', name: 'AP', accountType: 'liability', allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
     default: { id: 'default', autoPostEnabled: true, defaultInventoryAccountId: 'acc-inv', defaultPayablesAccountId: 'acc-ap', createdAt: mockTimestamp, updatedAt: mockTimestamp },
@@ -345,8 +348,11 @@ describe('purchase returns (supplier debit memo)', () => {
     const movements = Object.values(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS] ?? {});
     const retMov = movements.find((m) => (m as any).referenceType === 'purchase_return');
     expect(retMov).toBeDefined();
-    expect((retMov as any).movementType).toBe('out');
-    expect((retMov as any).quantity).toBe(4);
+      expect((retMov as any).movementType).toBe('out');
+      // The ledger row must carry the sign the movement represents. It used to
+      // record the caller's raw +4 while the stock level moved by -4, so the
+      // movement history showed a green "+4" for goods leaving the warehouse.
+      expect((retMov as any).quantity).toBe(-4);
   });
 
   it('blocks a second return that would exceed received in total', async () => {

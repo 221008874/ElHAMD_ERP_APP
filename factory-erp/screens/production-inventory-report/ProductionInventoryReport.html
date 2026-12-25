@@ -1,0 +1,307 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>تقرير الإنتاج والمخزون — ELHAMD ERP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="b17b34dfc7c028c1===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#903F00',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B45309',
+        'light-on-primary-container': '#FFF1EB',
+        'light-secondary': '#006A63',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#99EFE5',
+        'light-on-secondary-container': '#006F67',
+        'light-tertiary': '#56565D',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#6F6E76',
+        'light-on-tertiary-container': '#F4F2FB',
+        'light-error': '#B91C1C',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000B',
+        'light-background': '#FFF8F5',
+        'light-on-background': '#1F1B17',
+        'light-surface': '#FFF8F5',
+        'light-surface-dim': '#E2D8D2',
+        'light-surface-bright': '#FFF8F5',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FCF2EB',
+        'light-surface-container': '#F6ECE6',
+        'light-surface-container-high': '#F0E6E0',
+        'light-surface-container-highest': '#EAE1DA',
+        'light-on-surface': '#1F1B17',
+        'light-surface-variant': '#FADDCE',
+        'light-on-surface-variant': '#564338',
+        'light-outline': '#897267',
+        'light-outline-variant': '#DDC1B3',
+        'light-inverse-surface': '#342F2B',
+        'light-inverse-on-surface': '#F9EFE8',
+        'light-inverse-primary': '#FFB68E',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'light-success': '#006D30',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#95F8A7',
+        'light-on-success-container': '#00210A',
+        'light-warning': '#AC3400',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FFDBD0',
+        'light-on-warning-container': '#390C00',
+        'light-info': '#006399',
+        'light-on-info': '#FFFFFF',
+        'light-info-container': '#CDE5FF',
+        'light-on-info-container': '#001D32',
+        'dark-primary': '#FFB68E',
+        'dark-on-primary': '#532200',
+        'dark-primary-container': '#B45309',
+        'dark-on-primary-container': '#FFF1EB',
+        'dark-secondary': '#80D5CB',
+        'dark-on-secondary': '#003733',
+        'dark-secondary-container': '#007068',
+        'dark-on-secondary-container': '#9AF0E5',
+        'dark-tertiary': '#C7C5CE',
+        'dark-on-tertiary': '#303037',
+        'dark-tertiary-container': '#6F6E76',
+        'dark-on-tertiary-container': '#F4F2FB',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000B',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#17130F',
+        'dark-on-background': '#EAE1DA',
+        'dark-surface': '#17130F',
+        'dark-surface-dim': '#17130F',
+        'dark-surface-bright': '#3E3834',
+        'dark-surface-container-lowest': '#110D0A',
+        'dark-surface-container-low': '#1F1B17',
+        'dark-surface-container': '#231F1B',
+        'dark-surface-container-high': '#2E2925',
+        'dark-surface-container-highest': '#393430',
+        'dark-on-surface': '#EAE1DA',
+        'dark-surface-variant': '#564338',
+        'dark-on-surface-variant': '#DDC1B3',
+        'dark-outline': '#A48C7F',
+        'dark-outline-variant': '#564338',
+        'dark-inverse-surface': '#EAE1DA',
+        'dark-inverse-on-surface': '#342F2B',
+        'dark-inverse-primary': '#9B4500',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+        'dark-success': '#79DB8D',
+        'dark-on-success': '#003916',
+        'dark-success-container': '#005323',
+        'dark-on-success-container': '#95F8A7',
+        'dark-warning': '#FFB59D',
+        'dark-on-warning': '#5D1800',
+        'dark-warning-container': '#832600',
+        'dark-on-warning-container': '#FFDBD0',
+        'dark-info': '#94CCFF',
+        'dark-on-info': '#003352',
+        'dark-info-container': '#004B74',
+        'dark-on-info-container': '#CDE5FF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alexandria"', 'sans-serif'],
+        'headline': ['"Alexandria"', 'sans-serif'],
+        'title': ['"Noto Sans Arabic"', 'sans-serif'],
+        'body': ['"Noto Sans Arabic"', 'sans-serif'],
+        'label': ['"Noto Sans Arabic"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '0px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body min-h-screen flex">
+
+  <!-- Canonical App Sidebar -->
+  <aside class="w-[264px] shrink-0 min-h-screen border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low hidden lg:flex flex-col justify-between">
+    <div class="flex flex-col">
+      <div class="h-[64px] px-gutter-lg flex items-center border-b border-light-outline-variant">
+        <div class="flex items-center gap-gutter-sm">
+          <div class="w-[34px] h-[34px] rounded bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-title-md">ح</div>
+          <div>
+            <div class="font-headline text-title-sm">ELHAMD ERP</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant" dir="ltr">v4.2 PLANT</div>
+          </div>
+        </div>
+      </div>
+      <nav aria-label="القائمة الرئيسية" class="p-gutter-md flex flex-col gap-gutter-lg">
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant">المالية والتقارير</div>
+          <div class="flex flex-col gap-[2px]">
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container"><span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">dashboard</span><span class="font-body text-body-md">لوحة التحكم</span></a>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container"><span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">account_balance</span><span class="font-body text-body-md">المحاسبة</span></a>
+            <a href="#" aria-current="page" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded bg-light-primary text-light-on-primary"><span class="material-symbols-outlined text-[18px]">analytics</span><span class="font-label text-label-md">التقارير</span></a>
+          </div>
+        </div>
+      </nav>
+    </div>
+  </aside>
+
+  <div class="flex-1 flex flex-col min-w-0">
+    <header class="h-[64px] px-gutter-xl border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex items-center justify-between sticky top-0 z-20">
+      <nav aria-label="مسار التنقل" class="flex items-center gap-gutter-xs font-label text-label-md">
+        <span class="text-light-on-surface-variant">التقارير</span>
+        <span class="text-light-on-surface-variant">/</span>
+        <span>تقرير كفاءة الإنتاج وتكلفة المخزون</span>
+      </nav>
+      <button type="button" onclick="document.documentElement.classList.toggle(&#39;dark&#39;)" aria-label="تبديل الوضع" class="w-[40px] h-[40px] rounded border border-light-outline-variant flex items-center justify-center">
+        <span class="material-symbols-outlined text-[20px]">contrast</span>
+      </button>
+    </header>
+
+    <main class="p-gutter-xl flex flex-col gap-gutter-xl">
+      <!-- Report Title & Export Actions -->
+      <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div>
+          <h1 class="font-headline text-headline-lg">تقرير كفاءة الإنتاج وتكلفة المخزون</h1>
+          <p class="font-body text-body-md text-light-on-surface-variant">مقارنة الإنتاج الفعلي بالمخطط وانحراف التكلفة المعيارية للخامات.</p>
+        </div>
+        <div class="flex items-center gap-gutter-sm">
+          <button type="button" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-lg rounded border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-lg">
+            <span class="material-symbols-outlined text-[18px]">table_view</span>
+            <span>تصدير Excel</span>
+          </button>
+          <button type="button" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-lg rounded bg-light-primary text-light-on-primary font-label text-label-lg">
+            <span class="material-symbols-outlined text-[18px]">picture_as_pdf</span>
+            <span>تصدير PDF</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Date Range & Dimension Filters -->
+      <section class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-wrap items-end gap-gutter-md">
+        <label class="flex flex-col gap-gutter-xs">
+          <span class="font-label text-label-sm text-light-on-surface-variant">من تاريخ</span>
+          <input type="date" dir="ltr" value="2026-12-01" class="min-h-[40px] px-gutter-md rounded border border-light-outline-variant font-mono text-mono-sm text-right">
+        </label>
+        <label class="flex flex-col gap-gutter-xs">
+          <span class="font-label text-label-sm text-light-on-surface-variant">إلى تاريخ</span>
+          <input type="date" dir="ltr" value="2026-12-19" class="min-h-[40px] px-gutter-md rounded border border-light-outline-variant font-mono text-mono-sm text-right">
+        </label>
+        <label class="flex flex-col gap-gutter-xs min-w-[200px]">
+          <span class="font-label text-label-sm text-light-on-surface-variant">خط الإنتاج</span>
+          <select class="min-h-[40px] px-gutter-md rounded border border-light-outline-variant font-body text-body-sm">
+            <option>جميع خطوط الإنتاج (A, B, C)</option>
+            <option>خط التشكيل A</option>
+          </select>
+        </label>
+        <button type="button" class="min-h-[40px] px-gutter-lg rounded bg-light-secondary text-light-on-secondary font-label text-label-md">تحديث التقرير</button>
+      </section>
+
+      <!-- 4 Summary Metrics -->
+      <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-lg">
+        <div class="p-gutter-lg rounded-md border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low">
+          <div class="font-label text-label-sm text-light-on-surface-variant mb-gutter-xs">إجمالي قيمة الإنتاج</div>
+          <div class="font-mono text-headline-md text-light-primary tabular-nums" dir="ltr">EGP 2,418,900</div>
+        </div>
+        <div class="p-gutter-lg rounded-md border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low">
+          <div class="font-label text-label-sm text-light-on-surface-variant mb-gutter-xs">نسبة الهدر والفاقد</div>
+          <div class="font-mono text-headline-md text-light-success tabular-nums" dir="ltr">2.14%</div>
+        </div>
+        <div class="p-gutter-lg rounded-md border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low">
+          <div class="font-label text-label-sm text-light-on-surface-variant mb-gutter-xs">انحراف التكلفة المعيارية</div>
+          <div class="font-mono text-headline-md text-light-warning tabular-nums" dir="ltr">+EGP 18,450</div>
+        </div>
+        <div class="p-gutter-lg rounded-md border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low">
+          <div class="font-label text-label-sm text-light-on-surface-variant mb-gutter-xs">معدل دوران المخزون</div>
+          <div class="font-mono text-headline-md text-light-secondary tabular-nums" dir="ltr">4.8x</div>
+        </div>
+      </section>
+
+      <!-- Planned vs Actual Comparison Chart + Breakdown Table -->
+      <section class="p-gutter-xl rounded-md border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-gutter-lg">
+        <div class="flex items-center justify-between">
+          <h2 class="font-headline text-headline-sm">مقارنة الإنتاج المخطط مقابل الفعلي (بالوحدة)</h2>
+          <div class="flex items-center gap-gutter-lg font-label text-label-sm">
+            <span class="inline-flex items-center gap-gutter-xs"><span class="w-[12px] h-[12px] rounded-sm bg-light-outline-variant inline-block"></span>المخطط</span>
+            <span class="inline-flex items-center gap-gutter-xs"><span class="w-[12px] h-[12px] rounded-sm bg-light-primary inline-block"></span>الفعلي</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter-xl pt-gutter-sm">
+          <div class="flex flex-col gap-gutter-sm">
+            <div class="flex justify-between font-title text-title-sm"><span>خط التشكيل A</span><span class="font-mono" dir="ltr">940 / 1,000</span></div>
+            <div class="h-[10px] rounded-full bg-light-surface-container-highest overflow-hidden"><div class="h-full bg-light-primary w-[94%]"></div></div>
+          </div>
+          <div class="flex flex-col gap-gutter-sm">
+            <div class="flex justify-between font-title text-title-sm"><span>خط الطلاء B</span><span class="font-mono" dir="ltr">620 / 750</span></div>
+            <div class="h-[10px] rounded-full bg-light-surface-container-highest overflow-hidden"><div class="h-full bg-light-primary w-[82%]"></div></div>
+          </div>
+          <div class="flex flex-col gap-gutter-sm">
+            <div class="flex justify-between font-title text-title-sm"><span>خط التجميع C</span><span class="font-mono" dir="ltr">280 / 380</span></div>
+            <div class="h-[10px] rounded-full bg-light-surface-container-highest overflow-hidden"><div class="h-full bg-light-secondary w-[73%]"></div></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+
+</body></html>

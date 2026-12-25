@@ -230,6 +230,7 @@ function seedSettings(overrides: Record<string, unknown> = {}) {
     fiscalYearStartMonth: 1, createdAt: mockTimestamp, updatedAt: mockTimestamp,
     // Default accounts mapped to seeded chart
     defaultInventoryAccountId: 'acc-inv',
+    defaultInventoryAdjustmentAccountId: 'acc-inv-adj',
     defaultPayablesAccountId: 'acc-ap',
     defaultReceivablesAccountId: 'acc-ar',
     defaultRevenueAccountId: 'acc-rev',
@@ -266,6 +267,7 @@ function seedChart() {
   // Assets
   seedAccount('acc-vat-in', '1160', 'ضريبة القيمة المضافة المدينة', { accountType: 'asset', category: 'current_asset' });
   seedAccount('acc-inv', '1141', 'المواد الخام', { accountType: 'asset', category: 'current_asset' });
+  seedAccount('acc-inv-adj', '5910', 'تسوية المخزون', { accountType: 'expense', category: 'other_expense' });
   seedAccount('acc-wip', '1145', 'المخزون تحت التشغيل', { accountType: 'asset', category: 'current_asset' });
   seedAccount('acc-fg', '1150', 'البضائع التامة الصنع', { accountType: 'asset', category: 'current_asset' });
   seedAccount('acc-cash', '1110', 'النقدية', { accountType: 'asset', category: 'current_asset' });
@@ -698,6 +700,50 @@ describe('Phase E — Financial-Flow Verification', () => {
   });
 
   // ───────────────────────────────────────────────────────────
+  // FLOW 8: INVENTORY ADJUSTMENT (stocktake / write-off)
+  // ───────────────────────────────────────────────────────────
+
+  describe('Flow 8 — Inventory Adjustment', () => {
+    const emitAdjustment = (amount: number, reference = 'ST-0001') => handler.emit({
+      eventType: 'INVENTORY_ADJUSTMENT',
+      sourceDocumentId: reference,
+      sourceModule: 'inventory',
+      description: `Stocktake ${reference}`,
+      entryDate: new Date('2026-06-15'),
+      data: { reference, reason: 'stocktake', amount },
+    });
+
+    it('a count LOSS → Dr Inventory Adjustment / Cr Inventory', async () => {
+      await emitAdjustment(-240);
+
+      const entries = getJournalEntries();
+      expect(entries.length).toBe(1);
+      const lines = entries[0].lines as any[];
+      const adjustmentLine = lines.find((l) => l.accountId === 'acc-inv-adj');
+      const inventoryLine = lines.find((l) => l.accountId === 'acc-inv');
+      expect(adjustmentLine.debit).toBe(240);
+      expect(inventoryLine.credit).toBe(240);
+    });
+
+    it('a count GAIN → Dr Inventory / Cr Inventory Adjustment', async () => {
+      await emitAdjustment(90, 'ST-0002');
+
+      const lines = getJournalEntries()[0].lines as any[];
+      const adjustmentLine = lines.find((l) => l.accountId === 'acc-inv-adj');
+      const inventoryLine = lines.find((l) => l.accountId === 'acc-inv');
+      expect(inventoryLine.debit).toBe(90);
+      expect(adjustmentLine.credit).toBe(90);
+    });
+
+    it('a zero-value adjustment posts nothing', async () => {
+      const entryId = await emitAdjustment(0);
+
+      expect(entryId).toBeNull();
+      expect(getJournalEntries()).toHaveLength(0);
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────
   // FLOW 4: ASSETS (ACQUISITION, DISPOSAL, DEPRECIATION)
   // ───────────────────────────────────────────────────────────
 
@@ -953,7 +999,12 @@ describe('Phase E — Financial-Flow Verification', () => {
         },
         {
           eventType: 'DEPRECIATION' as const,
-          data: { amount: 100, assetTag: 'A-X', period: '2026-06' },
+          // `depreciationAmount` is the field the DEPRECIATION line builder
+          // reads. This fixture used to pass `amount`, which the builder turns
+          // into `depreciationAmount ?? 0` — so every line was 0/0 and the
+          // "closed period" assertion was really being satisfied by a
+          // zero-total entry that happened to balance.
+          data: { depreciationAmount: 100, assetTag: 'A-X', period: '2026-06' },
           desc: 'Depreciation',
         },
       ];
@@ -1448,6 +1499,88 @@ describe('Phase E — Financial-Flow Verification', () => {
       expect(lines.length).toBe(2);
       expect(lines.reduce((s: number, l: any) => s + l.debit, 0))
         .toBeCloseTo(lines.reduce((s: number, l: any) => s + l.credit, 0));
+    });
+
+    // ── Per-employee salary accounts ───────────────────────────────────────
+    //
+    // A factory charges direct labour to manufacturing and administration to
+    // operations. The expense side is therefore split by account: one debit per
+    // DISTINCT account the run's employees name. The invariant that makes the
+    // split safe is that it re-PARTITIONS the gross and never changes it — the
+    // debits must still sum to `netPayable + employeeInsurance`, which is what
+    // the single-account version always posted.
+    describe('split by per-employee salary account', () => {
+      const splitEvent = (
+        expenseByAccount: Array<{ accountId: string; amount: number }>,
+        overrides: Record<string, unknown> = {},
+      ) => payrollEvent({ expenseByAccount, ...overrides });
+
+      it('emits one debit per distinct account, summing to the same gross', async () => {
+        seedSettings(payrollSettings);
+        // 3 manufacturing employees (6600) + 2 operational ones (4000) = 10600,
+        // and the run's gross is netPayable 9000 + employeeInsurance 1600.
+        await handler.emit(splitEvent([
+          { accountId: 'acc-oh', amount: 6600 },
+          { accountId: 'acc-payroll-exp', amount: 4000 },
+        ], { employeeInsurance: 1600 }));
+
+        const lines = getJournalEntries()[0].lines as any[];
+        const debitFor = (id: string) => lines.filter((l) => l.accountId === id).reduce((s, l) => s + l.debit, 0);
+
+        expect(debitFor('acc-oh')).toBeCloseTo(6600);
+        expect(debitFor('acc-payroll-exp')).toBeCloseTo(4000);
+        // Exactly one line per account — not one per employee.
+        expect(lines.filter((l) => l.accountId === 'acc-oh')).toHaveLength(1);
+        expect(lines.filter((l) => l.accountId === 'acc-payroll-exp')).toHaveLength(1);
+        // The employer share is NOT split: it is one company's cost, and the
+        // user-facing decision is per-employee payroll destination only.
+        expect(lines.filter((l) => l.accountId === 'acc-payroll-benefits')).toHaveLength(1);
+        expect(lines.reduce((s: number, l: any) => s + l.debit, 0))
+          .toBeCloseTo(lines.reduce((s: number, l: any) => s + l.credit, 0));
+      });
+
+      it('posts no entry at all when the split does not add up to the gross', async () => {
+        seedSettings(payrollSettings);
+        // A split that silently disagrees with the run totals would write an
+        // entry whose debits do not match its credit. Refusing is the point.
+        await expect(handler.emit(splitEvent([
+          { accountId: 'acc-oh', amount: 500 },
+        ]))).rejects.toThrow('does not match');
+        expect(getJournalEntries().length).toBe(0);
+      });
+
+      it('drops zero and malformed buckets instead of writing a 0-debit line', async () => {
+        seedSettings(payrollSettings);
+        await handler.emit(splitEvent([
+          { accountId: 'acc-oh', amount: 0 },
+          { accountId: '', amount: 500 },
+          { accountId: 'acc-payroll-exp', amount: 10000 },
+        ]));
+
+        const lines = getJournalEntries()[0].lines as any[];
+        const expenseLines = lines.filter((l) => l.accountId === 'acc-oh' || l.accountId === 'acc-payroll-exp');
+        expect(expenseLines).toHaveLength(1);
+        expect(expenseLines[0].accountId).toBe('acc-payroll-exp');
+        expect(expenseLines[0].debit).toBeCloseTo(10000);
+      });
+
+      it('falls back to the company-wide account when no split is supplied', async () => {
+        // Backward compatibility for any caller that has not adopted per-employee
+        // accounts: the pre-change behaviour (one debit on the settings account)
+        // is preserved rather than becoming a hard failure.
+        seedSettings(payrollSettings);
+        await handler.emit(payrollEvent());
+
+        const lines = getJournalEntries()[0].lines as any[];
+        expect(lines.find((l) => l.accountId === 'acc-payroll-exp').debit).toBeCloseTo(10000);
+      });
+
+      it('refuses when there is no split AND no company-wide account configured', async () => {
+        // Fail loud, never "post it somewhere plausible".
+        seedSettings({ defaultPayrollPayableAccountId: 'acc-payroll-payable' });
+        await handler.emit(payrollEvent());
+        expect(getJournalEntries().length).toBe(0);
+      });
     });
   });
 

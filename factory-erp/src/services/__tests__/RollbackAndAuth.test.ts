@@ -260,10 +260,14 @@ const { ProductionService } = await import('../ProductionService');
 const { SalesService } = await import('../SalesService');
 const { AuthorizationService } = await import('../AuthorizationService');
 
-function seedStockLevel(productId: string, warehouseId: string, quantity: number, opts?: { productName?: string; productCode?: string }) {
+function seedStockLevel(productId: string, warehouseId: string, quantity: number, opts?: { productName?: string; productCode?: string; reservedQuantity?: number }) {
   const col = COLLECTIONS.STOCK_LEVELS;
   if (!mockStore.data[col]) mockStore.data[col] = {};
-  const id = 'seed-' + (++mockStore.docCounter);
+  // The deterministic id `InventoryTransactionService.stockLevelId` builds, so a
+  // later seed REPLACES this level rather than shadowing it — production resolves
+  // a level by that id first, and a synthetic id only worked via the query
+  // fallback, which returns an arbitrary match once a product has two levels.
+  const id = `${productId}_${warehouseId}`;
   mockStore.data[col][id] = {
     id,
     productId,
@@ -271,8 +275,10 @@ function seedStockLevel(productId: string, warehouseId: string, quantity: number
     productName: opts?.productName ?? 'Test Product',
     productCode: opts?.productCode ?? 'TP-001',
     quantity,
-    reservedQuantity: 0,
-    availableQuantity: quantity,
+    reservedQuantity: opts?.reservedQuantity ?? 0,
+    availableQuantity: quantity - (opts?.reservedQuantity ?? 0),
+    quarantinedQuantity: 0,
+    blockedQuantity: 0,
     minimumStockLevel: 5,
     createdAt: mockTimestamp,
     updatedAt: mockTimestamp,
@@ -289,6 +295,21 @@ function getAuditLogs(): Record<string, unknown>[] {
 function seedProducts() {
   mockStore.data[COLLECTIONS.PRODUCTS] = {
     'prod-1': { id: 'prod-1', code: 'PC-1', name: 'Widget', unit: 'pcs', baseUnit: 'pcs', unitPrice: 5, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    // A2-iii′: the completion-time unit guard reads the component's stock unit
+    // from its product master. Without this the BOM line's `unit` cannot be
+    // checked against anything, and completion is refused before it ever reaches
+    // the insufficient-stock path this file is about.
+    'prod-raw': { id: 'prod-raw', code: 'RAW', name: 'Raw', unit: 'pcs', baseUnit: 'pcs', unitPrice: 5, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'prod-finished': { id: 'prod-finished', code: 'FG-1', name: 'Finished', unit: 'pcs', baseUnit: 'pcs', unitPrice: 0, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
+}
+
+/** Parent warehouses the transfer fixtures reference — create validates them. */
+function seedWarehouses() {
+  mockStore.data[COLLECTIONS.WAREHOUSES] = {
+    'wh-src': { id: 'wh-src', name: 'Source', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'wh-dst': { id: 'wh-dst', name: 'Destination', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'wh-1': { id: 'wh-1', name: 'Main', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
 }
 
@@ -314,6 +335,7 @@ describe('Rollback tests — no audit entries on failure', () => {
     mockStore.calls = [];
     vi.clearAllMocks();
     seedProducts();
+    seedWarehouses();
     inventoryService = new InventoryService();
     procurementService = new ProcurementService();
     productionService = new ProductionService();
@@ -395,14 +417,24 @@ describe('Rollback tests — no audit entries on failure', () => {
 
     const order = await productionService.createProductionOrder({
       productId: 'prod-finished', bomId: bom.id, quantity: 2, createdBy: 'user-1',
+      // The production warehouse: components are drawn from it and `startProduction`
+      // holds the order's material there, so an order without one cannot start.
+      warehouseId: 'wh-1',
     });
 
     const approverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
     vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approverCtx);
     vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(approverCtx);
     await productionService.approveProductionOrder(order.id);
+
+    // Enough for the start to take its hold: 5 per unit × 2 units = 10.
+    seedStockLevel('prod-raw', 'wh-1', 10);
     await productionService.startProduction(order.id);
 
+    // The hold now makes a shortage visible at START, so the completion-time gate
+    // is proved independently: the component is drawn away between the start and
+    // the completion, which is what a concurrent transfer or another module's
+    // movement looks like. The gate must still stand, and still write nothing.
     seedStockLevel('prod-raw', 'wh-1', 3);
 
     const auditsBefore = getAuditLogs().length;

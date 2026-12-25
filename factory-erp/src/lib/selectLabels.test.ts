@@ -138,9 +138,11 @@ describe('selectLabels: rich human-first options', () => {
   });
 
   test('account name, code, type', () => {
-    expect(accountOption({ id: '1', code: '1110', name: 'Cash', accountType: 'asset' })).toMatchObject({
-      label: 'Cash', code: '1110', secondary: 'asset',
-    });
+    const o = accountOption({ id: '1', code: '1110', name: 'Cash', accountType: 'asset' });
+    // The type is user-facing, so it is Arabic; the stored enum stays a
+    // searchable keyword rather than the displayed text.
+    expect(o).toMatchObject({ label: 'Cash', code: '1110', secondary: 'الأصول' });
+    expect(o.keywords).toContain('asset');
   });
 
   test('invoice allocation keeps number + remaining', () => {

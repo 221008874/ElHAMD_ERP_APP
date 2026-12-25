@@ -207,6 +207,9 @@
 - إنشاء (عبر دالة خلفية)، تعديل الاسم/الهاتف، تعطيل/تفعيل، حذف، **تغيير الدور**.
 - تعيين الدور يُتحقق منه في `api/lib/roles.ts`: منح الأدوار الرفيعة يتطلب `roles:write`.
 - عند تعديل الدور في واجهة المستخدمين: يُرسل `api/users/update-role`؛ **الدور الحالي يبقى قابلاً للاختيار** حتى لمن ليس لديه `roles:write` (لا يضطر لترك دور موجود دون تعديل).
+- **الحذف ناعم** (`deletedAt`) وليس تعطيلاً: الصف يصبح «محذوف» ويمكن استرجاعه من نفس الصفحة (يُرفض الاسترجاع إذا كان الدور محذوفاً أو معطّلاً). التعطيل (`isActive`) إجراء منفصل قابل للعكس بمفتاح.
+- لا يمكن تغيير دور الحساب الذاتي — الواجهة تقفل الحقل و`api/users/update-role` يرفض الطلب أصلاً (حتى للمالك: فقدان `owner` غير قابل للاسترجاع).
+- إنشاء مستخدم يتطلب `users:write` و`roles:write` معاً، لأن الدالة الخلفية ترفض أي تعيين دور بدونهما.
 
 ### الأدوار — `/roles`
 - عرض الأدوار؛ النظامية (`isSystem`) محمية من الحذف.
@@ -299,7 +302,7 @@
 - **الجودة**: `quality_inspections`، `ncrs`، `capas`، `quality_metrics`
 - **الأصول**: `assets`، `maintenance_plans`، `maintenance_work_orders`، `spare_parts`، `spare_part_usage` (فهرس مركّب)
 - **المبيعات**: `quotations`، `sales_orders`، `deliveries`
-- **الموارد البشرية**: `employees`، `employee_attendance`، `payroll_runs`
+- **الموارد البشرية**: `employees`، `employee_attendance`، `payroll_runs`، `payroll_period_claims`
 - **المستندات**: `documents`
 - **الإعدادات**: `settings` (وثيقة `settings/general`)
 

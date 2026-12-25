@@ -11,6 +11,7 @@ export type AccountingEventType =
   | 'PURCHASE_RETURN'
   | 'SALES_RETURN'
   | 'SUPPLIER_INVOICE'
+  | 'CUSTOMER_INVOICE'
   | 'CREDIT_NOTE_AP'
   | 'CREDIT_NOTE_AR'
   | 'FX_REVALUATION'
@@ -23,10 +24,12 @@ export type AccountingEventType =
   | 'OVERHEAD_ABSORPTION'
   | 'FINISHED_GOODS_RECEIPT'
   | 'PRODUCTION_VARIANCE'
+  | 'PRODUCTION_SCRAP'
   | 'ASSET_ACQUISITION'
   | 'ASSET_DISPOSAL'
   | 'DEPRECIATION'
-  | 'PAYROLL_RUN';
+  | 'PAYROLL_RUN'
+  | 'INVENTORY_ADJUSTMENT';
 
 /**
  * Accounting Event — emitted by a business module.

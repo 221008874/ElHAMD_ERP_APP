@@ -1,0 +1,878 @@
+<!DOCTYPE html><html lang="ar" dir="rtl" class="overflow-x-clip"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>الموظفون — ELHAMD ERP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="b17b34dfc7c028c1===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#903F00',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B45309',
+        'light-on-primary-container': '#FFF1EB',
+        'light-secondary': '#006A63',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#99EFE5',
+        'light-on-secondary-container': '#006F67',
+        'light-tertiary': '#56565D',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#6F6E76',
+        'light-on-tertiary-container': '#F4F2FB',
+        'light-error': '#B91C1C',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000B',
+        'light-background': '#FFF8F5',
+        'light-on-background': '#1F1B17',
+        'light-surface': '#FFF8F5',
+        'light-surface-dim': '#E2D8D2',
+        'light-surface-bright': '#FFF8F5',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FCF2EB',
+        'light-surface-container': '#F6ECE6',
+        'light-surface-container-high': '#F0E6E0',
+        'light-surface-container-highest': '#EAE1DA',
+        'light-on-surface': '#1F1B17',
+        'light-surface-variant': '#FADDCE',
+        'light-on-surface-variant': '#564338',
+        'light-outline': '#897267',
+        'light-outline-variant': '#DDC1B3',
+        'light-inverse-surface': '#342F2B',
+        'light-inverse-on-surface': '#F9EFE8',
+        'light-inverse-primary': '#FFB68E',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'light-success': '#006D30',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#95F8A7',
+        'light-on-success-container': '#00210A',
+        'light-warning': '#AC3400',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FFDBD0',
+        'light-on-warning-container': '#390C00',
+        'light-info': '#006399',
+        'light-on-info': '#FFFFFF',
+        'light-info-container': '#CDE5FF',
+        'light-on-info-container': '#001D32',
+        'dark-primary': '#FFB68E',
+        'dark-on-primary': '#532200',
+        'dark-primary-container': '#B45309',
+        'dark-on-primary-container': '#FFF1EB',
+        'dark-secondary': '#80D5CB',
+        'dark-on-secondary': '#003733',
+        'dark-secondary-container': '#007068',
+        'dark-on-secondary-container': '#9AF0E5',
+        'dark-tertiary': '#C7C5CE',
+        'dark-on-tertiary': '#303037',
+        'dark-tertiary-container': '#6F6E76',
+        'dark-on-tertiary-container': '#F4F2FB',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000B',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#17130F',
+        'dark-on-background': '#EAE1DA',
+        'dark-surface': '#17130F',
+        'dark-surface-dim': '#17130F',
+        'dark-surface-bright': '#3E3834',
+        'dark-surface-container-lowest': '#110D0A',
+        'dark-surface-container-low': '#1F1B17',
+        'dark-surface-container': '#231F1B',
+        'dark-surface-container-high': '#2E2925',
+        'dark-surface-container-highest': '#393430',
+        'dark-on-surface': '#EAE1DA',
+        'dark-surface-variant': '#564338',
+        'dark-on-surface-variant': '#DDC1B3',
+        'dark-outline': '#A48C7F',
+        'dark-outline-variant': '#564338',
+        'dark-inverse-surface': '#EAE1DA',
+        'dark-inverse-on-surface': '#342F2B',
+        'dark-inverse-primary': '#9B4500',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+        'dark-success': '#79DB8D',
+        'dark-on-success': '#003916',
+        'dark-success-container': '#005323',
+        'dark-on-success-container': '#95F8A7',
+        'dark-warning': '#FFB59D',
+        'dark-on-warning': '#5D1800',
+        'dark-warning-container': '#832600',
+        'dark-on-warning-container': '#FFDBD0',
+        'dark-info': '#94CCFF',
+        'dark-on-info': '#003352',
+        'dark-info-container': '#004B74',
+        'dark-on-info-container': '#CDE5FF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alexandria"', 'sans-serif'],
+        'headline': ['"Alexandria"', 'sans-serif'],
+        'title': ['"Noto Sans Arabic"', 'sans-serif'],
+        'body': ['"Noto Sans Arabic"', 'sans-serif'],
+        'label': ['"Noto Sans Arabic"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '0px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body min-h-screen flex overflow-x-clip">
+
+  <!-- Right Sidebar (RTL) -->
+  <aside id="app-sidebar" class="w-[264px] shrink-0 min-h-screen border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low hidden lg:flex flex-col justify-between">
+    <div class="flex flex-col">
+      <div class="h-16 px-gutter-lg flex items-center border-b border-light-outline-variant dark:border-dark-outline-variant">
+        <div class="flex items-center gap-gutter-sm">
+          <div class="w-8 h-8 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center font-headline text-title-md" aria-hidden="true">ح</div>
+          <div>
+            <div class="font-headline text-title-sm">ELHAMD ERP</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">v4.2 PLANT</div>
+          </div>
+        </div>
+      </div>
+      <nav aria-label="القائمة الرئيسية" class="p-gutter-md flex flex-col gap-gutter-lg">
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الرئيسية</div>
+          <a href="../dashboard/Dashboard.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span><span class="font-body text-body-md">لوحة التحكم</span></a>
+        </div>
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">العمليات والإدارة</div>
+          <div class="flex flex-col gap-1 rounded-md bg-light-surface-container/60 dark:bg-dark-surface-container/60 p-1">
+            <a href="#" class="flex items-center justify-between px-gutter-sm py-gutter-sm rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary">
+              <span class="flex items-center gap-gutter-sm"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">groups</span><span class="font-label text-label-md">الموارد البشرية</span></span>
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">expand_less</span>
+            </a>
+            <div class="flex flex-col gap-0.5 pr-4 border-r border-light-outline-variant dark:border-dark-outline-variant mr-3">
+              <a href="#" aria-current="page" class="px-gutter-sm py-1.5 rounded font-label text-label-sm text-light-primary dark:text-dark-primary bg-light-primary/10 dark:bg-dark-primary/15">الموظفون</a>
+              <a href="../users-roles/UsersRoles.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">المستخدمون والصلاحيات</a>
+              <a href="../chart-of-accounts/ChartOfAccounts.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">دليل الحسابات</a>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">المستندات والمساعدة</div>
+          <a href="../documents/Documents.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">folder_open</span><span class="font-body text-body-md">مكتبة المستندات</span></a>
+          <a href="../user-manual/UserManual.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu_book</span><span class="font-body text-body-md">دليل الاستخدام</span></a>
+        </div>
+      </nav>
+    </div>
+    <div class="p-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="material-symbols-outlined text-[20px] text-light-secondary dark:text-dark-secondary" aria-hidden="true">shield_person</span>
+        <div>
+          <div class="font-label text-label-sm">دور: مدير المصنع</div>
+          <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">14 / 14 وحدة مفعّلة</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="flex-1 flex flex-col min-w-0">
+    <!-- Top Bar -->
+    <header class="h-16 px-gutter-md sm:px-gutter-xl border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex items-center justify-between gap-gutter-md sticky top-0 z-20">
+      <div class="flex items-center gap-gutter-sm min-w-0">
+        <button type="button" onclick="toggleMobileNav()" aria-label="فتح القائمة" class="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded border border-light-outline-variant dark:border-dark-outline-variant"><span class="material-symbols-outlined text-[20px]">menu</span></button>
+        <nav aria-label="مسار التنقل" class="flex items-center gap-gutter-xs font-label text-label-md flex-wrap">
+          <a href="../dashboard/Dashboard.html" class="text-light-on-surface-variant dark:text-dark-on-surface-variant">الرئيسية</a>
+          <span aria-hidden="true">›</span>
+          <span class="text-light-on-surface-variant dark:text-dark-on-surface-variant">الموارد البشرية</span>
+          <span aria-hidden="true">›</span>
+          <span>الموظفون</span>
+        </nav>
+      </div>
+      <div class="flex items-center gap-gutter-md shrink-0">
+        <button type="button" onclick="document.documentElement.classList.toggle(&#39;dark&#39;)" aria-label="تبديل الوضع" class="inline-flex items-center justify-center w-10 h-10 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px]">contrast</span></button>
+        <div class="flex items-center gap-gutter-sm pr-gutter-sm border-r border-light-outline-variant dark:border-dark-outline-variant">
+          <div class="w-8 h-8 rounded-full bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container flex items-center justify-center font-label text-label-md">طم</div>
+          <div class="hidden sm:block">
+            <div class="font-label text-label-sm">م. طارق المنصور</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">EMP-1042</div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="p-gutter-md sm:p-gutter-xl pb-24 flex flex-col gap-gutter-lg max-w-7xl">
+      <!-- Page Header -->
+      <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div>
+          <h1 class="font-headline text-headline-lg" data-design-text-token="headline-lg">الموظفون</h1>
+          <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">سجلات الموظفين وبيانات الرواتب الأساسية</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <div class="inline-flex rounded border border-light-outline-variant dark:border-dark-outline-variant overflow-hidden" role="group" aria-label="معاينة الحالات">
+            <button type="button" onclick="setScreenState(&#39;ready&#39;)" class="min-h-10 px-3 font-label text-label-sm bg-light-surface-container-low dark:bg-dark-surface-container hover:bg-light-surface-container">الجدول</button>
+            <button type="button" onclick="setScreenState(&#39;loading&#39;)" class="min-h-10 px-3 font-label text-label-sm border-r border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container">تحميل</button>
+            <button type="button" onclick="setScreenState(&#39;empty&#39;)" class="min-h-10 px-3 font-label text-label-sm border-r border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container">فارغ</button>
+            <button type="button" onclick="setScreenState(&#39;error&#39;)" class="min-h-10 px-3 font-label text-label-sm border-r border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container">خطأ</button>
+          </div>
+          <button type="button" onclick="openEmpModal(null)" class="min-h-[44px] px-gutter-lg rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-lg inline-flex items-center gap-2">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">person_add</span>
+            <span>إضافة موظف</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Save / Delete Toast -->
+      <div id="emp-toast" hidden class="p-gutter-md rounded-md border border-light-success/40 bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">check_circle</span>
+          <span id="emp-toast-text" class="font-body text-body-md"></span>
+        </div>
+        <button type="button" onclick="document.getElementById(&#39;emp-toast&#39;).hidden = true" aria-label="إغلاق" class="w-8 h-8 inline-flex items-center justify-center rounded"><span class="material-symbols-outlined text-[18px]">close</span></button>
+      </div>
+
+      <!-- Search Toolbar -->
+      <section class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="relative flex-1 min-w-[240px]">
+          <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true">search</span>
+          <input id="emp-search" type="search" oninput="filterEmployees()" placeholder="بحث في الموظفين..." class="w-full min-h-[44px] pr-10 pl-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-body text-body-md">
+        </div>
+        <div class="flex items-center gap-gutter-sm flex-wrap">
+          <select id="emp-status-filter" onchange="filterEmployees()" aria-label="تصفية حسب الحالة" class="min-h-[44px] px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-body text-body-sm">
+            <option value="ALL">جميع الحالات</option>
+            <option value="على رأس العمل">على رأس العمل</option>
+            <option value="في إجازة">في إجازة</option>
+            <option value="غير نشط">غير نشط</option>
+            <option value="منتهي الخدمة">منتهي الخدمة</option>
+          </select>
+          <span id="emp-count-pill" class="px-3 py-1.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">6 موظفين</span>
+        </div>
+      </section>
+
+      <!-- Loading Skeleton State -->
+      <section id="state-loading" hidden class="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-gutter-lg flex flex-col gap-3">
+        <div class="h-10 rounded bg-light-surface-container dark:bg-dark-surface-container animate-pulse"></div>
+        <div class="h-14 rounded bg-light-surface-container dark:bg-dark-surface-container animate-pulse"></div>
+        <div class="h-14 rounded bg-light-surface-container dark:bg-dark-surface-container animate-pulse"></div>
+        <div class="h-14 rounded bg-light-surface-container dark:bg-dark-surface-container animate-pulse"></div>
+        <div class="h-14 rounded bg-light-surface-container dark:bg-dark-surface-container animate-pulse"></div>
+      </section>
+
+      <!-- Error Card with Retry -->
+      <section id="state-error" hidden class="p-gutter-xl rounded-md border border-light-error/40 bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container flex flex-col items-center text-center gap-gutter-sm">
+        <span class="material-symbols-outlined text-[36px]" aria-hidden="true">error</span>
+        <h2 class="font-headline text-title-lg">تعذر تحميل سجلات الموظفين</h2>
+        <p class="font-body text-body-md">حدث خطأ أثناء الاتصال بخادم الموارد البشرية. يرجى المحاولة مجدداً.</p>
+        <button type="button" onclick="setScreenState(&#39;ready&#39;)" class="min-h-[44px] px-gutter-lg rounded bg-light-error text-white dark:bg-dark-error dark:text-black font-label text-label-md inline-flex items-center gap-2 mt-1">
+          <span class="material-symbols-outlined text-[18px]">refresh</span>
+          <span>إعادة المحاولة</span>
+        </button>
+      </section>
+
+      <!-- Empty State -->
+      <section id="state-empty" hidden class="p-gutter-xl rounded-md border border-dashed border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low text-center flex flex-col items-center gap-gutter-sm">
+        <span class="material-symbols-outlined text-[40px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">group_off</span>
+        <h2 class="font-headline text-title-md">لا توجد سجلات موظفين مطابقة</h2>
+        <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">لم يتم العثور على موظفين وفق معايير البحث الحالية، أو يمكنك إضافة موظف جديد.</p>
+        <button type="button" onclick="openEmpModal(null)" class="min-h-[44px] px-gutter-lg rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md inline-flex items-center gap-2 mt-1">
+          <span class="material-symbols-outlined text-[18px]">person_add</span>
+          <span>إضافة موظف</span>
+        </button>
+      </section>
+
+      <!-- Employees Table -->
+      <section id="state-ready" class="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low overflow-hidden flex flex-col">
+        <div class="overflow-x-auto">
+          <table class="w-full text-right border-collapse min-w-[960px]">
+            <thead class="bg-light-surface-container-low dark:bg-dark-surface-container border-b border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              <tr>
+                <th class="p-gutter-md whitespace-nowrap">الكود</th>
+                <th class="p-gutter-md whitespace-nowrap">الاسم</th>
+                <th class="p-gutter-md whitespace-nowrap">المسمى الوظيفي</th>
+                <th class="p-gutter-md whitespace-nowrap">القسم</th>
+                <th class="p-gutter-md whitespace-nowrap">الراتب الشهري</th>
+                <th class="p-gutter-md whitespace-nowrap">حساب مصروف الراتب</th>
+                <th class="p-gutter-md whitespace-nowrap">الحالة</th>
+                <th class="p-gutter-md whitespace-nowrap sticky left-0 bg-light-surface-container-low dark:bg-dark-surface-container border-r border-light-outline-variant dark:border-dark-outline-variant text-center">إجراءات</th>
+              </tr>
+            </thead>
+            <tbody id="emp-tbody" class="divide-y divide-light-outline-variant dark:divide-dark-outline-variant font-body text-body-md">
+              <!-- Rendered by JS -->
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Pagination Footer -->
+        <div class="p-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-gutter-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low">
+          <span id="emp-page-info" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">عرض 1–5 من 6 موظفين</span>
+          <div class="flex items-center gap-1">
+            <button type="button" id="pg-prev" onclick="setPage(1)" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm disabled:opacity-40">السابق</button>
+            <button type="button" id="pg-1" onclick="setPage(1)" class="min-h-10 w-10 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-mono text-mono-sm">1</button>
+            <button type="button" id="pg-2" onclick="setPage(2)" class="min-h-10 w-10 rounded border border-light-outline-variant dark:border-dark-outline-variant font-mono text-mono-sm">2</button>
+            <button type="button" id="pg-next" onclick="setPage(2)" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm disabled:opacity-40">التالي</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Floating Row Action Menu (positioned dynamically to avoid table clipping) -->
+  <div id="row-menu" hidden class="fixed z-40 w-44 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low shadow-lg p-1 flex flex-col">
+    <button type="button" onclick="menuViewDetails()" class="w-full text-right px-3 py-2 rounded font-body text-body-sm hover:bg-light-surface-container dark:hover:bg-dark-surface-container flex items-center gap-2"><span class="material-symbols-outlined text-[18px]">visibility</span><span>عرض التفاصيل</span></button>
+    <button type="button" onclick="menuEdit()" class="w-full text-right px-3 py-2 rounded font-body text-body-sm hover:bg-light-surface-container dark:hover:bg-dark-surface-container flex items-center gap-2"><span class="material-symbols-outlined text-[18px]">edit</span><span>تعديل</span></button>
+    <button type="button" onclick="menuDelete()" class="w-full text-right px-3 py-2 rounded font-body text-body-sm text-light-error dark:text-dark-error hover:bg-light-error-container/50 flex items-center gap-2"><span class="material-symbols-outlined text-[18px]">delete</span><span>حذف</span></button>
+  </div>
+
+  <!-- Create / Edit Employee Modal (wide, scrollable) -->
+  <div id="emp-modal" hidden class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-gutter-md">
+    <div role="dialog" aria-modal="true" aria-labelledby="emp-modal-title" class="w-full max-w-3xl rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col max-h-[90vh]">
+      <div class="p-gutter-lg border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between shrink-0">
+        <h2 id="emp-modal-title" class="font-headline text-title-lg">إضافة موظف</h2>
+        <button type="button" onclick="closeEmpModal()" aria-label="إغلاق" class="w-9 h-9 rounded inline-flex items-center justify-center hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined">close</span></button>
+      </div>
+
+      <form id="emp-form" onsubmit="submitEmpForm(event)" novalidate class="p-gutter-lg overflow-y-auto flex flex-col gap-gutter-lg">
+        <!-- Section 1: بيانات الموظف -->
+        <fieldset class="flex flex-col gap-gutter-md">
+          <legend class="font-headline text-title-md pb-1 border-b border-light-outline-variant dark:border-dark-outline-variant w-full">1. بيانات الموظف</legend>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+            <div class="flex flex-col gap-1">
+              <label for="f-code" class="font-label text-label-sm">كود الموظف <span class="text-light-error dark:text-dark-error">*</span></label>
+              <input id="f-code" type="text" dir="ltr" placeholder="EMP-1088" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-mono text-body-sm">
+              <span id="err-code" hidden class="font-body text-body-sm text-light-error dark:text-dark-error">يرجى إدخال كود الموظف.</span>
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="f-name" class="font-label text-label-sm">الاسم الكامل <span class="text-light-error dark:text-dark-error">*</span></label>
+              <input id="f-name" type="text" placeholder="مثال: م. خالد عبد الله" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface">
+              <span id="err-name" hidden class="font-body text-body-sm text-light-error dark:text-dark-error">يرجى إدخال الاسم الكامل للموظف.</span>
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="f-user" class="font-label text-label-sm">حساب الدخول <span class="text-light-error dark:text-dark-error">*</span></label>
+              <input id="f-user" type="text" list="user-picker-list" placeholder="ابحث باسم المستخدم أو البريد..." class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface text-body-sm">
+              <datalist id="user-picker-list">
+                <option value="t.mansour@elhamd-erp.eg (م. طارق المنصور)"></option>
+                <option value="s.khaled@elhamd-erp.eg (م. سارة خالد)"></option>
+                <option value="a.otaibi@elhamd-erp.eg (أحمد العتيبي)"></option>
+                <option value="k.hassan@elhamd-erp.eg (م. كريم حسن)"></option>
+                <option value="n.samir@elhamd-erp.eg (نورهان سمير)"></option>
+                <option value="m.darwish@elhamd-erp.eg (محمود درويش)"></option>
+              </datalist>
+              <span id="err-user" hidden class="font-body text-body-sm text-light-error dark:text-dark-error">يرجى اختيار حساب الدخول المرتبط.</span>
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="f-contract" class="font-label text-label-sm">نوع التعاقد <span class="text-light-error dark:text-dark-error">*</span></label>
+              <select id="f-contract" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface">
+                <option value="دوام كامل">دوام كامل</option>
+                <option value="جزئي">جزئي</option>
+                <option value="عقد">عقد</option>
+                <option value="مؤقت">مؤقت</option>
+              </select>
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="f-status" class="font-label text-label-sm">الحالة <span class="text-light-error dark:text-dark-error">*</span></label>
+              <select id="f-status" onchange="syncEndDateReq()" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface">
+                <option value="على رأس العمل">على رأس العمل</option>
+                <option value="في إجازة">في إجازة</option>
+                <option value="غير نشط">غير نشط</option>
+                <option value="منتهي الخدمة">منتهي الخدمة</option>
+              </select>
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="f-title" class="font-label text-label-sm">المسمى الوظيفي</label>
+              <input id="f-title" type="text" placeholder="مهندس إنتاج أول" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface">
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="f-dept" class="font-label text-label-sm">القسم</label>
+              <input id="f-dept" type="text" placeholder="الإنتاج والتصنيع" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface">
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="f-hire-date" class="font-label text-label-sm">تاريخ التعيين <span class="text-light-error dark:text-dark-error">*</span></label>
+              <input id="f-hire-date" type="date" dir="ltr" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-mono text-body-sm">
+              <span id="err-hire" hidden class="font-body text-body-sm text-light-error dark:text-dark-error">يرجى تحديد تاريخ التعيين.</span>
+            </div>
+            <div class="flex flex-col gap-1 sm:col-span-2">
+              <label for="f-end-date" class="font-label text-label-sm">تاريخ انتهاء الخدمة <span id="end-date-star" hidden class="text-light-error dark:text-dark-error">*</span></label>
+              <input id="f-end-date" type="date" dir="ltr" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-mono text-body-sm">
+              <span id="err-end" hidden class="font-body text-body-sm text-light-error dark:text-dark-error">تاريخ انتهاء الخدمة مطلوب عندما تكون الحالة &#34;منتهي الخدمة&#34;.</span>
+            </div>
+          </div>
+        </fieldset>
+
+        <!-- Section 2: بيانات الاتصال -->
+        <fieldset class="flex flex-col gap-gutter-md">
+          <legend class="font-headline text-title-md pb-1 border-b border-light-outline-variant dark:border-dark-outline-variant w-full">2. بيانات الاتصال</legend>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+            <div class="flex flex-col gap-1"><label for="f-email" class="font-label text-label-sm">البريد الإلكتروني</label><input id="f-email" type="email" dir="ltr" placeholder="name@elhamd-erp.eg" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-mono text-body-sm"></div>
+            <div class="flex flex-col gap-1"><label for="f-phone" class="font-label text-label-sm">الهاتف</label><input id="f-phone" type="tel" dir="ltr" placeholder="+20 100 555 0192" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-mono text-body-sm"></div>
+            <div class="flex flex-col gap-1"><label for="f-nid" class="font-label text-label-sm">رقم الهوية/الإقامة</label><input id="f-nid" type="text" dir="ltr" placeholder="29104151200891" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-mono text-body-sm"></div>
+            <div class="flex flex-col gap-1"><label for="f-nat" class="font-label text-label-sm">الجنسية</label><input id="f-nat" type="text" placeholder="مصري" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface"></div>
+          </div>
+        </fieldset>
+
+        <!-- Section 3: الراتب والبدلات -->
+        <fieldset class="flex flex-col gap-gutter-md">
+          <legend class="font-headline text-title-md pb-1 border-b border-light-outline-variant dark:border-dark-outline-variant w-full">3. الراتب والبدلات</legend>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+            <div class="flex flex-col gap-1">
+              <label for="f-basic" class="font-label text-label-sm">الراتب الأساسي <span class="text-light-error dark:text-dark-error">*</span></label>
+              <input id="f-basic" type="number" min="0" step="0.01" dir="ltr" placeholder="14000" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-mono text-body-sm">
+              <span id="err-basic" hidden class="font-body text-body-sm text-light-error dark:text-dark-error">يرجى إدخال قيمة الراتب الأساسي.</span>
+            </div>
+            <div class="flex flex-col gap-1"><label for="f-housing" class="font-label text-label-sm">بدل السكن</label><input id="f-housing" type="number" min="0" step="0.01" dir="ltr" value="0" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-mono text-body-sm"></div>
+            <div class="flex flex-col gap-1"><label for="f-transport" class="font-label text-label-sm">بدل النقل</label><input id="f-transport" type="number" min="0" step="0.01" dir="ltr" value="0" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-mono text-body-sm"></div>
+            <div class="flex flex-col gap-1"><label for="f-other" class="font-label text-label-sm">بدلات أخرى</label><input id="f-other" type="number" min="0" step="0.01" dir="ltr" value="0" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-mono text-body-sm"></div>
+            <div class="flex flex-col gap-1"><label for="f-cost-center" class="font-label text-label-sm">مركز التكلفة</label><input id="f-cost-center" type="text" placeholder="CC-PROD-01 — خط الإنتاج الرئيسي" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface"></div>
+            <div class="flex flex-col gap-1">
+              <label for="f-expense-acc" class="font-label text-label-sm">حساب مصروف الراتب <span class="text-light-error dark:text-dark-error">*</span></label>
+              <input id="f-expense-acc" type="text" list="expense-acc-list" placeholder="ابحث برقم أو اسم حساب المصروف..." class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface text-body-sm">
+              <datalist id="expense-acc-list">
+                <option value="5101-01 — أجور ومرتبات الإنتاج المباشرة"></option>
+                <option value="5201-01 — رواتب الجودة والفحص"></option>
+                <option value="5301-02 — رواتب الصيانة والهندسة"></option>
+                <option value="5401-01 — رواتب الإدارة والمالية"></option>
+                <option value="5402-03 — رواتب المشتريات والمستودعات"></option>
+              </datalist>
+              <span id="err-acc" hidden class="font-body text-body-sm text-light-error dark:text-dark-error">يرجى اختيار حساب مصروف الراتب (حساب فرعي).</span>
+            </div>
+            <div class="flex flex-col gap-1"><label for="f-bank" class="font-label text-label-sm">البنك</label><input id="f-bank" type="text" placeholder="البنك التجاري الدولي CIB" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface"></div>
+            <div class="flex flex-col gap-1"><label for="f-iban" class="font-label text-label-sm">رقم الآيبان</label><input id="f-iban" type="text" dir="ltr" placeholder="EG380019000500000000263180002" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-mono text-body-sm"></div>
+          </div>
+        </fieldset>
+
+        <!-- Section 4: ملاحظات -->
+        <fieldset class="flex flex-col gap-2">
+          <legend class="font-headline text-title-md pb-1 border-b border-light-outline-variant dark:border-dark-outline-variant w-full">4. ملاحظات</legend>
+          <textarea id="f-notes" rows="2" placeholder="أي ملاحظات تعاقدية أو إدارية إضافية..." class="p-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface"></textarea>
+        </fieldset>
+      </form>
+
+      <div class="p-gutter-lg border-t border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-end gap-gutter-sm shrink-0">
+        <button type="button" onclick="closeEmpModal()" class="min-h-[44px] px-gutter-lg rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md">إلغاء</button>
+        <button type="submit" form="emp-form" id="btn-save-emp" class="min-h-[44px] px-gutter-lg rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-lg inline-flex items-center gap-2">
+          <span id="save-spinner" hidden class="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" aria-hidden="true"></span>
+          <span id="save-btn-text">حفظ</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete Employee Confirm Modal -->
+  <div id="delete-modal" hidden class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-gutter-md">
+    <div role="dialog" aria-modal="true" aria-labelledby="del-title" class="w-full max-w-lg rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-gutter-lg flex flex-col gap-gutter-md">
+      <div class="flex items-center gap-2 text-light-error dark:text-dark-error">
+        <span class="material-symbols-outlined">warning</span>
+        <h2 id="del-title" class="font-headline text-title-lg">حذف الموظف</h2>
+      </div>
+      <p class="font-body text-body-md">أنت على وشك حذف سجل الموظف <strong id="del-emp-name"></strong> (<span id="del-emp-code" dir="ltr" class="font-mono text-body-sm"></span>).</p>
+      <div id="del-active-block" hidden class="p-gutter-md rounded border border-light-error/40 bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container font-body text-body-sm flex items-start gap-2">
+        <span class="material-symbols-outlined text-[18px] shrink-0 mt-0.5">block</span>
+        <span>لا يمكن حذف موظف حالته <strong>على رأس العمل</strong>. يجب إنهاء العلاقة التعاقدية أولاً عبر تعديل الحالة إلى <strong>منتهي الخدمة</strong> وتحديد تاريخ انتهاء الخدمة.</span>
+      </div>
+      <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">ملاحظة: يمكن استعادة سجل الموظف لاحقاً من أرشيف الموارد البشرية عند الحاجة.</p>
+      <div class="flex items-center justify-end gap-gutter-sm pt-2">
+        <button type="button" onclick="closeDeleteModal()" class="min-h-[44px] px-gutter-md rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md">إلغاء</button>
+        <button type="button" id="btn-confirm-del" onclick="confirmDelete()" class="min-h-[44px] px-gutter-md rounded bg-light-error text-white dark:bg-dark-error dark:text-black font-label text-label-lg disabled:opacity-40">تأكيد الحذف</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Employee Details Drawer -->
+  <div id="details-drawer" hidden class="fixed inset-0 z-50 bg-black/40 flex justify-end">
+    <div role="dialog" aria-modal="true" aria-labelledby="drawer-title" class="w-full max-w-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low h-full p-gutter-lg border-r border-light-outline-variant dark:border-dark-outline-variant flex flex-col justify-between overflow-y-auto">
+      <div class="flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-gutter-sm">
+          <div>
+            <h2 id="drawer-title" class="font-headline text-title-lg"></h2>
+            <div id="drw-code-sub" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr"></div>
+          </div>
+          <button type="button" onclick="closeDrawer()" aria-label="إغلاق" class="w-9 h-9 rounded inline-flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
+        </div>
+
+        <dl class="grid grid-cols-2 gap-gutter-md text-body-sm">
+          <div><dt class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الكود</dt><dd id="drw-code" class="font-mono mt-0.5" dir="ltr"></dd></div>
+          <div><dt class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الاسم</dt><dd id="drw-name" class="font-body mt-0.5 font-semibold"></dd></div>
+          <div class="col-span-2"><dt class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">حساب الدخول</dt><dd id="drw-user" class="font-mono mt-0.5" dir="ltr"></dd></div>
+          <div><dt class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">المسمى الوظيفي</dt><dd id="drw-title" class="font-body mt-0.5"></dd></div>
+          <div><dt class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">القسم</dt><dd id="drw-dept" class="font-body mt-0.5"></dd></div>
+          <div><dt class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">نوع التعاقد</dt><dd id="drw-contract" class="font-body mt-0.5"></dd></div>
+          <div><dt class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الحالة</dt><dd id="drw-status" class="mt-0.5"></dd></div>
+          <div><dt class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">تاريخ التعيين</dt><dd id="drw-hire" class="font-mono mt-0.5" dir="ltr"></dd></div>
+          <div><dt class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">تاريخ انتهاء الخدمة</dt><dd id="drw-end" class="font-mono mt-0.5" dir="ltr"></dd></div>
+        </dl>
+
+        <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col gap-2">
+          <div class="font-headline text-title-sm mb-1">تفاصيل الراتب الشهري</div>
+          <div class="flex justify-between text-body-sm"><span>الراتب الأساسي</span><span id="drw-basic" class="font-mono tabular-nums" dir="ltr"></span></div>
+          <div class="flex justify-between text-body-sm"><span>بدل السكن</span><span id="drw-housing" class="font-mono tabular-nums" dir="ltr"></span></div>
+          <div class="flex justify-between text-body-sm"><span>بدل النقل</span><span id="drw-transport" class="font-mono tabular-nums" dir="ltr"></span></div>
+          <div class="flex justify-between text-body-sm"><span>بدلات أخرى</span><span id="drw-other" class="font-mono tabular-nums" dir="ltr"></span></div>
+          <div class="flex justify-between pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md"><span>الإجمالي الشهري</span><span id="drw-total" class="font-mono tabular-nums text-light-primary dark:text-dark-primary" dir="ltr"></span></div>
+        </div>
+
+        <dl class="grid grid-cols-2 gap-gutter-md text-body-sm">
+          <div class="col-span-2"><dt class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">حساب مصروف الراتب</dt><dd id="drw-acc" class="mt-0.5"></dd></div>
+          <div><dt class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">أنشئ في</dt><dd id="drw-created" class="font-mono mt-0.5" dir="ltr"></dd></div>
+          <div><dt class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">آخر تحديث</dt><dd id="drw-updated" class="font-mono mt-0.5" dir="ltr"></dd></div>
+        </dl>
+      </div>
+      <div class="flex items-center gap-gutter-sm pt-gutter-md mt-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant">
+        <button type="button" onclick="editFromDrawer()" class="flex-1 min-h-[44px] rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md">تعديل البيانات</button>
+        <button type="button" onclick="closeDrawer()" class="min-h-[44px] px-gutter-md rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Nav -->
+  <div id="mobile-nav" hidden class="fixed inset-0 z-50 bg-black/50 lg:hidden flex">
+    <div class="w-[264px] bg-light-surface-container-low dark:bg-dark-surface-container-low h-full p-gutter-md flex flex-col gap-2">
+      <div class="flex items-center justify-between pb-2 border-b border-light-outline-variant"><span class="font-headline text-title-sm">ELHAMD ERP</span><button type="button" onclick="toggleMobileNav()"><span class="material-symbols-outlined">close</span></button></div>
+      <a href="../dashboard/Dashboard.html" class="px-3 py-2 rounded font-body text-body-md">لوحة التحكم</a>
+      <a href="#" class="px-3 py-2 rounded bg-light-primary text-light-on-primary font-label text-label-md">الموظفون</a>
+      <a href="../users-roles/UsersRoles.html" class="px-3 py-2 rounded font-body text-body-md">المستخدمون والصلاحيات</a>
+    </div>
+  </div>
+
+  <script>
+    const employees = [
+      { id: 1, code: 'EMP-1042', name: 'م. طارق المنصور', user: 't.mansour@elhamd-erp.eg', title: 'مدير المصنع', dept: 'الإدارة التنفيذية', contract: 'دوام كامل', status: 'على رأس العمل', hireDate: '2021-03-15', endDate: '', email: 't.mansour@elhamd-erp.eg', phone: '+20 100 220 1042', nid: '28503150100421', nat: 'مصري', basic: 28000, housing: 6000, transport: 2500, other: 1500, costCenter: 'CC-ADMIN-01', expenseAcc: '5401-01 — رواتب الإدارة والمالية', bank: 'CIB', iban: 'EG3800190005000000001042001', notes: 'مدير العمليات المعتمد.', createdAt: '2021-03-15 09:00', updatedAt: '2026-12-01 14:20' },
+      { id: 2, code: 'EMP-1056', name: 'م. سارة خالد', user: 's.khaled@elhamd-erp.eg', title: 'مهندسة تخطيط الإنتاج', dept: 'الإنتاج والتصنيع', contract: 'دوام كامل', status: 'على رأس العمل', hireDate: '2022-07-01', endDate: '', email: 's.khaled@elhamd-erp.eg', phone: '+20 101 445 8821', nid: '29307011200562', nat: 'مصري', basic: 16500, housing: 3500, transport: 1500, other: 500, costCenter: 'CC-PROD-01', expenseAcc: '5101-01 — أجور ومرتبات الإنتاج المباشرة', bank: 'QNB', iban: 'EG1200370001000000001056002', notes: '', createdAt: '2022-07-01 08:30', updatedAt: '2026-11-18 11:10' },
+      { id: 3, code: 'EMP-1063', name: 'م. كريم حسن', user: 'k.hassan@elhamd-erp.eg', title: 'رئيس قسم الجودة', dept: 'ضبط الجودة', contract: 'دوام كامل', status: 'في إجازة', hireDate: '2023-01-10', endDate: '', email: 'k.hassan@elhamd-erp.eg', phone: '+20 102 339 7740', nid: '29001101400633', nat: 'مصري', basic: 15000, housing: 3000, transport: 1200, other: 800, costCenter: 'CC-QC-01', expenseAcc: '5201-01 — رواتب الجودة والفحص', bank: 'NBE', iban: 'EG4500030002000000001063003', notes: 'إجازة سنوية حتى نهاية الأسبوع.', createdAt: '2023-01-10 10:00', updatedAt: '2026-12-10 16:45' },
+      { id: 4, code: 'EMP-1071', name: 'محمود درويش', user: 'm.darwish@elhamd-erp.eg', title: 'فني صيانة ميكانيكية', dept: 'الصيانة والأصول', contract: 'عقد', status: 'على رأس العمل', hireDate: '2024-02-01', endDate: '', email: 'm.darwish@elhamd-erp.eg', phone: '+20 111 902 3341', nid: '28802011800714', nat: 'مصري', basic: 9500, housing: 1500, transport: 1000, other: 400, costCenter: 'CC-MAINT-01', expenseAcc: '', bank: 'Banque Misr', iban: 'EG2200020004000000001071004', notes: 'بانتظار ربط حساب المصروف من المالية.', createdAt: '2024-02-01 09:15', updatedAt: '2026-12-12 09:30' },
+      { id: 5, code: 'EMP-1079', name: 'نورهان سمير', user: 'n.samir@elhamd-erp.eg', title: 'محاسبة تكاليف', dept: 'المحاسبة والمالية', contract: 'دوام كامل', status: 'غير نشط', hireDate: '2023-09-01', endDate: '', email: 'n.samir@elhamd-erp.eg', phone: '+20 106 771 9021', nid: '29509010100795', nat: 'مصري', basic: 13000, housing: 2500, transport: 1000, other: 0, costCenter: 'CC-FIN-01', expenseAcc: '5401-01 — رواتب الإدارة والمالية', bank: 'CIB', iban: 'EG3800190005000000001079005', notes: '', createdAt: '2023-09-01 08:45', updatedAt: '2026-10-20 13:00' },
+      { id: 6, code: 'EMP-1019', name: 'أحمد العتيبي', user: 'a.otaibi@elhamd-erp.eg', title: 'أخصائي مشتريات', dept: 'المشتريات والإمداد', contract: 'مؤقت', status: 'منتهي الخدمة', hireDate: '2022-04-01', endDate: '2026-11-30', email: 'a.otaibi@elhamd-erp.eg', phone: '+20 109 882 1140', nid: '28904010100196', nat: 'سعودي', basic: 11000, housing: 2000, transport: 1000, other: 0, costCenter: 'CC-PROC-01', expenseAcc: '5402-03 — رواتب المشتريات والمستودعات', bank: 'Al Rajhi', iban: 'SA0380000000608010167519', notes: 'انتهاء فترة العقد المؤقت.', createdAt: '2022-04-01 09:00', updatedAt: '2026-11-30 17:00' }
+    ];
+
+    let currentPage = 1;
+    const pageSize = 5;
+    let activeMenuEmpId = null;
+    let editingEmpId = null;
+    let deletingEmpId = null;
+    let drawerEmpId = null;
+
+    function toggleMobileNav() { document.getElementById('mobile-nav').hidden = !document.getElementById('mobile-nav').hidden; }
+
+    function fmtMoney(n) {
+      return Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ج.م';
+    }
+
+    function statusPill(status) {
+      const map = {
+        'على رأس العمل': 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container',
+        'في إجازة': 'bg-light-info-container text-light-on-info-container dark:bg-dark-info-container dark:text-dark-on-info-container',
+        'غير نشط': 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container',
+        'منتهي الخدمة': 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container'
+      };
+      return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full font-label text-label-sm whitespace-nowrap ${map[status] || ''}">${status}</span>`;
+    }
+
+    function setScreenState(state) {
+      document.getElementById('state-ready').hidden = state !== 'ready';
+      document.getElementById('state-loading').hidden = state !== 'loading';
+      document.getElementById('state-empty').hidden = state !== 'empty';
+      document.getElementById('state-error').hidden = state !== 'error';
+    }
+
+    function getFiltered() {
+      const q = document.getElementById('emp-search').value.trim().toLowerCase();
+      const st = document.getElementById('emp-status-filter').value;
+      return employees.filter(e => {
+        const matchSt = st === 'ALL' || e.status === st;
+        const matchQ = !q || e.code.toLowerCase().includes(q) || e.name.toLowerCase().includes(q) || e.title.toLowerCase().includes(q) || e.dept.toLowerCase().includes(q);
+        return matchSt && matchQ;
+      });
+    }
+
+    function renderTable() {
+      const filtered = getFiltered();
+      document.getElementById('emp-count-pill').textContent = `${filtered.length} موظفين`;
+      if (filtered.length === 0) {
+        setScreenState('empty');
+        return;
+      }
+      setScreenState('ready');
+      const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+      if (currentPage > totalPages) currentPage = totalPages;
+      const start = (currentPage - 1) * pageSize;
+      const slice = filtered.slice(start, start + pageSize);
+
+      document.getElementById('emp-page-info').textContent = `عرض ${start + 1}–${start + slice.length} من ${filtered.length} موظفين`;
+      document.getElementById('pg-prev').disabled = currentPage === 1;
+      document.getElementById('pg-next').disabled = currentPage === totalPages;
+      document.getElementById('pg-2').hidden = totalPages < 2;
+
+      const tbody = document.getElementById('emp-tbody');
+      tbody.innerHTML = slice.map(e => {
+        const total = (e.basic || 0) + (e.housing || 0) + (e.transport || 0) + (e.other || 0);
+        const accHtml = e.expenseAcc
+          ? `<span class="font-body text-body-sm">${e.expenseAcc}</span>`
+          : `<span class="font-label text-label-sm text-light-error dark:text-dark-error inline-flex items-center gap-1"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">error</span>غير معيّن</span>`;
+        return `
+          <tr class="hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/60">
+            <td class="p-gutter-md font-mono text-mono-sm whitespace-nowrap" dir="ltr">${e.code}</td>
+            <td class="p-gutter-md font-label text-label-md whitespace-nowrap"><button type="button" onclick="openDrawer(${e.id})" class="hover:underline text-right">${e.name}</button></td>
+            <td class="p-gutter-md whitespace-nowrap">${e.title || '—'}</td>
+            <td class="p-gutter-md whitespace-nowrap">${e.dept || '—'}</td>
+            <td class="p-gutter-md font-mono text-body-sm tabular-nums whitespace-nowrap" dir="ltr">${fmtMoney(total)}</td>
+            <td class="p-gutter-md whitespace-nowrap">${accHtml}</td>
+            <td class="p-gutter-md whitespace-nowrap">${statusPill(e.status)}</td>
+            <td class="p-gutter-md sticky left-0 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-r border-light-outline-variant dark:border-dark-outline-variant text-center">
+              <button type="button" onclick="openRowMenu(event, ${e.id})" aria-label="إجراءات ${e.name}" class="w-9 h-9 rounded inline-flex items-center justify-center hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
+                <span class="material-symbols-outlined text-[20px]">more_vert</span>
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function filterEmployees() { currentPage = 1; renderTable(); }
+    function setPage(p) { currentPage = p; renderTable(); }
+
+    function openRowMenu(ev, id) {
+      ev.stopPropagation();
+      activeMenuEmpId = id;
+      const menu = document.getElementById('row-menu');
+      const rect = ev.currentTarget.getBoundingClientRect();
+      menu.style.top = `${Math.min(window.innerHeight - 140, rect.bottom + 4)}px`;
+      menu.style.left = `${Math.max(12, rect.left)}px`;
+      menu.hidden = false;
+    }
+    document.addEventListener('click', () => { document.getElementById('row-menu').hidden = true; });
+
+    function menuViewDetails() { if (activeMenuEmpId) openDrawer(activeMenuEmpId); }
+    function menuEdit() { if (activeMenuEmpId) openEmpModal(activeMenuEmpId); }
+    function menuDelete() { if (activeMenuEmpId) openDeleteModal(activeMenuEmpId); }
+
+    function showToast(msg) {
+      document.getElementById('emp-toast-text').textContent = msg;
+      document.getElementById('emp-toast').hidden = false;
+    }
+
+    function syncEndDateReq() {
+      const isTerm = document.getElementById('f-status').value === 'منتهي الخدمة';
+      document.getElementById('end-date-star').hidden = !isTerm;
+    }
+
+    function clearFormErrors() {
+      ['err-code', 'err-name', 'err-user', 'err-hire', 'err-end', 'err-basic', 'err-acc'].forEach(id => {
+        document.getElementById(id).hidden = true;
+      });
+    }
+
+    function openEmpModal(id) {
+      editingEmpId = id;
+      clearFormErrors();
+      document.getElementById('emp-modal-title').textContent = id ? 'تعديل بيانات الموظف' : 'إضافة موظف';
+      if (id) {
+        const e = employees.find(x => x.id === id);
+        document.getElementById('f-code').value = e.code;
+        document.getElementById('f-name').value = e.name;
+        document.getElementById('f-user').value = e.user;
+        document.getElementById('f-contract').value = e.contract;
+        document.getElementById('f-status').value = e.status;
+        document.getElementById('f-title').value = e.title;
+        document.getElementById('f-dept').value = e.dept;
+        document.getElementById('f-hire-date').value = e.hireDate;
+        document.getElementById('f-end-date').value = e.endDate;
+        document.getElementById('f-email').value = e.email;
+        document.getElementById('f-phone').value = e.phone;
+        document.getElementById('f-nid').value = e.nid;
+        document.getElementById('f-nat').value = e.nat;
+        document.getElementById('f-basic').value = e.basic;
+        document.getElementById('f-housing').value = e.housing;
+        document.getElementById('f-transport').value = e.transport;
+        document.getElementById('f-other').value = e.other;
+        document.getElementById('f-cost-center').value = e.costCenter;
+        document.getElementById('f-expense-acc').value = e.expenseAcc;
+        document.getElementById('f-bank').value = e.bank;
+        document.getElementById('f-iban').value = e.iban;
+        document.getElementById('f-notes').value = e.notes;
+      } else {
+        document.getElementById('emp-form').reset();
+      }
+      syncEndDateReq();
+      document.getElementById('emp-modal').hidden = false;
+    }
+
+    function closeEmpModal() { document.getElementById('emp-modal').hidden = true; }
+
+    function submitEmpForm(ev) {
+      ev.preventDefault();
+      clearFormErrors();
+      const code = document.getElementById('f-code').value.trim();
+      const name = document.getElementById('f-name').value.trim();
+      const user = document.getElementById('f-user').value.trim();
+      const status = document.getElementById('f-status').value;
+      const hireDate = document.getElementById('f-hire-date').value;
+      const endDate = document.getElementById('f-end-date').value;
+      const basic = document.getElementById('f-basic').value;
+      const expenseAcc = document.getElementById('f-expense-acc').value.trim();
+
+      let valid = true;
+      if (!code) { document.getElementById('err-code').hidden = false; valid = false; }
+      if (!name) { document.getElementById('err-name').hidden = false; valid = false; }
+      if (!user) { document.getElementById('err-user').hidden = false; valid = false; }
+      if (!hireDate) { document.getElementById('err-hire').hidden = false; valid = false; }
+      if (status === 'منتهي الخدمة' && !endDate) { document.getElementById('err-end').hidden = false; valid = false; }
+      if (basic === '' || Number(basic) < 0) { document.getElementById('err-basic').hidden = false; valid = false; }
+      if (!expenseAcc) { document.getElementById('err-acc').hidden = false; valid = false; }
+      if (!valid) return;
+
+      document.getElementById('save-spinner').hidden = false;
+      document.getElementById('save-btn-text').textContent = 'جاري الحفظ...';
+      document.getElementById('btn-save-emp').disabled = true;
+
+      setTimeout(() => {
+        const payload = {
+          code, name, user,
+          contract: document.getElementById('f-contract').value,
+          status,
+          title: document.getElementById('f-title').value.trim(),
+          dept: document.getElementById('f-dept').value.trim(),
+          hireDate, endDate,
+          email: document.getElementById('f-email').value.trim(),
+          phone: document.getElementById('f-phone').value.trim(),
+          nid: document.getElementById('f-nid').value.trim(),
+          nat: document.getElementById('f-nat').value.trim(),
+          basic: Number(basic),
+          housing: Number(document.getElementById('f-housing').value || 0),
+          transport: Number(document.getElementById('f-transport').value || 0),
+          other: Number(document.getElementById('f-other').value || 0),
+          costCenter: document.getElementById('f-cost-center').value.trim(),
+          expenseAcc,
+          bank: document.getElementById('f-bank').value.trim(),
+          iban: document.getElementById('f-iban').value.trim(),
+          notes: document.getElementById('f-notes').value.trim(),
+          updatedAt: '2026-12-20 08:40'
+        };
+        if (editingEmpId) {
+          const idx = employees.findIndex(x => x.id === editingEmpId);
+          employees[idx] = { ...employees[idx], ...payload };
+          showToast(`تم تحديث بيانات الموظف "${name}" بنجاح.`);
+        } else {
+          employees.unshift({ id: Date.now(), ...payload, createdAt: '2026-12-20 08:40' });
+          showToast(`تمت إضافة الموظف "${name}" بنجاح.`);
+        }
+        document.getElementById('save-spinner').hidden = true;
+        document.getElementById('save-btn-text').textContent = 'حفظ';
+        document.getElementById('btn-save-emp').disabled = false;
+        closeEmpModal();
+        renderTable();
+      }, 350);
+    }
+
+    function openDeleteModal(id) {
+      deletingEmpId = id;
+      const e = employees.find(x => x.id === id);
+      document.getElementById('del-emp-name').textContent = e.name;
+      document.getElementById('del-emp-code').textContent = e.code;
+      const isActive = e.status === 'على رأس العمل';
+      document.getElementById('del-active-block').hidden = !isActive;
+      document.getElementById('btn-confirm-del').disabled = isActive;
+      document.getElementById('delete-modal').hidden = false;
+    }
+    function closeDeleteModal() { document.getElementById('delete-modal').hidden = true; deletingEmpId = null; }
+    function confirmDelete() {
+      const idx = employees.findIndex(x => x.id === deletingEmpId);
+      if (idx > -1) {
+        const removed = employees.splice(idx, 1)[0];
+        showToast(`تم حذف سجل الموظف "${removed.name}" (يمكن استعادته لاحقاً).`);
+      }
+      closeDeleteModal();
+      renderTable();
+    }
+
+    function openDrawer(id) {
+      drawerEmpId = id;
+      const e = employees.find(x => x.id === id);
+      const total = (e.basic || 0) + (e.housing || 0) + (e.transport || 0) + (e.other || 0);
+      document.getElementById('drawer-title').textContent = e.name;
+      document.getElementById('drw-code-sub').textContent = e.code;
+      document.getElementById('drw-code').textContent = e.code;
+      document.getElementById('drw-name').textContent = e.name;
+      document.getElementById('drw-user').textContent = e.user;
+      document.getElementById('drw-title').textContent = e.title || '—';
+      document.getElementById('drw-dept').textContent = e.dept || '—';
+      document.getElementById('drw-contract').textContent = e.contract;
+      document.getElementById('drw-status').innerHTML = statusPill(e.status);
+      document.getElementById('drw-hire').textContent = e.hireDate;
+      document.getElementById('drw-end').textContent = e.endDate || '—';
+      document.getElementById('drw-basic').textContent = fmtMoney(e.basic);
+      document.getElementById('drw-housing').textContent = fmtMoney(e.housing);
+      document.getElementById('drw-transport').textContent = fmtMoney(e.transport);
+      document.getElementById('drw-other').textContent = fmtMoney(e.other);
+      document.getElementById('drw-total').textContent = fmtMoney(total);
+      document.getElementById('drw-acc').innerHTML = e.expenseAcc
+        ? `<span class="font-body">${e.expenseAcc}</span>`
+        : `<span class="font-label text-label-sm text-light-error dark:text-dark-error">غير معيّن</span>`;
+      document.getElementById('drw-created').textContent = e.createdAt;
+      document.getElementById('drw-updated').textContent = e.updatedAt;
+      document.getElementById('details-drawer').hidden = false;
+    }
+    function closeDrawer() { document.getElementById('details-drawer').hidden = true; }
+    function editFromDrawer() {
+      const id = drawerEmpId;
+      closeDrawer();
+      if (id) openEmpModal(id);
+    }
+
+    renderTable();
+  </script>
+
+
+</body></html>

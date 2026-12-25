@@ -25,9 +25,14 @@ vi.mock('../AuthorizationService', () => ({
 
 vi.mock('firebase/firestore', () => {
   function genId() { mockStore.docCounter++; return `mock-${mockStore.docCounter}`; }
-  function matches(v: Record<string, unknown>, cs: { field: string; op: string; value: unknown }[]) {
+  function matches(v: Record<string, unknown>, cs: { field: string; op: string; value: unknown }[], docId?: string) {
     for (const c of cs) {
-      if (c.op === '==') { if (v[c.field] !== c.value) return false; }
+      if (c.field === '__name__') {
+        // documentId() queries compare against the document key, not a field.
+        if (c.op === 'in' && !(c.value as unknown[]).includes(docId)) return false;
+        if (c.op === '==' && docId !== c.value) return false;
+      }
+      else if (c.op === '==') { if (v[c.field] !== c.value) return false; }
       else if (c.op === 'in') { if (!(c.value as unknown[]).includes(v[c.field])) return false; }
     }
     return true;
@@ -46,7 +51,7 @@ vi.mock('firebase/firestore', () => {
       const qObj = q as Record<string, unknown>; const colName = (qObj.col as string) || (qObj.collectionName as string);
       const cs = (qObj.constraints as { field: string; op: string; value: unknown }[]) ?? [];
       const colData = mockStore.data[colName]; if (!colData) return { docs: [], size: 0, forEach: () => {} };
-      let entries = Object.entries(colData); if (cs.length) entries = entries.filter(([, d]) => matches(d as Record<string, unknown>, cs));
+      let entries = Object.entries(colData); if (cs.length) entries = entries.filter(([id, d]) => matches(d as Record<string, unknown>, cs, id));
       const docs = entries.map(([id, d]) => ({ id, data: () => { const { id: _id, ...rest } = d; return rest; } }));
       return { docs, size: docs.length, forEach: (fn: (d: unknown) => void) => docs.forEach(fn) };
     }),
@@ -67,6 +72,7 @@ vi.mock('firebase/firestore', () => {
       return { col: colRef.id, collectionName: colRef.id, constraints: parsed };
     }),
     where: vi.fn((f: string, o: string, v: unknown) => ({ field: f, op: o, value: v })),
+    documentId: vi.fn(() => '__name__'),
     orderBy: vi.fn(() => ({})), limit: vi.fn(() => ({})), startAfter: vi.fn(() => ({})),
     serverTimestamp: vi.fn(() => mockTimestamp),
     Timestamp: { now: vi.fn(() => mockTimestamp), fromDate: vi.fn((d: Date) => ({ toDate: () => d, valueOf: () => d.getTime() })) },
@@ -107,6 +113,10 @@ function seedBase(cycleCountDays?: { A?: number; B?: number; C?: number }) {
     'prod-b': { id: 'prod-b', code: 'B', name: 'Mid', abcClass: 'B', createdAt: mockTimestamp, updatedAt: mockTimestamp },
     'prod-c': { id: 'prod-c', code: 'C', name: 'Slow', createdAt: mockTimestamp, updatedAt: mockTimestamp },
     'prod-fresh': { id: 'prod-fresh', code: 'F', name: 'Fresh', abcClass: 'A', createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
+  // Parent doc the stocktake guards require.
+  mockStore.data[COLLECTIONS.WAREHOUSES] = {
+    'wh-1': { id: 'wh-1', name: 'Main WH', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   const level = (id: string, productId: string, lastCountedAt?: unknown) => ({
     id, productId, warehouseId: 'wh-1', productName: productId, productCode: productId,
@@ -167,7 +177,7 @@ describe('ABC cycle counting', () => {
       { productId: 'prod-c', countedQty: 10 },
     ]);
     const approver = { ...mockAuthCtx, userId: 'user-2', userEmail: 'u2@t.com' };
-    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approver);
+    vi.mocked(AuthorizationService.requireAllPermissions).mockResolvedValueOnce(approver);
     await service.approveStocktake(take.id);
 
     // Zero-variance lines still refresh lastCountedAt

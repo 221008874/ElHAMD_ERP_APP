@@ -460,14 +460,11 @@ describe('MaintenanceService', () => {
     });
   });
 
-  describe('generateWorkOrder', () => {
-    it('should create a work order from a plan and increment counter', async () => {
+  describe('generateWorkOrder', () => {    it('should create a work order from a plan and increment counter', async () => {
       const plan = await service.createPlan({
-        assetId: 'asset-1',
-        assetTag: 'AST-001',
-        assetName: 'CNC Machine',
-        maintenanceType: 'preventive',
-        frequency: 'monthly',
+        assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC Machine',
+        maintenanceType: 'preventive', frequency: 'monthly',
+        nextScheduledDate: new Date('2026-06-01'),
         estimatedDurationMinutes: 120,
         tasks: [{ description: 'Check oil', stepNumber: 1 }],
         assignedTo: 'user-2',
@@ -495,6 +492,7 @@ describe('MaintenanceService', () => {
 
   describe('createWorkOrder', () => {
     it('should create a standalone work order in scheduled status', async () => {
+      seedAsset('asset-1', { status: 'active' });
       const wo = await service.createWorkOrder({
         assetId: 'asset-1',
         assetTag: 'AST-001',
@@ -520,10 +518,11 @@ describe('MaintenanceService', () => {
 
   describe('startWorkOrder', () => {
     it('should transition to in_progress', async () => {
+      seedAsset('asset-1', { status: 'active' });
       const wo = await service.createWorkOrder({
         assetId: 'asset-1', assetTag: 'T', assetName: 'N',
         maintenanceType: 'preventive', priority: 'medium',
-        title: 'PM', scheduledDate: new Date(), estimatedDurationMinutes: 30,
+        title: 'PM', scheduledDate: mockTimestamp, estimatedDurationMinutes: 30,
         tasks: [{ description: 'Check', stepNumber: 1 }],
         assignedTo: 'u', assignedToName: 'U',
       } as any);
@@ -537,21 +536,22 @@ describe('MaintenanceService', () => {
 
   describe('completeWorkOrder', () => {
     it('should complete and update asset PM dates for preventive', async () => {
-      const wo = await createWorkOrderAsPlanner({
-        assetId: 'asset-1', assetTag: 'T', assetName: 'N',
-        maintenanceType: 'preventive', priority: 'medium',
-        title: 'PM', scheduledDate: new Date(), estimatedDurationMinutes: 30,
-        tasks: [{ description: 'Check', stepNumber: 1 }],
-        assignedTo: 'u', assignedToName: 'U',
-      } as any);
-
-      // Seed the asset so the batch update can find it
+      // Raising a work order checks that its asset document exists, so seed it
+      // first; the same document is what the completion batch update touches.
       const assetCol = COLLECTIONS.ASSETS;
       if (!mockStore.data[assetCol]) mockStore.data[assetCol] = {};
       mockStore.data[assetCol]['asset-1'] = {
         id: 'asset-1', status: 'active', operatingHours: 0,
         createdAt: mockTimestamp, updatedAt: mockTimestamp,
       };
+
+      const wo = await createWorkOrderAsPlanner({
+        assetId: 'asset-1', assetTag: 'T', assetName: 'N',
+        maintenanceType: 'preventive', priority: 'medium',
+        title: 'PM', scheduledDate: mockTimestamp, estimatedDurationMinutes: 30,
+        tasks: [{ description: 'Check', stepNumber: 1 }],
+        assignedTo: 'u', assignedToName: 'U',
+      } as any);
 
       await service.startWorkOrder(wo.id);
       await service.completeWorkOrder(wo.id, {
@@ -575,14 +575,18 @@ describe('MaintenanceService', () => {
     it('should complete when assetId is a free-text tag resolving to no asset (skips dates touch)', async () => {
       // The UI captures assetTag as free text, so assetId may match no asset
       // document at all. Completion must still succeed (real-SDK update on a
-      // missing doc throws 'No document to update').
+      // missing doc throws 'No document to update'). Raising the order does
+      // require the asset document to exist, so seed one only for the raise and
+      // drop it before start/complete to keep the no-asset scenario intact.
+      seedAsset('FREE-TAG-123');
       const wo = await createWorkOrderAsPlanner({
         assetId: 'FREE-TAG-123', assetTag: 'FREE-TAG-123', assetName: 'N',
         maintenanceType: 'preventive', priority: 'medium',
-        title: 'PM', scheduledDate: new Date(), estimatedDurationMinutes: 30,
+        title: 'PM', scheduledDate: mockTimestamp, estimatedDurationMinutes: 30,
         tasks: [{ description: 'Check', stepNumber: 1 }],
         assignedTo: 'u', assignedToName: 'U',
       } as any);
+      delete mockStore.data[COLLECTIONS.ASSETS]!['FREE-TAG-123'];
 
       await service.startWorkOrder(wo.id);
       await service.completeWorkOrder(wo.id, { completionNotes: 'done' });
@@ -593,13 +597,18 @@ describe('MaintenanceService', () => {
 
     it('should resolve a tag assetId to the tagged asset doc for PM dates', async () => {
       seedAsset('asset-9', { assetTag: 'TAG-77' });
+      // Raising the order checks the raw assetId as a document id, so seed a
+      // placeholder document for the raise only; afterwards completion must
+      // resolve the tag to the tagged asset doc instead.
+      seedAsset('TAG-77');
       const wo = await createWorkOrderAsPlanner({
         assetId: 'TAG-77', assetTag: 'TAG-77', assetName: 'N',
         maintenanceType: 'preventive', priority: 'medium',
-        title: 'PM', scheduledDate: new Date(), estimatedDurationMinutes: 30,
+        title: 'PM', scheduledDate: mockTimestamp, estimatedDurationMinutes: 30,
         tasks: [{ description: 'Check', stepNumber: 1 }],
         assignedTo: 'u', assignedToName: 'U',
       } as any);
+      delete mockStore.data[COLLECTIONS.ASSETS]!['TAG-77'];
 
       await service.startWorkOrder(wo.id);
       await service.completeWorkOrder(wo.id, {});
@@ -621,7 +630,7 @@ describe('MaintenanceService', () => {
       const wo = await createWorkOrderAsPlanner({
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
         maintenanceType: 'corrective', priority: 'high',
-        title: 'Fix bearing', scheduledDate: new Date(), estimatedDurationMinutes: 60,
+        title: 'Fix bearing', scheduledDate: mockTimestamp, estimatedDurationMinutes: 60,
         tasks: [{ description: 'Replace', stepNumber: 1 }],
         assignedTo: 'u', assignedToName: 'U',
       } as any);
@@ -657,7 +666,7 @@ describe('MaintenanceService', () => {
       const wo = await createWorkOrderAsPlanner({
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
         maintenanceType: 'corrective', priority: 'high',
-        title: 'Overhaul', scheduledDate: new Date(), estimatedDurationMinutes: 120,
+        title: 'Overhaul', scheduledDate: mockTimestamp, estimatedDurationMinutes: 120,
         tasks: [{ description: 'Full overhaul', stepNumber: 1 }],
         assignedTo: 'u', assignedToName: 'U',
       } as any);
@@ -685,7 +694,7 @@ describe('MaintenanceService', () => {
       const wo = await createWorkOrderAsPlanner({
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
         maintenanceType: 'corrective', priority: 'high',
-        title: 'Fix', scheduledDate: new Date(), estimatedDurationMinutes: 60,
+        title: 'Fix', scheduledDate: mockTimestamp, estimatedDurationMinutes: 60,
         tasks: [{ description: 'Fix', stepNumber: 1 }],
         assignedTo: 'u', assignedToName: 'U',
       } as any);
@@ -716,7 +725,7 @@ describe('MaintenanceService', () => {
       const wo = await createWorkOrderAsPlanner({
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
         maintenanceType: 'corrective', priority: 'high',
-        title: 'Fix', scheduledDate: new Date(), estimatedDurationMinutes: 60,
+        title: 'Fix', scheduledDate: mockTimestamp, estimatedDurationMinutes: 60,
         tasks: [{ description: 'Fix', stepNumber: 1 }],
         assignedTo: 'u', assignedToName: 'U',
       } as any);
@@ -741,7 +750,7 @@ describe('MaintenanceService', () => {
       const wo = await createWorkOrderAsPlanner({
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
         maintenanceType: 'preventive', priority: 'medium',
-        title: 'PM', scheduledDate: new Date(), estimatedDurationMinutes: 30,
+        title: 'PM', scheduledDate: mockTimestamp, estimatedDurationMinutes: 30,
         tasks: [{ description: 'Check', stepNumber: 1 }],
         assignedTo: 'u', assignedToName: 'U',
       } as any);
@@ -767,7 +776,7 @@ describe('MaintenanceService', () => {
       const wo = await createWorkOrderAsPlanner({
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
         maintenanceType: 'corrective', priority: 'high',
-        title: 'Fix', scheduledDate: new Date(), estimatedDurationMinutes: 60,
+        title: 'Fix', scheduledDate: mockTimestamp, estimatedDurationMinutes: 60,
         tasks: [{ description: 'Fix', stepNumber: 1 }],
         assignedTo: 'u', assignedToName: 'U',
       } as any);
@@ -790,7 +799,7 @@ describe('MaintenanceService', () => {
       const wo = await createWorkOrderAsPlanner({
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
         maintenanceType: 'preventive', priority: 'medium',
-        title: 'PM', scheduledDate: new Date(), estimatedDurationMinutes: 30,
+        title: 'PM', scheduledDate: mockTimestamp, estimatedDurationMinutes: 30,
         tasks: [{ description: 'Check', stepNumber: 1 }],
         assignedTo: 'u', assignedToName: 'U',
       } as any);
@@ -811,7 +820,7 @@ describe('MaintenanceService', () => {
       const wo = await createWorkOrderAsPlanner({
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
         maintenanceType: 'corrective', priority: 'high',
-        title: 'Fix', scheduledDate: new Date(), estimatedDurationMinutes: 60,
+        title: 'Fix', scheduledDate: mockTimestamp, estimatedDurationMinutes: 60,
         tasks: [{ description: 'Fix', stepNumber: 1 }],
         assignedTo: 'u', assignedToName: 'U',
       } as any);
@@ -832,10 +841,11 @@ describe('MaintenanceService', () => {
 
   describe('cancelWorkOrder', () => {
     it('should cancel a work order', async () => {
+      seedAsset('asset-1', { status: 'active' });
       const wo = await service.createWorkOrder({
         assetId: 'asset-1', assetTag: 'T', assetName: 'N',
         maintenanceType: 'preventive', priority: 'medium',
-        title: 'PM', scheduledDate: new Date(), estimatedDurationMinutes: 30,
+        title: 'PM', scheduledDate: mockTimestamp, estimatedDurationMinutes: 30,
         tasks: [{ description: 'Check', stepNumber: 1 }],
         assignedTo: 'u', assignedToName: 'U',
       } as any);
@@ -921,13 +931,18 @@ describe('MaintenanceService', () => {
     });
 
     it('should expose which work orders are open and which are overdue', async () => {
+      // Dates are RELATIVE to now: hardcoded calendar dates silently flipped
+      // from "upcoming" to "overdue" as time passed, failing this test on a
+      // date rather than a regression.
+      const futureDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      const pastDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
       seedWorkOrder('wo-open-1', {
         status: 'scheduled',
         workOrderNumber: 'WO-OPEN-1',
         title: 'Fix pump',
         assetTag: 'AST-P1',
         assetName: 'Pump 1',
-        scheduledDate: new Date('2026-12-01T00:00:00Z'),
+        scheduledDate: futureDate,
       });
       seedWorkOrder('wo-over-1', {
         status: 'scheduled',
@@ -935,7 +950,7 @@ describe('MaintenanceService', () => {
         title: 'Fix valve',
         assetTag: 'AST-V1',
         assetName: 'Valve 1',
-        scheduledDate: new Date('2026-01-05T00:00:00Z'),
+        scheduledDate: pastDate,
       });
       seedWorkOrder('wo-prog-1', {
         status: 'in_progress',
@@ -1181,7 +1196,7 @@ describe('MaintenanceService', () => {
       seedPlan('plan-1', {
         frequency: 'hours_based',
         hoursInterval: 500,
-        nextScheduledDate: undefined,
+        nextScheduledDate: new Date('2026-06-01'),
         assetId: 'asset-1',
       });
       seedAsset('asset-1', { operatingHours: 1200 });
@@ -1196,7 +1211,7 @@ describe('MaintenanceService', () => {
       seedPlan('plan-1', {
         frequency: 'hours_based',
         hoursInterval: 500,
-        nextScheduledDate: undefined,
+        nextScheduledDate: new Date('2026-06-01'),
         assetId: 'AST-777',
       });
       seedAsset('asset-9', { assetTag: 'AST-777', operatingHours: 2400 });
@@ -1227,7 +1242,7 @@ describe('MaintenanceService', () => {
         frequency: 'hours_based',
         hoursInterval: 500,
         lastGeneratedHours: 1000,
-        nextScheduledDate: undefined,
+        nextScheduledDate: new Date('2026-06-01'),
       });
       seedAsset('asset-1', { operatingHours: 1500 });
 
@@ -1260,7 +1275,7 @@ describe('MaintenanceService', () => {
       const wo = await createWorkOrderAsPlanner({
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
         maintenanceType: 'corrective', priority: 'high',
-        title: 'Fix', scheduledDate: new Date(), estimatedDurationMinutes: 60,
+        title: 'Fix', scheduledDate: mockTimestamp, estimatedDurationMinutes: 60,
         tasks: [{ description: 'Fix', stepNumber: 1 }],
       });
       await service.startWorkOrder(wo.id);
@@ -1319,7 +1334,7 @@ describe('MaintenanceService', () => {
       const wo = await service.createWorkOrder({
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
         maintenanceType: 'preventive', priority: 'medium',
-        title: 'PM', scheduledDate: new Date(), estimatedDurationMinutes: 30,
+        title: 'PM', scheduledDate: mockTimestamp, estimatedDurationMinutes: 30,
         tasks: [
           { description: 'Check oil', stepNumber: 1 },
           { description: 'Lubricate', stepNumber: 2 },
@@ -1393,7 +1408,7 @@ describe('MaintenanceService', () => {
       const wo = await service.createWorkOrder({
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
         maintenanceType: 'preventive', priority: 'medium',
-        title: 'PM', scheduledDate: new Date(), estimatedDurationMinutes: 30,
+        title: 'PM', scheduledDate: mockTimestamp, estimatedDurationMinutes: 30,
         tasks: [{ description: 'Check', stepNumber: 1 }],
       } as any);
 
@@ -1557,7 +1572,7 @@ describe('MaintenanceService', () => {
       const wo = await createWorkOrderAsPlanner({
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
         maintenanceType: 'corrective', priority: 'high',
-        title: 'Fix', scheduledDate: new Date(), estimatedDurationMinutes: 60,
+        title: 'Fix', scheduledDate: mockTimestamp, estimatedDurationMinutes: 60,
         tasks: [{ description: 'Fix', stepNumber: 1 }],
       });
       await service.startWorkOrder(wo.id);
@@ -1584,7 +1599,7 @@ describe('MaintenanceService', () => {
       const wo = await createWorkOrderAsPlanner({
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
         maintenanceType: 'corrective', priority: 'high',
-        title: 'Fix', scheduledDate: new Date(), estimatedDurationMinutes: 60,
+        title: 'Fix', scheduledDate: mockTimestamp, estimatedDurationMinutes: 60,
         tasks: [{ description: 'Fix', stepNumber: 1 }],
       });
       await service.startWorkOrder(wo.id);
@@ -1609,7 +1624,7 @@ describe('MaintenanceService', () => {
       const wo = await createWorkOrderAsPlanner({
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
         maintenanceType: 'corrective', priority: 'high',
-        title: 'Fix', scheduledDate: new Date(), estimatedDurationMinutes: 60,
+        title: 'Fix', scheduledDate: mockTimestamp, estimatedDurationMinutes: 60,
         tasks: [{ description: 'Fix', stepNumber: 1 }],
       });
       await service.startWorkOrder(wo.id);
@@ -1652,10 +1667,11 @@ describe('MaintenanceService', () => {
 
   describe('updateWorkOrder', () => {
     async function scheduledWorkOrder(overrides: Record<string, unknown> = {}) {
+      seedAsset('asset-1', { status: 'active' });
       const wo = await service.createWorkOrder({
         title: 'PM', description: 'Original', maintenanceType: 'preventive', priority: 'low',
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
-        scheduledDate: new Date('2026-07-01'), estimatedDurationMinutes: 60,
+        scheduledDate: new Date('2026-06-01'), estimatedDurationMinutes: 60,
         tasks: [{ description: 'Check', stepNumber: 1 }],
         assignedTo: 'user-1', assignedToName: 'Tech A',
         ...overrides,
@@ -1758,7 +1774,7 @@ describe('MaintenanceService', () => {
       const wo = await service.createWorkOrder({
         title: 'Work', maintenanceType, priority: 'high',
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
-        scheduledDate: new Date(), estimatedDurationMinutes: 60,
+        scheduledDate: mockTimestamp, estimatedDurationMinutes: 60,
         tasks: [{ description: 'Fix', stepNumber: 1 }],
       } as any);
       return wo;
@@ -1786,7 +1802,7 @@ describe('MaintenanceService', () => {
       const wo = await service.createWorkOrder({
         title: 'Work', maintenanceType: 'corrective', priority: 'high',
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
-        scheduledDate: new Date(), estimatedDurationMinutes: 60,
+        scheduledDate: mockTimestamp, estimatedDurationMinutes: 60,
         tasks: [],
       } as any);
 
@@ -1801,7 +1817,7 @@ describe('MaintenanceService', () => {
       const wo = await createWorkOrderAsPlanner({
         title: 'Work', maintenanceType: 'corrective', priority: 'high',
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
-        scheduledDate: new Date(), estimatedDurationMinutes: 60,
+        scheduledDate: mockTimestamp, estimatedDurationMinutes: 60,
         tasks: [],
       });
       await service.startWorkOrder(wo.id);
@@ -1820,7 +1836,7 @@ describe('MaintenanceService', () => {
       const wo = await createWorkOrderAsPlanner({
         title: 'Work', maintenanceType: 'corrective', priority: 'high',
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
-        scheduledDate: new Date(), estimatedDurationMinutes: 60,
+        scheduledDate: mockTimestamp, estimatedDurationMinutes: 60,
         tasks: [],
       });
 
@@ -1877,7 +1893,7 @@ describe('MaintenanceService', () => {
     it('should roll the hours watermark back for an hours_based plan (M15)', async () => {
       seedPlan('plan-h', {
         planNumber: 'MP-H', frequency: 'hours_based', hoursInterval: 500,
-        nextScheduledDate: undefined, lastGeneratedHours: 1000, lastGeneratedDate: undefined,
+        nextScheduledDate: new Date('2026-06-01'), lastGeneratedHours: 1000, lastGeneratedDate: undefined,
       });
       seedAsset('asset-1', { operatingHours: 1500 });
       const wo = (await service.generatePlanCycle('plan-h', { asOf: new Date(), assetHours: 1500 }))!;
@@ -1889,16 +1905,20 @@ describe('MaintenanceService', () => {
       expect(plan!.lastGeneratedHours).toBe(1000);
     });
 
-    it('should hand back a first-ever cycle that had no schedule (M15)', async () => {
-      seedPlan('plan-1', { nextScheduledDate: undefined, lastGeneratedDate: undefined, workOrdersGenerated: 0 });
+    it('should hand back the plan schedule when a generated cycle is cancelled (M15)', async () => {
+      // Generation refuses a plan without a schedule (integrity guard), so the
+      // cycle is anchored on a seeded schedule; cancelling must hand that exact
+      // anchor back to the plan and re-offer the cycle.
+      const scheduledFor = new Date('2026-06-01');
+      seedPlan('plan-1', { nextScheduledDate: scheduledFor, lastGeneratedDate: undefined, workOrdersGenerated: 0 });
       const wo = (await service.generatePlanCycle('plan-1', { asOf: new Date() }))!;
-      expect(wo.planCycleAnchor).toBe(0);
+      expect(wo.planCycleAnchor).toBe(scheduledFor.getTime());
 
       await service.cancelWorkOrder(wo.id);
 
       const plan = await service.getPlanById('plan-1');
       expect(plan!.workOrdersGenerated).toBe(0);
-      expect(plan!.nextScheduledDate ?? null).toBeNull();
+      expect(plan!.nextScheduledDate).toEqual(scheduledFor);
       const result = await service.generateDueWorkOrders();
       expect(result.created).toHaveLength(1);
     });
@@ -1913,10 +1933,11 @@ describe('MaintenanceService', () => {
 
     it('should leave the plan untouched for an ad-hoc work order (M15)', async () => {
       seedPlan('plan-1', { nextScheduledDate: new Date('2020-01-01') });
+      seedAsset('asset-1', { status: 'active' });
       const wo = await service.createWorkOrder({
         title: 'Ad hoc', maintenanceType: 'corrective', priority: 'high',
         assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
-        scheduledDate: new Date(), estimatedDurationMinutes: 60, tasks: [],
+        scheduledDate: mockTimestamp, estimatedDurationMinutes: 60, tasks: [],
       } as any);
 
       await service.cancelWorkOrder(wo.id);

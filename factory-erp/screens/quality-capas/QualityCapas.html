@@ -1,0 +1,721 @@
+<!DOCTYPE html><html lang="ar" dir="rtl" class="overflow-x-clip"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>الإجراءات التصحيحية والوقائية (CAPA) — ELHAMD ERP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="b17b34dfc7c028c1===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#903F00',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B45309',
+        'light-on-primary-container': '#FFF1EB',
+        'light-secondary': '#006A63',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#99EFE5',
+        'light-on-secondary-container': '#006F67',
+        'light-tertiary': '#56565D',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#6F6E76',
+        'light-on-tertiary-container': '#F4F2FB',
+        'light-error': '#B91C1C',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000B',
+        'light-background': '#FFF8F5',
+        'light-on-background': '#1F1B17',
+        'light-surface': '#FFF8F5',
+        'light-surface-dim': '#E2D8D2',
+        'light-surface-bright': '#FFF8F5',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FCF2EB',
+        'light-surface-container': '#F6ECE6',
+        'light-surface-container-high': '#F0E6E0',
+        'light-surface-container-highest': '#EAE1DA',
+        'light-on-surface': '#1F1B17',
+        'light-surface-variant': '#FADDCE',
+        'light-on-surface-variant': '#564338',
+        'light-outline': '#897267',
+        'light-outline-variant': '#DDC1B3',
+        'light-inverse-surface': '#342F2B',
+        'light-inverse-on-surface': '#F9EFE8',
+        'light-inverse-primary': '#FFB68E',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'light-success': '#006D30',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#95F8A7',
+        'light-on-success-container': '#00210A',
+        'light-warning': '#AC3400',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FFDBD0',
+        'light-on-warning-container': '#390C00',
+        'light-info': '#006399',
+        'light-on-info': '#FFFFFF',
+        'light-info-container': '#CDE5FF',
+        'light-on-info-container': '#001D32',
+        'dark-primary': '#FFB68E',
+        'dark-on-primary': '#532200',
+        'dark-primary-container': '#B45309',
+        'dark-on-primary-container': '#FFF1EB',
+        'dark-secondary': '#80D5CB',
+        'dark-on-secondary': '#003733',
+        'dark-secondary-container': '#007068',
+        'dark-on-secondary-container': '#9AF0E5',
+        'dark-tertiary': '#C7C5CE',
+        'dark-on-tertiary': '#303037',
+        'dark-tertiary-container': '#6F6E76',
+        'dark-on-tertiary-container': '#F4F2FB',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000B',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#17130F',
+        'dark-on-background': '#EAE1DA',
+        'dark-surface': '#17130F',
+        'dark-surface-dim': '#17130F',
+        'dark-surface-bright': '#3E3834',
+        'dark-surface-container-lowest': '#110D0A',
+        'dark-surface-container-low': '#1F1B17',
+        'dark-surface-container': '#231F1B',
+        'dark-surface-container-high': '#2E2925',
+        'dark-surface-container-highest': '#393430',
+        'dark-on-surface': '#EAE1DA',
+        'dark-surface-variant': '#564338',
+        'dark-on-surface-variant': '#DDC1B3',
+        'dark-outline': '#A48C7F',
+        'dark-outline-variant': '#564338',
+        'dark-inverse-surface': '#EAE1DA',
+        'dark-inverse-on-surface': '#342F2B',
+        'dark-inverse-primary': '#9B4500',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+        'dark-success': '#79DB8D',
+        'dark-on-success': '#003916',
+        'dark-success-container': '#005323',
+        'dark-on-success-container': '#95F8A7',
+        'dark-warning': '#FFB59D',
+        'dark-on-warning': '#5D1800',
+        'dark-warning-container': '#832600',
+        'dark-on-warning-container': '#FFDBD0',
+        'dark-info': '#94CCFF',
+        'dark-on-info': '#003352',
+        'dark-info-container': '#004B74',
+        'dark-on-info-container': '#CDE5FF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alexandria"', 'sans-serif'],
+        'headline': ['"Alexandria"', 'sans-serif'],
+        'title': ['"Noto Sans Arabic"', 'sans-serif'],
+        'body': ['"Noto Sans Arabic"', 'sans-serif'],
+        'label': ['"Noto Sans Arabic"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '0px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body min-h-screen flex overflow-x-clip">
+
+  <!-- Canonical App Sidebar -->
+  <aside id="app-sidebar" class="w-[264px] shrink-0 min-h-screen border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low hidden lg:flex flex-col justify-between">
+    <div class="flex flex-col">
+      <div class="h-16 px-gutter-lg flex items-center border-b border-light-outline-variant dark:border-dark-outline-variant">
+        <div class="flex items-center gap-gutter-sm">
+          <div class="w-8 h-8 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center font-headline text-title-md" aria-hidden="true">ح</div>
+          <div>
+            <div class="font-headline text-title-sm text-light-on-surface dark:text-dark-on-surface">ELHAMD ERP</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">v4.2 PLANT</div>
+          </div>
+        </div>
+      </div>
+
+      <nav aria-label="القائمة الرئيسية" class="p-gutter-md flex flex-col gap-gutter-lg">
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الرئيسية</div>
+          <a href="../dashboard/Dashboard.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
+            <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">dashboard</span>
+            <span class="font-body text-body-md">لوحة التحكم</span>
+          </a>
+        </div>
+
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">العمليات التصنيعية</div>
+          <div class="flex flex-col gap-1">
+            <a href="../products/Products.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">dataset</span><span class="font-body text-body-md">البيانات الأساسية</span></a>
+            <a href="../inventory-dashboard/InventoryDashboard.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">inventory_2</span><span class="font-body text-body-md">المخزون</span></a>
+            <a href="../procurement-dashboard/ProcurementDashboard.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">shopping_cart</span><span class="font-body text-body-md">المشتريات</span></a>
+            <a href="../production-dashboard/ProductionDashboard.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">precision_manufacturing</span><span class="font-body text-body-md">الإنتاج</span></a>
+            <a href="../sales-dashboard/SalesDashboard.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">storefront</span><span class="font-body text-body-md">المبيعات</span></a>
+
+            <div class="flex flex-col gap-1 rounded-md bg-light-surface-container/60 dark:bg-dark-surface-container/60 p-1">
+              <a href="../quality-dashboard/QualityDashboard.html" class="flex items-center justify-between px-gutter-sm py-gutter-sm rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary">
+                <span class="flex items-center gap-gutter-sm"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">verified</span><span class="font-label text-label-md">الجودة</span></span>
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">expand_less</span>
+              </a>
+              <div class="flex flex-col gap-0.5 pr-4 border-r border-light-outline-variant dark:border-dark-outline-variant mr-3">
+                <a href="../quality-dashboard/QualityDashboard.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">ملخص الجودة</a>
+                <a href="../quality-ncr/QualityNCR.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">عدم المطابقة (NCR)</a>
+                <a href="#" aria-current="page" class="px-gutter-sm py-1.5 rounded font-label text-label-sm text-light-primary dark:text-dark-primary bg-light-primary/10 dark:bg-dark-primary/15">الإجراءات التصحيحية (CAPA)</a>
+              </div>
+            </div>
+
+            <a href="../maintenance-work-orders/MaintenanceWorkOrders.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">build</span><span class="font-body text-body-md">الأصول والصيانة</span></a>
+          </div>
+        </div>
+
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">المالية والإدارة</div>
+          <div class="flex flex-col gap-1">
+            <a href="../accounting-ledger/AccountingLedger.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">account_balance</span><span class="font-body text-body-md">المحاسبة</span></a>
+            <a href="../production-inventory-report/ProductionInventoryReport.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">analytics</span><span class="font-body text-body-md">التقارير</span></a>
+            <a href="../users-roles/UsersRoles.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">admin_panel_settings</span><span class="font-body text-body-md">المستخدمون والصلاحيات</span></a>
+          </div>
+        </div>
+      </nav>
+    </div>
+
+    <div class="p-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="material-symbols-outlined text-[20px] text-light-secondary dark:text-dark-secondary" aria-hidden="true">shield_person</span>
+        <div>
+          <div class="font-label text-label-sm">دور: مدير المصنع</div>
+          <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">13 / 14 وحدة مفعّلة</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Mobile Drawer -->
+  <div id="mobile-drawer" hidden class="fixed inset-0 z-50 lg:hidden flex">
+    <div class="fixed inset-0 bg-black/50" onclick="toggleMobileNav()"></div>
+    <div class="relative w-[264px] max-w-[85vw] bg-light-surface-container-low dark:bg-dark-surface-container-low min-h-screen p-gutter-md flex flex-col gap-gutter-md z-10">
+      <div class="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-gutter-sm">
+        <span class="font-headline text-title-sm">ELHAMD ERP</span>
+        <button type="button" onclick="toggleMobileNav()" aria-label="إغلاق القائمة" class="w-10 h-10 rounded flex items-center justify-center border border-light-outline-variant dark:border-dark-outline-variant">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+      <nav class="flex flex-col gap-1">
+        <a href="../quality-dashboard/QualityDashboard.html" class="px-gutter-sm py-2 rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container">ملخص الجودة</a>
+        <a href="../quality-ncr/QualityNCR.html" class="px-gutter-sm py-2 rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container">عدم المطابقة (NCR)</a>
+        <a href="#" class="px-gutter-sm py-2 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label">الإجراءات التصحيحية (CAPA)</a>
+      </nav>
+    </div>
+  </div>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex flex-col min-w-0">
+    <!-- 64px Top Bar -->
+    <header class="h-16 px-gutter-xl border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex items-center justify-between gap-gutter-lg sticky top-0 z-20">
+      <div class="flex items-center gap-gutter-sm">
+        <button type="button" onclick="toggleMobileNav()" aria-label="فتح القائمة" class="lg:hidden w-10 h-10 rounded border border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-center">
+          <span class="material-symbols-outlined text-[20px]">menu</span>
+        </button>
+        <nav aria-label="مسار التنقل" class="flex items-center gap-gutter-xs font-label text-label-md flex-wrap">
+          <a href="../dashboard/Dashboard.html" class="text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary">الرئيسية</a>
+          <span class="text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">›</span>
+          <a href="../quality-dashboard/QualityDashboard.html" class="text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary">الجودة</a>
+          <span class="text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">›</span>
+          <span>الإجراءات التصحيحية والوقائية (CAPA)</span>
+        </nav>
+      </div>
+      <div class="flex items-center gap-gutter-md shrink-0">
+        <button type="button" onclick="document.documentElement.classList.toggle(&#39;dark&#39;)" aria-label="تبديل الوضع" class="inline-flex items-center justify-center w-10 h-10 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">contrast</span>
+        </button>
+        <div class="flex items-center gap-gutter-sm pr-gutter-sm border-r border-light-outline-variant dark:border-dark-outline-variant">
+          <div class="w-8 h-8 rounded-full bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container flex items-center justify-center font-label text-label-md">طم</div>
+          <div class="hidden sm:block">
+            <div class="font-label text-label-sm">م. طارق المنصور</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">EMP-1042</div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="p-gutter-xl pb-24 flex flex-col gap-gutter-lg">
+      <!-- Page Header -->
+      <div class="flex flex-wrap items-start justify-between gap-gutter-md">
+        <div>
+          <h1 class="font-headline text-headline-lg">الإجراءات التصحيحية والوقائية (CAPA)</h1>
+          <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">إدارة خطط معالجة الأسباب الجذرية، متابعة بنود التنفيذ، والتحقق من الفعالية قبل الإغلاق</p>
+        </div>
+        <button type="button" onclick="openCreateCapaModal()" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-lg rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add</span>
+          <span>إجراء جديد</span>
+        </button>
+      </div>
+
+      <!-- Status Filter Bar -->
+      <section class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-wrap items-center gap-gutter-xs">
+        <button type="button" onclick="setFilter(&#39;الكل&#39;)" data-filter="الكل" class="filter-chip min-h-10 px-3 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm">الكل</button>
+        <button type="button" onclick="setFilter(&#39;قيد التنفيذ&#39;)" data-filter="قيد التنفيذ" class="filter-chip min-h-10 px-3 rounded-full border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm">قيد التنفيذ</button>
+        <button type="button" onclick="setFilter(&#39;بانتظار التحقق&#39;)" data-filter="بانتظار التحقق" class="filter-chip min-h-10 px-3 rounded-full border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm">بانتظار التحقق</button>
+        <button type="button" onclick="setFilter(&#39;متأخر&#39;)" data-filter="متأخر" class="filter-chip min-h-10 px-3 rounded-full border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm">متأخر</button>
+        <button type="button" onclick="setFilter(&#39;مغلق&#39;)" data-filter="مغلق" class="filter-chip min-h-10 px-3 rounded-full border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm">مغلق</button>
+      </section>
+
+      <!-- Stack of CAPA Cards -->
+      <section id="capa-list" class="flex flex-col gap-gutter-md"></section>
+    </main>
+  </div>
+
+  <!-- Create CAPA Dialog -->
+  <div id="create-capa-modal" hidden class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+    <div class="w-full max-w-2xl rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low shadow-xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="px-gutter-lg py-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+        <h2 class="font-headline text-title-md">إجراء تصحيحي / وقائي جديد (CAPA)</h2>
+        <button type="button" onclick="closeCreateCapaModal()" aria-label="إغلاق" class="w-10 h-10 rounded flex items-center justify-center hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+      <div class="p-gutter-lg overflow-y-auto flex flex-col gap-gutter-md">
+        <div>
+          <label class="block font-label text-label-sm mb-1">ربط بتقرير عدم مطابقة (NCR)</label>
+          <select id="c-ncr" onchange="updateNcrInfo()" class="min-h-10 w-full rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-sm">
+            <option value="NCR-2026-089">NCR-2026-089 — انحراف سماكة لحام جسم الصمام</option>
+            <option value="NCR-2026-092">NCR-2026-092 — تسريب اختبار الضغط الهيدروليكي</option>
+            <option value="NCR-2026-094">NCR-2026-094 — نقص مطابقة خام ستانلس 316L</option>
+          </select>
+          <div id="ncr-info-panel" class="mt-2 p-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-sm"></div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
+          <div>
+            <label class="block font-label text-label-sm mb-1">النوع</label>
+            <select id="c-type" class="min-h-10 w-full rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-sm">
+              <option value="تصحيحي">تصحيحي</option>
+              <option value="وقائي">وقائي</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-label text-label-sm mb-1">الأولوية</label>
+            <select id="c-priority" class="min-h-10 w-full rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-sm">
+              <option value="عالية">عالية</option>
+              <option value="حرجة">حرجة</option>
+              <option value="متوسطة">متوسطة</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-label text-label-sm mb-1">تاريخ الاستحقاق</label>
+            <input id="c-date" type="date" value="2026-12-30" class="min-h-10 w-full rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-mono text-mono-sm" dir="ltr">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+          <div>
+            <label class="block font-label text-label-sm mb-1">المسؤول</label>
+            <input id="c-owner" type="text" value="م. سارة الشاذلي" class="min-h-10 w-full rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-sm">
+          </div>
+          <div>
+            <label class="block font-label text-label-sm mb-1">معايير التحقق من الفعالية</label>
+            <input id="c-criteria" type="text" placeholder="مثال: 0 عيوب في 3 تشغيلات متتالية" class="min-h-10 w-full rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-sm">
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-label text-label-sm mb-1">تحليل السبب الجذري (Root Cause)</label>
+          <textarea id="c-root" rows="2" placeholder="توصيف السبب الجذري للمشكلة..." class="w-full p-2.5 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-sm"></textarea>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="font-label text-label-sm">بنود خطة العمل</label>
+            <button type="button" onclick="addActionField()" class="min-h-10 px-2.5 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm">+ إضافة بند</button>
+          </div>
+          <div id="new-actions-container" class="flex flex-col gap-2"></div>
+        </div>
+      </div>
+      <div class="px-gutter-lg py-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-end gap-gutter-sm bg-light-surface-container-low dark:bg-dark-surface-container">
+        <button type="button" onclick="closeCreateCapaModal()" class="min-h-10 px-4 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md">إلغاء</button>
+        <button type="button" onclick="saveNewCapa()" class="min-h-10 px-5 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md">حفظ الإجراء</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Complete Action Confirm Modal -->
+  <div id="complete-action-modal" hidden class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+    <div class="w-full max-w-md rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low shadow-xl overflow-hidden">
+      <div class="px-gutter-lg py-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+        <h2 class="font-headline text-title-md">تأكيد إكمال البند</h2>
+        <button type="button" onclick="closeCompleteActionModal()" aria-label="إغلاق" class="w-10 h-10 rounded flex items-center justify-center"><span class="material-symbols-outlined text-[20px]">close</span></button>
+      </div>
+      <div id="complete-action-body" class="p-gutter-lg font-body text-body-md"></div>
+      <div class="px-gutter-lg py-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-end gap-gutter-sm bg-light-surface-container-low dark:bg-dark-surface-container">
+        <button type="button" onclick="closeCompleteActionModal()" class="min-h-10 px-4 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md">تراجع</button>
+        <button type="button" onclick="confirmCompleteAction()" class="min-h-10 px-5 rounded bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary font-label text-label-md">تأكيد الإكمال</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Effectiveness Verification Modal -->
+  <div id="verify-modal" hidden class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+    <div class="w-full max-w-md rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low shadow-xl overflow-hidden">
+      <div class="px-gutter-lg py-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+        <h2 class="font-headline text-title-md">التحقق من الفعالية</h2>
+        <button type="button" onclick="closeVerifyModal()" aria-label="إغلاق" class="w-10 h-10 rounded flex items-center justify-center"><span class="material-symbols-outlined text-[20px]">close</span></button>
+      </div>
+      <div class="p-gutter-lg flex flex-col gap-gutter-md">
+        <div>
+          <label class="block font-label text-label-sm mb-1">نتيجة التحقق</label>
+          <select id="verify-result" class="min-h-10 w-full rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-sm">
+            <option value="فعال">فعال — تم حل السبب الجذري</option>
+            <option value="فعال جزئياً">فعال جزئياً — يتطلب متابعة</option>
+            <option value="غير فعال">غير فعال — إعادة فتح</option>
+          </select>
+        </div>
+        <div>
+          <label class="block font-label text-label-sm mb-1">ملاحظات المراجع</label>
+          <textarea id="verify-notes" rows="2" placeholder="نتائج الفحص الميداني..." class="w-full p-2.5 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-sm"></textarea>
+        </div>
+      </div>
+      <div class="px-gutter-lg py-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-end gap-gutter-sm bg-light-surface-container-low dark:bg-dark-surface-container">
+        <button type="button" onclick="closeVerifyModal()" class="min-h-10 px-4 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md">إلغاء</button>
+        <button type="button" onclick="confirmVerify()" class="min-h-10 px-5 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md">اعتماد النتيجة</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Close CAPA Confirm Modal -->
+  <div id="close-capa-modal" hidden class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+    <div class="w-full max-w-md rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low shadow-xl overflow-hidden">
+      <div class="px-gutter-lg py-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+        <h2 class="font-headline text-title-md">إغلاق ملف CAPA</h2>
+        <button type="button" onclick="closeCloseCapaModal()" aria-label="إغلاق" class="w-10 h-10 rounded flex items-center justify-center"><span class="material-symbols-outlined text-[20px]">close</span></button>
+      </div>
+      <div id="close-capa-body" class="p-gutter-lg font-body text-body-md"></div>
+      <div class="px-gutter-lg py-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-end gap-gutter-sm bg-light-surface-container-low dark:bg-dark-surface-container">
+        <button type="button" onclick="closeCloseCapaModal()" class="min-h-10 px-4 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md">تراجع</button>
+        <button type="button" onclick="confirmCloseCapa()" class="min-h-10 px-5 rounded bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary font-label text-label-md">تأكيد الإغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" hidden class="fixed bottom-6 left-6 z-50 px-4 py-3 rounded-md bg-light-on-surface text-light-surface dark:bg-dark-on-surface dark:text-dark-surface shadow-lg font-label text-label-md"></div>
+
+  <script>
+    function toggleMobileNav() {
+      document.getElementById('mobile-drawer').hidden = !document.getElementById('mobile-drawer').hidden;
+    }
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.hidden = false;
+      setTimeout(() => { t.hidden = true; }, 3000);
+    }
+
+    let currentFilter = 'الكل';
+    let targetCapaIdx = null;
+    let targetActionIdx = null;
+
+    const ncrDetails = {
+      'NCR-2026-089': 'الخط: ماكينة لحام CNC-02 · الشدة: حرجة · الصنف: صمام تحكم ستانلس 2 بوصة',
+      'NCR-2026-092': 'الخط: منصة اختبار الضغط · الشدة: عالية · الصنف: مضخة طرد مركزي 5 حصان',
+      'NCR-2026-094': 'المستودع: خامات المعادن · الشدة: متوسطة · المورد: النيل للصلب'
+    };
+
+    const capas = [
+      {
+        id: 'CAPA-2026-014',
+        type: 'تصحيحي',
+        priority: 'حرجة',
+        status: 'قيد التنفيذ',
+        overdue: true,
+        overdueDays: 4,
+        ncr: 'NCR-2026-089',
+        desc: 'معايرة تيار اللحام الآلي واستبدال فوهات الغاز المتآكلة لمنع تذبذب سماكة اللحام في جسم الصمام.',
+        owner: 'م. سارة الشاذلي',
+        targetDate: '2026-12-16',
+        remainingLabel: 'متأخر 4 أيام',
+        actions: [
+          { text: 'إيقاف خط CNC-02 وفحص وحدة التغذية بالغاز', done: true },
+          { text: 'معايرة تيار اللحام وفق مواصفة ISO-3834', done: true },
+          { text: 'إجراء اختبار عينة 15 صمام بالموجات فوق الصوتية', done: false }
+        ]
+      },
+      {
+        id: 'CAPA-2026-015',
+        type: 'وقائي',
+        priority: 'عالية',
+        status: 'بانتظار التحقق',
+        overdue: false,
+        overdueDays: 0,
+        ncr: 'NCR-2026-092',
+        desc: 'تحديث قائمة فحص حلقات الإحكام (O-Rings) قبل التجميع النهائي للمضخات لتفادي تسريب الضغط.',
+        owner: 'م. كريم عبد العزيز',
+        targetDate: '2026-12-26',
+        remainingLabel: 'متبقي 6 أيام',
+        actions: [
+          { text: 'إضافة فحص قياس الشد لحلقات الإحكام عند الاستلام', done: true },
+          { text: 'تدريب فنيي التجميع على عزم الربط المعتمد', done: true }
+        ]
+      },
+      {
+        id: 'CAPA-2026-011',
+        type: 'تصحيحي',
+        priority: 'متوسطة',
+        status: 'مغلق',
+        overdue: false,
+        overdueDays: 0,
+        ncr: 'NCR-2026-076',
+        desc: 'تعديل بطاقة تعريف الدفعات المرفوضة لمنع خلطها مع الرصيد المتاح في مستودع الخامات.',
+        owner: 'أ. محمود حسن',
+        targetDate: '2026-12-05',
+        remainingLabel: 'مغلق بنجاح',
+        actions: [
+          { text: 'تخصيص منطقة حجر صحي مستقلة باللون الأحمر', done: true },
+          { text: 'تحديث إجراءات الاستلام المخزني', done: true }
+        ]
+      }
+    ];
+
+    function setFilter(st) {
+      currentFilter = st;
+      document.querySelectorAll('.filter-chip').forEach(b => {
+        const active = b.dataset.filter === st;
+        b.className = active
+          ? 'filter-chip min-h-10 px-3 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm'
+          : 'filter-chip min-h-10 px-3 rounded-full border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm';
+      });
+      renderCapas();
+    }
+
+    function renderCapas() {
+      const list = capas.map((c, idx) => ({ ...c, idx })).filter(c => {
+        if (currentFilter === 'الكل') return true;
+        if (currentFilter === 'متأخر') return c.overdue && c.status !== 'مغلق';
+        return c.status === currentFilter;
+      });
+
+      document.getElementById('capa-list').innerHTML = list.map(c => {
+        const doneCount = c.actions.filter(a => a.done).length;
+        const totalCount = c.actions.length;
+        const pct = totalCount ? Math.round((doneCount / totalCount) * 100) : 0;
+        const borderCls = c.overdue && c.status !== 'مغلق'
+          ? 'border-light-error dark:border-dark-error'
+          : 'border-light-outline-variant dark:border-dark-outline-variant';
+
+        return `
+          <article class="p-gutter-lg rounded-md border ${borderCls} bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-gutter-md">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-mono text-title-md" dir="ltr">${c.id}</span>
+                <span class="px-2.5 py-0.5 rounded-full bg-light-primary-container text-light-on-primary-container dark:bg-dark-primary-container dark:text-dark-on-primary-container font-label text-label-sm">${c.type}</span>
+                <span class="px-2.5 py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high font-label text-label-sm">أولوية: ${c.priority}</span>
+                <span class="px-2.5 py-0.5 rounded-full ${c.status === 'مغلق' ? 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container' : 'bg-light-info-container text-light-on-info-container dark:bg-dark-info-container dark:text-dark-on-info-container'} font-label text-label-sm">${c.status}</span>
+                ${c.overdue && c.status !== 'مغلق' ? `<span class="px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container font-label text-label-sm">${c.remainingLabel}</span>` : ''}
+              </div>
+              <a href="../quality-ncr/QualityNCR.html" class="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-light-outline-variant dark:border-dark-outline-variant font-mono text-mono-sm text-light-secondary dark:text-dark-secondary" dir="ltr">
+                <span class="material-symbols-outlined text-[16px]">link</span>
+                <span>${c.ncr}</span>
+              </a>
+            </div>
+
+            <p class="font-body text-body-md">${c.desc}</p>
+
+            <!-- Progress -->
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center justify-between font-label text-label-sm">
+                <span>تم ${doneCount} من ${totalCount} إجراءات</span>
+                <span class="font-mono tabular-nums" dir="ltr">${pct}%</span>
+              </div>
+              <div class="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high overflow-hidden">
+                <div class="h-full bg-light-secondary dark:bg-dark-secondary transition-all" style="width: ${pct}%"></div>
+              </div>
+            </div>
+
+            <!-- Action Items -->
+            <div class="flex flex-col gap-2">
+              ${c.actions.map((a, aIdx) => `
+                <div class="p-2.5 rounded border border-light-outline-variant/60 dark:border-dark-outline-variant/60 bg-light-surface-container-low dark:bg-dark-surface-container flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-[18px] ${a.done ? 'text-light-success dark:text-dark-success' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'}">${a.done ? 'check_circle' : 'radio_button_unchecked'}</span>
+                    <span class="font-body text-body-sm ${a.done ? 'line-through text-light-on-surface-variant dark:text-dark-on-surface-variant' : ''}">${a.text}</span>
+                  </div>
+                  ${!a.done && c.status !== 'مغلق' ? `<button type="button" onclick="openCompleteActionModal(${c.idx}, ${aIdx})" class="min-h-10 px-3 rounded bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary font-label text-label-sm shrink-0">إكمال</button>` : ''}
+                </div>
+              `).join('')}
+            </div>
+
+            <!-- Footer Meta & Actions -->
+            <div class="pt-gutter-sm border-t border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-gutter-md">
+              <div class="flex flex-wrap items-center gap-gutter-md font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <span>المسؤول: <strong class="text-light-on-surface dark:text-dark-on-surface">${c.owner}</strong></span>
+                <span>تاريخ الاستحقاق: <strong class="font-mono" dir="ltr">${c.targetDate}</strong></span>
+                <span>${c.remainingLabel}</span>
+              </div>
+              ${c.status !== 'مغلق' ? `
+                <div class="flex flex-wrap items-center gap-2">
+                  <button type="button" onclick="openVerifyModal(${c.idx})" class="min-h-10 px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm hover:bg-light-surface-container dark:hover:bg-dark-surface-container">التحقق من الفعالية</button>
+                  <button type="button" onclick="openCloseCapaModal(${c.idx})" class="min-h-10 px-3 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm">إغلاق</button>
+                </div>
+              ` : ''}
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    function openCreateCapaModal() {
+      updateNcrInfo();
+      document.getElementById('new-actions-container').innerHTML = `
+        <input type="text" class="new-act-input min-h-10 w-full rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-sm" placeholder="البند 1: توصيف الإجراء المطلوب...">
+      `;
+      document.getElementById('create-capa-modal').hidden = false;
+    }
+
+    function closeCreateCapaModal() { document.getElementById('create-capa-modal').hidden = true; }
+
+    function updateNcrInfo() {
+      const val = document.getElementById('c-ncr').value;
+      document.getElementById('ncr-info-panel').textContent = ncrDetails[val] || '';
+    }
+
+    function addActionField() {
+      const container = document.getElementById('new-actions-container');
+      const count = container.querySelectorAll('input').length + 1;
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.className = 'new-act-input min-h-10 w-full rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-sm';
+      inp.placeholder = `البند ${count}: توصيف الإجراء المطلوب...`;
+      container.appendChild(inp);
+    }
+
+    function saveNewCapa() {
+      const actInputs = Array.from(document.querySelectorAll('.new-act-input')).map(i => i.value.trim()).filter(Boolean);
+      const actions = (actInputs.length ? actInputs : ['مراجعة السبب الجذري وتحديث إجراءات التشغيل']).map(t => ({ text: t, done: false }));
+      const newId = 'CAPA-2026-0' + (16 + capas.length);
+      capas.unshift({
+        id: newId,
+        type: document.getElementById('c-type').value,
+        priority: document.getElementById('c-priority').value,
+        status: 'قيد التنفيذ',
+        overdue: false,
+        overdueDays: 0,
+        ncr: document.getElementById('c-ncr').value,
+        desc: document.getElementById('c-root').value.trim() || 'معالجة السبب الجذري وفق خطة الجودة المعتمدة.',
+        owner: document.getElementById('c-owner').value.trim() || 'م. طارق المنصور',
+        targetDate: document.getElementById('c-date').value,
+        remainingLabel: 'متبقي 10 أيام',
+        actions
+      });
+      closeCreateCapaModal();
+      renderCapas();
+      showToast('تم إنشاء الإجراء ' + newId);
+    }
+
+    function openCompleteActionModal(cIdx, aIdx) {
+      targetCapaIdx = cIdx;
+      targetActionIdx = aIdx;
+      document.getElementById('complete-action-body').textContent = `هل تؤكد إكمال البند: "${capas[cIdx].actions[aIdx].text}"؟`;
+      document.getElementById('complete-action-modal').hidden = false;
+    }
+    function closeCompleteActionModal() { document.getElementById('complete-action-modal').hidden = true; }
+    function confirmCompleteAction() {
+      capas[targetCapaIdx].actions[targetActionIdx].done = true;
+      if (capas[targetCapaIdx].actions.every(a => a.done)) {
+        capas[targetCapaIdx].status = 'بانتظار التحقق';
+      }
+      closeCompleteActionModal();
+      renderCapas();
+      showToast('تم إكمال البند بنجاح');
+    }
+
+    function openVerifyModal(cIdx) {
+      targetCapaIdx = cIdx;
+      document.getElementById('verify-modal').hidden = false;
+    }
+    function closeVerifyModal() { document.getElementById('verify-modal').hidden = true; }
+    function confirmVerify() {
+      const res = document.getElementById('verify-result').value;
+      closeVerifyModal();
+      showToast('تم تسجيل نتيجة التحقق: ' + res);
+    }
+
+    function openCloseCapaModal(cIdx) {
+      targetCapaIdx = cIdx;
+      document.getElementById('close-capa-body').innerHTML = `هل تريد إغلاق ملف <strong class="font-mono" dir="ltr">${capas[cIdx].id}</strong> نهائياً بعد التحقق من الفعالية؟`;
+      document.getElementById('close-capa-modal').hidden = false;
+    }
+    function closeCloseCapaModal() { document.getElementById('close-capa-modal').hidden = true; }
+    function confirmCloseCapa() {
+      capas[targetCapaIdx].status = 'مغلق';
+      capas[targetCapaIdx].overdue = false;
+      capas[targetCapaIdx].remainingLabel = 'مغلق بنجاح';
+      closeCloseCapaModal();
+      renderCapas();
+      showToast('تم إغلاق ملف CAPA بنجاح');
+    }
+
+    renderCapas();
+  </script>
+
+
+</body></html>

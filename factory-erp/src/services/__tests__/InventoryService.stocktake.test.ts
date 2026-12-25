@@ -28,9 +28,13 @@ vi.mock('firebase/firestore', () => {
     mockStore.docCounter++;
     return `mock-${mockStore.docCounter}`;
   }
-  function matches(docVal: Record<string, unknown>, constraints: { field: string; op: string; value: unknown }[]) {
+  function matches(docVal: Record<string, unknown>, constraints: { field: string; op: string; value: unknown }[], docId?: string) {
     for (const c of constraints) {
-      if (c.op === '==') {
+      if (c.field === '__name__') {
+        // documentId() queries compare against the document key, not a field.
+        if (c.op === 'in' && !(c.value as unknown[]).includes(docId)) return false;
+        if (c.op === '==' && docId !== c.value) return false;
+      } else if (c.op === '==') {
         if (docVal[c.field] !== c.value) return false;
       } else if (c.op === 'in') {
         if (!(c.value as unknown[]).includes(docVal[c.field])) return false;
@@ -63,7 +67,7 @@ vi.mock('firebase/firestore', () => {
       const colData = mockStore.data[colName];
       if (!colData) return { docs: [], size: 0 };
       let entries = Object.entries(colData);
-      if (constraints.length > 0) entries = entries.filter(([, d]) => matches(d as Record<string, unknown>, constraints));
+      if (constraints.length > 0) entries = entries.filter(([id, d]) => matches(d as Record<string, unknown>, constraints, id));
       return {
         docs: entries.map(([id, d]) => ({ id, data: () => { const { id: _id, ...rest } = d; return rest; } })),
         size: entries.length,
@@ -88,6 +92,7 @@ vi.mock('firebase/firestore', () => {
       return { col: colRef.id, collectionName: colRef.id, constraints: parsed };
     }),
     where: vi.fn((field: string, op: string, value: unknown) => ({ field, op, value })),
+    documentId: vi.fn(() => '__name__'),
     orderBy: vi.fn(() => ({})),
     limit: vi.fn(() => ({})),
     startAfter: vi.fn(() => ({})),
@@ -156,6 +161,45 @@ function seedLevels() {
       createdAt: mockTimestamp, updatedAt: mockTimestamp,
     },
   };
+  // Parent documents the create-time guards now require: an active warehouse
+  // and active product masters for every level in scope.
+  mockStore.data[COLLECTIONS.WAREHOUSES] = {
+    'wh-1': { id: 'wh-1', name: 'Main WH', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
+  mockStore.data[COLLECTIONS.PRODUCTS] = {
+    'prod-1': { id: 'prod-1', name: 'Widget', unit: 'pcs', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'prod-2': { id: 'prod-2', name: 'Gadget', unit: 'pcs', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
+}
+
+function seedAccounting() {
+  mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
+    default: {
+      id: 'default', autoPostEnabled: true, currency: 'EGP',
+      defaultInventoryAccountId: 'acc-inv',
+      defaultInventoryAdjustmentAccountId: 'acc-adj',
+      createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    },
+  };
+  mockStore.data[COLLECTIONS.ACCOUNTS] = {
+    'acc-inv': {
+      id: 'acc-inv', code: '1140', name: 'Inventory', accountType: 'asset',
+      isGroup: false, allowPosting: true, isActive: true, deletedAt: null,
+      createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    },
+    'acc-adj': {
+      id: 'acc-adj', code: '5900', name: 'Inventory Adjustment', accountType: 'expense',
+      isGroup: false, allowPosting: true, isActive: true, deletedAt: null,
+      createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    },
+  };
+  mockStore.data[COLLECTIONS.FISCAL_PERIODS] = {
+    'fp-1': {
+      id: 'fp-1', name: '2026', status: 'open', granularity: 'year',
+      startDate: new Date('2020-01-01'), endDate: new Date('2099-12-31'),
+      createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    },
+  };
 }
 
 describe('stocktake workflow', () => {
@@ -190,7 +234,7 @@ describe('stocktake workflow', () => {
 
     // approve must come from a different user (self-approval guard)
     const approver = { ...mockAuthCtx, userId: 'user-2', userEmail: 'u2@t.com' };
-    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approver);
+    vi.mocked(AuthorizationService.requireAllPermissions).mockResolvedValueOnce(approver);
     await service.approveStocktake(take.id);
 
     const approved = await service.stocktakes.getById(take.id);
@@ -203,6 +247,37 @@ describe('stocktake workflow', () => {
     expect(movements).toHaveLength(1);
     expect((movements[0] as any).referenceType).toBe('stocktake');
     expect((movements[0] as any).quantity).toBe(-2);
+  });
+
+  it('posts the inventory value adjustment to the ledger on approve', async () => {
+    mockStore.data[COLLECTIONS.PRODUCTS]!['prod-1']!.costPrice = 12;
+    mockStore.data[COLLECTIONS.PRODUCTS]!['prod-2']!.costPrice = 3;
+    seedAccounting();
+
+    const take = await service.createStocktake({ warehouseId: 'wh-1' });
+    await service.freezeStocktake(take.id);
+    await service.recordStocktakeCounts(take.id, [
+      { productId: 'prod-1', countedQty: 8 },
+      { productId: 'prod-2', countedQty: 6 },
+    ]);
+    const approver = { ...mockAuthCtx, userId: 'user-2', userEmail: 'u2@t.com' };
+    vi.mocked(AuthorizationService.requireAllPermissions).mockResolvedValueOnce(approver);
+
+    await service.approveStocktake(take.id);
+
+    const entries = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, unknown>[];
+    expect(entries).toHaveLength(1);
+    const entry = entries[0]!;
+    expect(entry.status).toBe('posted');
+    expect(entry.sourceDocumentType).toBe('inventory_adjustment');
+    // prod-1: −2 × 12 = −24, prod-2: +1 × 3 = +3 → net −21 (a loss):
+    // Dr Inventory Adjustment 21 / Cr Inventory 21.
+    expect(entry.lines).toEqual([
+      expect.objectContaining({ accountId: 'acc-adj', debit: 21, credit: 0 }),
+      expect.objectContaining({ accountId: 'acc-inv', debit: 0, credit: 21 }),
+    ]);
+    expect(entry.totalDebit).toBe(21);
+    expect(entry.totalCredit).toBe(21);
   });
 
   it('rejects approve by the creator (self-approval)', async () => {
@@ -252,7 +327,7 @@ describe('stocktake workflow', () => {
     level.quantity = 12;
     level.availableQuantity = 12;
     const approver = { ...mockAuthCtx, userId: 'user-2', userEmail: 'u2@t.com' };
-    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approver);
+    vi.mocked(AuthorizationService.requireAllPermissions).mockResolvedValueOnce(approver);
 
     await expect(service.approveStocktake(take.id)).rejects.toThrow(/stock changed after freeze/i);
 
@@ -277,7 +352,7 @@ describe('stocktake workflow', () => {
     await service.freezeStocktake(take.id);
     await service.recordStocktakeCounts(take.id, [{ productId: 'prod-1', countedQty: 2 }]);
     const approver = { ...mockAuthCtx, userId: 'user-2', userEmail: 'u2@t.com' };
-    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approver);
+    vi.mocked(AuthorizationService.requireAllPermissions).mockResolvedValueOnce(approver);
     await expect(service.approveStocktake(take.id)).rejects.toThrow(/below committed/);
     expect((mockStore.data[COLLECTIONS.STOCK_LEVELS]!['lvl-1'] as any).quantity).toBe(10);
   });
@@ -291,7 +366,7 @@ describe('stocktake workflow', () => {
     await service.freezeStocktake(take2.id);
     await service.recordStocktakeCounts(take2.id, [{ productId: 'prod-1', countedQty: 10 }]);
     const approver = { ...mockAuthCtx, userId: 'user-2', userEmail: 'u2@t.com' };
-    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approver);
+    vi.mocked(AuthorizationService.requireAllPermissions).mockResolvedValueOnce(approver);
     await service.approveStocktake(take2.id);
     await expect(service.cancelStocktake(take2.id)).rejects.toThrow(/approved stocktake/);
   });

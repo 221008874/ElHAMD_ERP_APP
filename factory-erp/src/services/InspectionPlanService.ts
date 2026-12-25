@@ -5,6 +5,8 @@ import type { InspectionPlan, InspectionPlanCreate } from '../types/firebase/ins
 import { documentNumberService } from './DocumentNumberService';
 import { runBusinessBatch } from './TransactionContext';
 import { doc } from 'firebase/firestore';
+import { AuthorizationService } from './AuthorizationService';
+import { Permissions } from '../constants/permissions';
 
 export class InspectionPlanService extends BaseService<InspectionPlan> {
   constructor() {
@@ -12,6 +14,7 @@ export class InspectionPlanService extends BaseService<InspectionPlan> {
   }
 
   async createPlan(data: InspectionPlanCreate, createdBy: string): Promise<InspectionPlan> {
+    await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
     if (!data.name?.trim()) throw new Error('Plan name is required');
     if (!data.checks || data.checks.length === 0) throw new Error('Plan must have at least one check');
     for (const c of data.checks) {
@@ -21,6 +24,10 @@ export class InspectionPlanService extends BaseService<InspectionPlan> {
     const samplingValue = data.samplingValue ?? (samplingMethod === 'full' ? 100 : samplingMethod === 'percent' ? 10 : 1);
     if (samplingMethod === 'percent' && (samplingValue <= 0 || samplingValue > 100)) throw new Error('Sampling percent must be 1-100');
     if (samplingMethod === 'fixed' && !(samplingValue > 0)) throw new Error('Sampling fixed value must be positive');
+
+    if (!data.productId) throw new Error('Product is required');
+    const product = await new BaseService(COLLECTIONS.PRODUCTS).getById(data.productId);
+    if (!product) throw new Error(`Product not found: ${data.productId}`);
 
     const planNumber = await documentNumberService.next('IP');
     return runBusinessBatch({

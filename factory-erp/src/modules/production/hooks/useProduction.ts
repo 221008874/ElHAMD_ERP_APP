@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { productionService } from '../../../services/ProductionService';
+import { productionLotService } from '../../../services/ProductionLotService';
 import { workCenterService } from '../../../services/WorkCenterService';
 import { routingService } from '../../../services/RoutingService';
 import { bomRevisionService } from '../../../services/BomRevisionService';
@@ -48,12 +49,125 @@ export function useOpenOrdersByBom(bomId: string | null) {
   });
 }
 
+// ── تشغيلة (production lots) ─────────────────────────────────────────────────
+
+export interface LotListParams {
+  cursor?: unknown;
+  pageSize?: number;
+  status?: string;
+  search?: string;
+  enabled?: boolean;
+}
+
+export function useLotList(params: LotListParams = {}) {
+  const { enabled, ...rest } = params;
+  return useQuery({
+    queryKey: ['production', 'lots', 'list', rest],
+    queryFn: () => productionLotService.listLots(rest),
+    enabled: enabled ?? true,
+    placeholderData: (prev) => prev,
+  });
+}
+
+/** Open (planned | in_progress) lots for the order-form picker. */
+export function useOpenLots() {
+  return useQuery({
+    queryKey: ['production', 'lots', 'open'],
+    queryFn: async () => {
+      const planned = await productionLotService.listLots({ status: 'planned', pageSize: 100 });
+      const running = await productionLotService.listLots({ status: 'in_progress', pageSize: 100 });
+      return [...planned.data, ...running.data];
+    },
+  });
+}
+
+export function useLotById(lotId: string | null) {
+  return useQuery({
+    queryKey: ['production', 'lots', 'detail', lotId],
+    queryFn: () => productionLotService.getLotById(lotId!),
+    enabled: !!lotId,
+  });
+}
+
+export function useOrdersByLot(lotId: string | null) {
+  return useQuery({
+    queryKey: ['production', 'orders', 'byLot', lotId],
+    queryFn: () => productionLotService.getOrdersByLot(lotId!),
+    enabled: !!lotId,
+  });
+}
+
+function invalidateLotsAndOrders(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: ['production', 'lots'] });
+  queryClient.invalidateQueries({ queryKey: ['production', 'orders'] });
+  queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+}
+
+/**
+ * Stock-affecting production transitions (start reserves components,
+ * short-close/cancel release them, completion consumes and receives) must
+ * refresh the inventory screens too, or they show a stale availability for the
+ * whole staleTime window.
+ */
+function invalidateStock(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: ['stockLevels'] });
+  queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
+  queryClient.invalidateQueries({ queryKey: ['inventory'] });
+}
+
+export function useCreateLot() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: Parameters<typeof productionLotService.createLot>[0]) =>
+      productionLotService.createLot(data),
+    onSuccess: () => invalidateLotsAndOrders(queryClient),
+  });
+}
+
+export function useStartLot() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; issuedQuantities?: Parameters<typeof productionLotService.startLot>[1]; notes?: string }) =>
+      productionLotService.startLot(input.id, input.issuedQuantities, input.notes),
+    onSuccess: () => invalidateLotsAndOrders(queryClient),
+  });
+}
+
+export function useCompleteLot() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => productionLotService.completeLot(id),
+    onSuccess: () => invalidateLotsAndOrders(queryClient),
+  });
+}
+
+export function useCancelLot() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; reason?: string }) => productionLotService.cancelLot(input.id, input.reason),
+    onSuccess: () => invalidateLotsAndOrders(queryClient),
+  });
+}
+
 export function useCreateBom() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { data: Parameters<typeof productionService.createBom>[0]; userId: string; userEmail: string }) =>
       productionService.createBom(input.data),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'boms'] });
+      queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+    },
+  });
+}
+
+export function useUpdateBom() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; data: Parameters<typeof productionService.updateBom>[1] }) =>
+      productionService.updateBom(input.id, input.data),
+    onSuccess: () => {
+      // The dashboard shows BOM counts/active versions, so it is affected too.
       queryClient.invalidateQueries({ queryKey: ['production', 'boms'] });
       queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
     },
@@ -116,6 +230,8 @@ export function useStartProduction() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['production', 'orders'] });
       queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+      // Starting takes the material hold (reservedQuantity on stock levels).
+      invalidateStock(queryClient);
     },
   });
 }
@@ -133,6 +249,8 @@ export function useCompleteProduction() {
       scrapReason?: string;
       reworkQuantity?: number;
       reworkNotes?: string;
+      /** Reason for exceeding the order quantity (requires production:approve). */
+      overproductionReason?: string;
     }) => productionService.completeProduction(
       input.id,
       input.producedQuantity,
@@ -142,6 +260,9 @@ export function useCompleteProduction() {
         scrapReason: input.scrapReason,
         reworkQuantity: input.reworkQuantity,
         reworkNotes: input.reworkNotes,
+        overproductionOverride: input.overproductionReason
+          ? { reason: input.overproductionReason }
+          : undefined,
       },
     ),
     onSuccess: () => {
@@ -162,6 +283,8 @@ export function useShortCloseProductionOrder() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['production', 'orders'] });
       queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+      // Short-close gives the abandoned remainder of the hold back.
+      invalidateStock(queryClient);
     },
   });
 }
@@ -169,11 +292,13 @@ export function useShortCloseProductionOrder() {
 export function useCancelProductionOrder() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { id: string; userId: string; userEmail: string }) =>
-      productionService.cancelProductionOrder(input.id),
+    mutationFn: (input: { id: string; reason?: string; userId: string; userEmail: string }) =>
+      productionService.cancelProductionOrder(input.id, input.reason),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['production', 'orders'] });
       queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+      // Cancel returns the whole material hold to the pool.
+      invalidateStock(queryClient);
     },
   });
 }

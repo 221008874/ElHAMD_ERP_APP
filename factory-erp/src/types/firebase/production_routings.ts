@@ -73,4 +73,43 @@ export interface ProductionRoutingListParams {
   status?: Status;
   limit?: number;
   search?: string;
+  /**
+   * Opaque Firestore cursor for the page to start at. Without it the list can
+   * only ever return the FIRST `limit` rows, so a paginator built on these
+   * params would show "page 1 of 2" and hand back the identical rows forever.
+   */
+  cursor?: unknown;
+}
+
+/**
+ * One active-routing claim held inside a `RoutingActivationClaim` document.
+ * The window is epoch milliseconds so the activation transaction can
+ * overlap-test it as plain data.
+ */
+export interface RoutingActivationClaimEntry {
+  routingId: string;
+  name: string;
+  version: string;
+  fromMs: number;
+  toMs: number;
+}
+
+/**
+ * Contention document that serialises routing activation per product+plant.
+ *
+ * The client SDK cannot run a collection query inside a transaction, so the
+ * "one active routing per product+plant+window" invariant cannot be enforced by
+ * querying `production_routings` from inside `activateRouting`'s transaction.
+ * Every activation for the same product+plant reads and rewrites THIS single
+ * document instead, so Firestore's optimistic concurrency makes two concurrent
+ * activations of overlapping windows impossible: the loser retries, re-reads the
+ * committed claim and fails the overlap test.
+ *
+ * The document id is `${productId}__${plantId ?? 'global'}`.
+ */
+export interface RoutingActivationClaim extends Timestamps {
+  id: string;
+  productId: string;
+  plantId: string | null;
+  claims: RoutingActivationClaimEntry[];
 }

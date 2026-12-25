@@ -1,5 +1,15 @@
 import type { Timestamp } from 'firebase/firestore';
 
+/**
+ * A calendar instant on a document that is both WRITTEN and READ.
+ *
+ * The Firestore SDK accepts a `Date` on write and always returns a
+ * `Timestamp` on read, so a shared document/line type (one shape used by both
+ * the form DTO and the stored record) has to admit both. Consumers must narrow
+ * through `dateCompatibility.tryToMillis` rather than assume one.
+ */
+export type StoredDate = Date | Timestamp;
+
 export interface Timestamps {
   createdAt: Timestamp;
   updatedAt: Timestamp;
@@ -15,7 +25,27 @@ export interface Timestamps {
 
 export type Status = 'active' | 'inactive' | 'draft' | 'archived';
 
-export type OrderStatus = 'draft' | 'pending' | 'approved' | 'processing' | 'partially_delivered' | 'partially_completed' | 'shipped' | 'completed' | 'cancelled';
+/**
+ * Per-domain order lifecycles.
+ *
+ * These used to be ONE shared `OrderStatus` union, so TypeScript happily
+ * allowed a production order in `shipped` or a delivery in
+ * `partially_completed`. Each document type now names only the states its own
+ * state machine (service + firestore.rules) can produce.
+ */
+/** Production order lifecycle (production_orders rules). */
+export type ProductionOrderStatus = 'pending' | 'approved' | 'processing' | 'partially_completed' | 'completed' | 'cancelled';
+/** Sales order lifecycle (sales_orders rules). */
+export type SalesOrderStatus = 'draft' | 'pending' | 'approved' | 'partially_delivered' | 'completed' | 'cancelled';
+/** Delivery lifecycle (deliveries rules). */
+export type DeliveryStatus = 'pending' | 'shipped' | 'completed';
+
+/**
+ * Legacy cross-module union, kept for code that genuinely accepts any order
+ * (document-chain helpers, generic badges). New code should use the
+ * domain-specific alias.
+ */
+export type OrderStatus = ProductionOrderStatus | SalesOrderStatus | DeliveryStatus;
 
 export type TransferStatus = 'draft' | 'approved' | 'completed' | 'cancelled';
 
@@ -53,8 +83,8 @@ export interface LineItem {
   lotNumber?: string;
   /** Unit serial number captured at goods receipt (G01/G02). Optional. */
   serialNumber?: string;
-  /** Expiry date captured at goods receipt. Same type as StockLot.expiryDate (G01/G02). Optional. */
-  expiryDate?: Date;
+  /** Expiry date captured at goods receipt (written as Date, read as Timestamp). Optional. */
+  expiryDate?: StoredDate;
   /** Per-line discount % (0-100). Mirrors CustomerInvoiceLine; absent = 0. */
   discountRate?: number;
   /** Per-line discount amount (takes precedence over discountRate when set). */

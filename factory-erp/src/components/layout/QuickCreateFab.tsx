@@ -4,40 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../stores/authStore';
 import { useTranslation } from '../../i18n';
-
-interface QuickAction {
-  labelKey: string;
-  to: string;
-  permission?: string;
-  icon: string;
-}
-
-const QUICK_ACTIONS: QuickAction[] = [
-  { labelKey: 'quickCreate.newProduct', to: '/master-data/products?create=1', permission: 'products:write', icon: 'package' },
-  { labelKey: 'quickCreate.newCategory', to: '/master-data/categories?create=1', permission: 'categories:write', icon: 'folder' },
-  { labelKey: 'quickCreate.newSupplier', to: '/master-data/suppliers?create=1', permission: 'suppliers:write', icon: 'truck' },
-  { labelKey: 'quickCreate.newCustomer', to: '/master-data/customers?create=1', permission: 'customers:write', icon: 'users' },
-  { labelKey: 'quickCreate.newWarehouse', to: '/master-data/warehouses?create=1', permission: 'warehouses:write', icon: 'building' },
-  { labelKey: 'quickCreate.newLocation', to: '/master-data/locations?create=1', permission: 'locations:write', icon: 'map-pin' },
-  { labelKey: 'quickCreate.newTransfer', to: '/inventory/transfers?create=1', permission: 'inventory:transfer', icon: 'archive' },
-  { labelKey: 'quickCreate.newRequisition', to: '/procurement/requisitions?create=1', permission: 'procurement:write', icon: 'shopping-cart' },
-  { labelKey: 'quickCreate.newPurchaseOrder', to: '/procurement/purchase-orders?create=1', permission: 'procurement:write', icon: 'shopping-cart' },
-  { labelKey: 'quickCreate.newGoodsReceipt', to: '/procurement/goods-receipts?create=1', permission: 'procurement:write', icon: 'shopping-cart' },
-  { labelKey: 'quickCreate.newBom', to: '/production/boms?create=1', permission: 'production:write', icon: 'factory' },
-  { labelKey: 'quickCreate.newProductionOrder', to: '/production/orders?create=1', permission: 'production:write', icon: 'factory' },
-  { labelKey: 'quickCreate.newSalesOrder', to: '/sales/orders', permission: 'sales:write', icon: 'shopping-cart' },
-  { labelKey: 'quickCreate.newDelivery', to: '/sales/deliveries', permission: 'sales:write', icon: 'truck' },
-  { labelKey: 'quickCreate.newQuotation', to: '/sales/quotations?create=1', permission: 'sales:write', icon: 'receipt' },
-  { labelKey: 'quickCreate.newInspection', to: '/quality/inspections?create=1', permission: 'quality:write', icon: 'shield' },
-  { labelKey: 'quickCreate.newNcr', to: '/quality/ncrs?create=1', permission: 'quality:write', icon: 'shield' },
-  { labelKey: 'quickCreate.newCapa', to: '/quality/capas?create=1', permission: 'quality:write', icon: 'shield' },
-  { labelKey: 'quickCreate.newAsset', to: '/assets/list?create=1', permission: 'assets:write', icon: 'wrench' },
-  { labelKey: 'quickCreate.newWorkOrder', to: '/assets/work-orders?create=1', permission: 'assets:write', icon: 'wrench' },
-  { labelKey: 'quickCreate.newSparePart', to: '/assets/spare-parts?create=1', permission: 'assets:write', icon: 'wrench' },
-  { labelKey: 'quickCreate.newDocument', to: '/documents?create=1', permission: 'documents:write', icon: 'file-text' },
-  { labelKey: 'quickCreate.newUser', to: '/users?create=1', permission: 'users:write', icon: 'users' },
-  { labelKey: 'quickCreate.newRole', to: '/roles?create=1', permission: 'roles:write', icon: 'settings' },
-];
+import { QUICK_ACTIONS } from '../../app/quickActions';
 
 export function QuickCreateFab() {
   const [open, setOpen] = useState(false);
@@ -48,7 +15,7 @@ export function QuickCreateFab() {
   const menuRef = useRef<HTMLDivElement>(null);
 
   const allowedActions = QUICK_ACTIONS.filter(
-    (a) => !a.permission || hasPermission(a.permission as never),
+    (a) => !a.permission || hasPermission(a.permission),
   );
 
   const close = useCallback(() => {
@@ -96,7 +63,7 @@ export function QuickCreateFab() {
   if (allowedActions.length === 0) return null;
 
   return (
-    <div className="fixed bottom-6 end-6 z-40">
+    <div className="fixed bottom-6 end-6 z-40 print:hidden">
       {open && (
         <>
           <div className="fixed inset-0 z-40 bg-black/20 backdrop-blur-xs" onClick={close} aria-hidden="true" />
@@ -108,9 +75,9 @@ export function QuickCreateFab() {
             // fixed `min-w-[180px]` overflowed a 320px screen once the inline
             // inset was counted (audit F4). The menu keeps its `position: fixed`
             // parent, so it already escapes any table scroller.
-            className="absolute bottom-16 end-0 z-50 flex max-h-[70dvh] w-max min-w-[180px] max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto rounded-lg border bg-background p-2 shadow-xl animate-in fade-in slide-in-from-bottom-2"
+            className="absolute bottom-16 end-0 z-50 flex max-h-[70dvh] w-max min-w-[180px] max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest p-2 font-warm-body shadow-xl animate-in fade-in slide-in-from-bottom-2 dark:border-dark-outline-variant dark:bg-dark-surface-container"
           >
-            <span className="px-3 py-1 text-xs font-semibold text-muted-foreground">{t('quickCreate.title')}</span>
+            <span className="px-3 py-1 font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{t('quickCreate.title')}</span>
             {allowedActions.map((action) => (
               <button
                 key={action.to}
@@ -122,7 +89,7 @@ export function QuickCreateFab() {
                 }}
                 // `whitespace-nowrap` (audit F4): "أمر شراء جديد" used to wrap to
                 // two lines inside the narrow panel.
-                className="flex items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-start text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                className="flex items-center gap-2 whitespace-nowrap rounded-warm px-3 py-2 text-start font-warm-body text-warm-body-md font-medium text-light-on-surface transition-colors hover:bg-light-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
               >
                 <span className="flex-1">{t(action.labelKey)}</span>
               </button>
@@ -134,7 +101,7 @@ export function QuickCreateFab() {
       <button
         ref={triggerRef}
         onClick={() => setOpen((prev) => !prev)}
-        className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex h-12 w-12 items-center justify-center rounded-full bg-light-primary text-light-on-primary shadow-lg transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40 dark:bg-dark-primary dark:text-dark-on-primary dark:focus-visible:ring-dark-primary/40"
         title={t('quickCreate.title')}
         aria-label={t('quickCreate.title')}
         aria-expanded={open}

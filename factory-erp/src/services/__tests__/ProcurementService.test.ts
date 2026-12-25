@@ -300,6 +300,9 @@ describe('ProcurementService', () => {
     mockStore.docCounter = 0;
     mockStore.calls = [];
     vi.clearAllMocks();
+    mockStore.data[COLLECTIONS.WAREHOUSES] = {
+      'wh-1': { id: 'wh-1', name: 'Main WH', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    };
     seedProducts();
     service = new ProcurementService();
   });

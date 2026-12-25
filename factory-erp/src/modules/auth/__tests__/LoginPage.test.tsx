@@ -70,7 +70,7 @@ describe('LoginPage (firebase-free)', () => {
     fireEvent.change(screen.getByLabelText('كلمة المرور'), {
       target: { value: 'secret123' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'تسجيل الدخول' }));
+    fireEvent.click(screen.getByRole('button', { name: 'تسجيل الدخول إلى النظام' }));
     await waitFor(() => {
       expect(mockLogin).toHaveBeenCalledWith('owner@erp.local', 'secret123');
     });

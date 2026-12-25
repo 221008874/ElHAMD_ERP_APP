@@ -171,6 +171,9 @@ describe('receipt-vs-remaining + backorder + short-close', () => {
     mockStore.data = {};
     mockStore.docCounter = 0;
     vi.clearAllMocks();
+    mockStore.data[COLLECTIONS.WAREHOUSES] = {
+      'wh-1': { id: 'wh-1', name: 'Main WH', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    };
     seedSupplier();
     service = new ProcurementService();
   });
@@ -204,8 +207,8 @@ describe('receipt-vs-remaining + backorder + short-close', () => {
   it('reports backorder remaining after a partial posted GR', async () => {
     // Seed accounting config so postGoodsReceipt can post inline JE
     mockStore.data[COLLECTIONS.ACCOUNTS] = {
-      'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', accountType: 'asset', createdAt: mockTimestamp, updatedAt: mockTimestamp },
-      'acc-ap': { id: 'acc-ap', code: '2110', name: 'AP', accountType: 'liability', createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', accountType: 'asset', allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      'acc-ap': { id: 'acc-ap', code: '2110', name: 'AP', accountType: 'liability', allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
     };
     mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
       default: { id: 'default', autoPostEnabled: true, defaultInventoryAccountId: 'acc-inv', defaultPayablesAccountId: 'acc-ap', createdAt: mockTimestamp, updatedAt: mockTimestamp },

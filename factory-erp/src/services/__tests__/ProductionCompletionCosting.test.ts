@@ -177,7 +177,10 @@ const EXPECTED_COST = 300;
 
 function seedBase(orderOverrides: Record<string, unknown> = {}) {
   mockStore.data[COLLECTIONS.PRODUCTS] = {
-    'prod-rm': { id: 'prod-rm', code: 'RM', name: 'Raw', costPrice: RAW_COST, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    // A2-iii′: `unit` states the unit this product is STOCKED in. It must match
+    // the BOM line's `unit` below, since the BOM quantity is consumed against
+    // this product's stock. The unit guard refuses completion when they differ.
+    'prod-rm': { id: 'prod-rm', code: 'RM', name: 'Raw', costPrice: RAW_COST, unit: 'pcs', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   mockStore.data[COLLECTIONS.BOMS] = {
     'bom-1': {
@@ -259,14 +262,29 @@ describe('production completion costing', () => {
     await service.completeProduction('order-1', 8, 'wh-1', { scrapQuantity: 2, scrapReason: 'cracked housing' });
 
     const order = await service.productionOrders.getById('order-1');
+    // F1 still relieves the FULL consumed material (good + scrap) from the
+    // warehouse — that is the figure the stock movement and the BOM roll-up
+    // report, and it is why the scrap share is expensed separately rather than
+    // deducted here.
     expect(order!.totalMaterialCost).toBe(100);
     expect(amountsByType('material_issue')).toEqual([100]);
     expect(levelQty('prod-rm')).toBe(1000 - 20);
+    // Only GOOD units enter finished goods.
     expect(levelQty('prod-fg')).toBe(8);
 
-    expect(order!.totalProductionCost).toBe(100 + ORDER_LABOR + ORDER_OVERHEAD);
-    expect(amountsByType('finished_goods_receipt')).toEqual([280]);
-    expect(order!.unitCost).toBe(35);
+    // The scrap share (2 of 10 consumed units = 20 of the 100) is expensed to
+    // the scrap account, NOT capitalised into finished goods. Capitalising it
+    // would carry the value of 2 destroyed units into inventory and only
+    // release the loss whenever the surviving 8 happened to sell.
+    expect(order!.scrapMaterialCost).toBe(20);
+    expect(amountsByType('production_scrap')).toEqual([20]);
+    // Conversion cost is booked on what was WORKED (8 good + 2 scrap = the whole
+    // 10), because a scrapped unit consumed the same machine time as a good one.
+    expect(order!.totalProductionCost).toBe(80 + ORDER_LABOR + ORDER_OVERHEAD);
+    expect(amountsByType('finished_goods_receipt')).toEqual([260]);
+    // 260 across the 8 surviving units — not the 280 the old capitalisation
+    // reported, and not 35/unit.
+    expect(order!.unitCost).toBe(32.5);
   });
 
   it('does not double count labor and overhead across two partial completions', async () => {
@@ -275,8 +293,14 @@ describe('production completion costing', () => {
     let order = await service.productionOrders.getById('order-1');
     expect(order!.status).toBe('partially_completed');
     expect(order!.totalMaterialCost).toBe(50);
-    expect(order!.totalLaborCost).toBe(ORDER_LABOR);
-    expect(order!.totalOverheadCost).toBe(ORDER_OVERHEAD);
+    // Conversion cost is a property of the BATCH, so it is booked by reference to
+    // how much of the order has been produced — half the order, half the
+    // conversion cost. Booking the whole order's 120 here would receive these 5
+    // units at the entire order's conversion cost and leave the second
+    // completion with nothing to book, putting two different unit values for the
+    // same product into inventory in one order.
+    expect(order!.totalLaborCost).toBe(ORDER_LABOR / 2);
+    expect(order!.totalOverheadCost).toBe(ORDER_OVERHEAD / 2);
     const laborEntryId = order!.laborEntryId;
     const overheadEntryId = order!.overheadEntryId;
 
@@ -286,16 +310,24 @@ describe('production completion costing', () => {
     expect(order!.status).toBe('completed');
     expect(order!.producedQuantity).toBe(10);
     expect(order!.totalMaterialCost).toBe(100);
+    // The two halves converge on the whole-order figure — still exactly booked
+    // once, never twice.
     expect(order!.totalLaborCost).toBe(ORDER_LABOR);
     expect(order!.totalOverheadCost).toBe(ORDER_OVERHEAD);
     expect(order!.totalProductionCost).toBe(100 + ORDER_LABOR + ORDER_OVERHEAD);
 
-    expect(amountsByType('labor_absorption')).toEqual([ORDER_LABOR]);
-    expect(amountsByType('overhead_absorption')).toEqual([ORDER_OVERHEAD]);
-    expect(order!.laborEntryId).toBe(laborEntryId);
-    expect(order!.overheadEntryId).toBe(overheadEntryId);
+    expect(amountsByType('labor_absorption')).toEqual([ORDER_LABOR / 2, ORDER_LABOR / 2]);
+    expect(amountsByType('overhead_absorption')).toEqual([ORDER_OVERHEAD / 2, ORDER_OVERHEAD / 2]);
+    // Both completions post their own conversion-cost entry, so each is a real
+    // journal entry. The singular field keeps pointing at the LATEST; the full
+    // history (including the first completion's) stays reachable in the plural.
+    expect(order!.laborEntryId).not.toBe(laborEntryId);
+    expect(order!.overheadEntryId).not.toBe(overheadEntryId);
+    expect(order!.laborEntryIds).toEqual([laborEntryId, order!.laborEntryId]);
+    expect(order!.overheadEntryIds).toEqual([overheadEntryId, order!.overheadEntryId]);
     expect(amountsByType('material_issue')).toEqual([50, 50]);
-    expect(amountsByType('finished_goods_receipt')).toEqual([230, 50]);
+    // Each half received at the same value — the point of the pro-rating.
+    expect(amountsByType('finished_goods_receipt')).toEqual([140, 140]);
   });
 
   it('computes F5 from the post-completion cumulative costs, not the pre-completion totals', async () => {
@@ -308,15 +340,24 @@ describe('production completion costing', () => {
   });
 
   it('posts only the variance movement since the previous completion', async () => {
+    // The expected side is snapshotted for the WHOLE ordered quantity, so it is
+    // rated to the same cumulative produced ratio as the actuals. At the halfway
+    // point the order is measured against half the standard cost (150) rather
+    // than all of it (300) — comparing a half-built order against the full-order
+    // standard would report roughly -50% as a favourable variance and post that
+    // to the ledger before the order is half finished.
     await service.completeProduction('order-1', 5, 'wh-1');
     const afterFirst = await service.productionOrders.getById('order-1');
-    expect(afterFirst!.productionVariance).toBe(-70);
+    // actual 50 + 60 + 30 = 140 against expected 150
+    expect(afterFirst!.productionVariance).toBe(-10);
 
     await service.completeProduction('order-1', 5, 'wh-1');
     const order = await service.productionOrders.getById('order-1');
 
     expect(order!.productionVariance).toBe(-20);
-    expect(amountsByType('production_variance')).toEqual([-70, 50]);
+    // Each completion posts its OWN share of the running variance, so the parts
+    // sum to the order's total rather than the first one being absorbed wholesale.
+    expect(amountsByType('production_variance')).toEqual([-10, -10]);
     expect(amountsByType('production_variance').reduce((sum, a) => sum + a, 0)).toBe(order!.productionVariance);
   });
 

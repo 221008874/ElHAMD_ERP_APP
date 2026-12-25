@@ -1,0 +1,1634 @@
+{
+  "generatedAt": "2026-09-29T02:09:56.613Z",
+  "project": "elhamd-erp-b755a",
+  "mode": "READ_ONLY",
+  "snapshot": {
+    "path": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+    "generatedAt": "2026-09-26T18:34:03.671Z",
+    "accounts": 62
+  },
+  "live": {
+    "accounts": 30,
+    "auditLogs": 112
+  },
+  "counters": {
+    "firestoreReads": 5,
+    "localFileReads": 38,
+    "productionWrites": 0,
+    "productionUpdates": 0,
+    "productionDeletes": 0,
+    "localReportWrites": 2
+  },
+  "totals": {
+    "fieldsTotal": 20,
+    "present": 9,
+    "missing": 9,
+    "notConfigured": 2,
+    "exactIdRecoverable": 9,
+    "exactIdPartial": 0,
+    "codeOnly": 0,
+    "noEvidence": 0
+  },
+  "fields": [
+    {
+      "field": "defaultCashAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": "YUOvA3l80OYR1ArEGStH",
+      "status": "MISSING",
+      "snapshotExactMatch": {
+        "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/YUOvA3l80OYR1ArEGStH",
+        "snapshotDocumentId": "YUOvA3l80OYR1ArEGStH",
+        "createTime": "2026-09-21T09:44:26.487791Z",
+        "updateTime": "2026-09-21T09:44:26.487791Z",
+        "code": "1110",
+        "name": "النقدية",
+        "accountType": "asset",
+        "category": "current_asset",
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "parentId": "j4FHgRyxMKdYMgyPGKhC",
+        "parentCode": "1100",
+        "parentName": "الأصول المتداولة",
+        "level": 3,
+        "isGroup": false,
+        "isActive": true,
+        "allowPosting": true,
+        "description": null,
+        "allFields": {
+          "accountType": "asset",
+          "allowPosting": true,
+          "cashFlowCategory": null,
+          "category": "current_asset",
+          "code": "1110",
+          "createdAt": {
+            "$timestamp": "2026-09-21T09:44:26.425Z"
+          },
+          "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+          "deletedAt": null,
+          "description": null,
+          "isActive": true,
+          "isGroup": false,
+          "isInventory": null,
+          "level": 3,
+          "name": "النقدية",
+          "parentCode": "1100",
+          "parentId": "j4FHgRyxMKdYMgyPGKhC",
+          "parentName": "الأصول المتداولة",
+          "updatedAt": {
+            "$timestamp": "2026-09-21T09:44:26.425Z"
+          }
+        },
+        "fieldCount": 18,
+        "payloadSha256": "5396d56893e857a224a41fcbc870bd17f87deaeb33884277d8bde4469bc6a72f",
+        "sourceLocation": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json -> collections.accounts[_path ends \"YUOvA3l80OYR1ArEGStH\"]",
+        "snapshotProvesExactOriginalId": true,
+        "idProof": "The Firestore dump records the document resource name \"projects/elhamd-erp-b755a/databases/(default)/documents/accounts/YUOvA3l80OYR1ArEGStH\", whose final path segment is the original Firestore document id. The id is therefore proven, not inferred."
+      },
+      "secondaryEvidence": [
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-fiscal-reconstruct-20260928T102826Z.json",
+          "accountId": "YUOvA3l80OYR1ArEGStH",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-full-restore-20260928T094323Z.json",
+          "accountId": "YUOvA3l80OYR1ArEGStH",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-restore-backup-20260928T082419Z.json",
+          "accountId": "YUOvA3l80OYR1ArEGStH",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        }
+      ],
+      "evidenceClass": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "provenCode": "1110",
+      "provenCodeSource": "09-26 snapshot document (exact id)",
+      "liveAccountsWithProvenCode": [],
+      "collision": "NO_CODE_COLLISION",
+      "repairPath": "A_EXACT_ID_IN_SNAPSHOT",
+      "recommendedNextAction": "Exact original document (id + full payload + SHA-256) is proven in the 09-26 snapshot. Restoring that exact id would make this reference valid again. Requires explicit authorization."
+    },
+    {
+      "field": "defaultBankAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": "rqpvvWgJ1Yomx9FefAMq",
+      "status": "MISSING",
+      "snapshotExactMatch": {
+        "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/rqpvvWgJ1Yomx9FefAMq",
+        "snapshotDocumentId": "rqpvvWgJ1Yomx9FefAMq",
+        "createTime": "2026-09-21T09:44:27.334533Z",
+        "updateTime": "2026-09-21T09:44:27.334533Z",
+        "code": "1120",
+        "name": "البنوك",
+        "accountType": "asset",
+        "category": "current_asset",
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "parentId": "j4FHgRyxMKdYMgyPGKhC",
+        "parentCode": "1100",
+        "parentName": "الأصول المتداولة",
+        "level": 3,
+        "isGroup": false,
+        "isActive": true,
+        "allowPosting": true,
+        "description": null,
+        "allFields": {
+          "accountType": "asset",
+          "allowPosting": true,
+          "cashFlowCategory": null,
+          "category": "current_asset",
+          "code": "1120",
+          "createdAt": {
+            "$timestamp": "2026-09-21T09:44:27.311Z"
+          },
+          "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+          "deletedAt": null,
+          "description": null,
+          "isActive": true,
+          "isGroup": false,
+          "isInventory": null,
+          "level": 3,
+          "name": "البنوك",
+          "parentCode": "1100",
+          "parentId": "j4FHgRyxMKdYMgyPGKhC",
+          "parentName": "الأصول المتداولة",
+          "updatedAt": {
+            "$timestamp": "2026-09-21T09:44:27.311Z"
+          }
+        },
+        "fieldCount": 18,
+        "payloadSha256": "b8e40d00ddeb11a07f8addd7e4171675a8dffeecb02ab9c0e466df7c22b1b84c",
+        "sourceLocation": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json -> collections.accounts[_path ends \"rqpvvWgJ1Yomx9FefAMq\"]",
+        "snapshotProvesExactOriginalId": true,
+        "idProof": "The Firestore dump records the document resource name \"projects/elhamd-erp-b755a/databases/(default)/documents/accounts/rqpvvWgJ1Yomx9FefAMq\", whose final path segment is the original Firestore document id. The id is therefore proven, not inferred."
+      },
+      "secondaryEvidence": [
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-fiscal-reconstruct-20260928T102826Z.json",
+          "accountId": "rqpvvWgJ1Yomx9FefAMq",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-full-restore-20260928T094323Z.json",
+          "accountId": "rqpvvWgJ1Yomx9FefAMq",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-restore-backup-20260928T082419Z.json",
+          "accountId": "rqpvvWgJ1Yomx9FefAMq",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        }
+      ],
+      "evidenceClass": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "provenCode": "1120",
+      "provenCodeSource": "09-26 snapshot document (exact id)",
+      "liveAccountsWithProvenCode": [],
+      "collision": "NO_CODE_COLLISION",
+      "repairPath": "A_EXACT_ID_IN_SNAPSHOT",
+      "recommendedNextAction": "Exact original document (id + full payload + SHA-256) is proven in the 09-26 snapshot. Restoring that exact id would make this reference valid again. Requires explicit authorization."
+    },
+    {
+      "field": "defaultReceivablesAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": "Ep35bqfpWT1Fo0sVvLBa",
+      "status": "PRESENT",
+      "liveCode": "1130",
+      "liveName": "حسابات القبض",
+      "liveAccountType": "asset",
+      "repairPath": "NOT_APPLICABLE_ALREADY_VALID",
+      "recommendedNextAction": "No action. Reference resolves to a live account."
+    },
+    {
+      "field": "defaultPayablesAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": "1sRd7VT9cxyXaJWAHeg6",
+      "status": "PRESENT",
+      "liveCode": "2110",
+      "liveName": "حسابات الدفع",
+      "liveAccountType": "liability",
+      "repairPath": "NOT_APPLICABLE_ALREADY_VALID",
+      "recommendedNextAction": "No action. Reference resolves to a live account."
+    },
+    {
+      "field": "defaultInventoryAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": "nBMrm9Uxq9dBgIghg6uq",
+      "status": "MISSING",
+      "snapshotExactMatch": {
+        "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/nBMrm9Uxq9dBgIghg6uq",
+        "snapshotDocumentId": "nBMrm9Uxq9dBgIghg6uq",
+        "createTime": "2026-09-21T09:44:40.983014Z",
+        "updateTime": "2026-09-21T09:44:40.983014Z",
+        "code": "1141",
+        "name": "المواد الخام",
+        "accountType": "asset",
+        "category": "current_asset",
+        "cashFlowCategory": null,
+        "isInventory": true,
+        "parentId": "5YQ9SC1lw2X36TS3yh2o",
+        "parentCode": "1140",
+        "parentName": "المخزون",
+        "level": 4,
+        "isGroup": false,
+        "isActive": true,
+        "allowPosting": true,
+        "description": "المخزون من المواد الخام المستخدمة في الإنتاج",
+        "allFields": {
+          "accountType": "asset",
+          "allowPosting": true,
+          "cashFlowCategory": null,
+          "category": "current_asset",
+          "code": "1141",
+          "createdAt": {
+            "$timestamp": "2026-09-21T09:44:40.928Z"
+          },
+          "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+          "deletedAt": null,
+          "description": "المخزون من المواد الخام المستخدمة في الإنتاج",
+          "isActive": true,
+          "isGroup": false,
+          "isInventory": true,
+          "level": 4,
+          "name": "المواد الخام",
+          "parentCode": "1140",
+          "parentId": "5YQ9SC1lw2X36TS3yh2o",
+          "parentName": "المخزون",
+          "updatedAt": {
+            "$timestamp": "2026-09-21T09:44:40.928Z"
+          }
+        },
+        "fieldCount": 18,
+        "payloadSha256": "9e1dccc8d0dc020f1aaf61dd0064404f1832ba3d0a05de02798584ea6a543777",
+        "sourceLocation": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json -> collections.accounts[_path ends \"nBMrm9Uxq9dBgIghg6uq\"]",
+        "snapshotProvesExactOriginalId": true,
+        "idProof": "The Firestore dump records the document resource name \"projects/elhamd-erp-b755a/databases/(default)/documents/accounts/nBMrm9Uxq9dBgIghg6uq\", whose final path segment is the original Firestore document id. The id is therefore proven, not inferred."
+      },
+      "secondaryEvidence": [
+        {
+          "source": "09-26 snapshot account_balances",
+          "locator": "projects/elhamd-erp-b755a/databases/(default)/documents/account_balances/nBMrm9Uxq9dBgIghg6uq_JLztfzHulPylaI6dCgX9",
+          "accountId": "nBMrm9Uxq9dBgIghg6uq",
+          "accountCode": "1141",
+          "accountName": "المواد الخام",
+          "detail": "balance record carries accountId + accountCode (balance-only, not the account document)"
+        },
+        {
+          "source": "09-26 snapshot journal_entries.lines",
+          "locator": "projects/elhamd-erp-b755a/databases/(default)/documents/journal_entries/925QR84Yw63vmdLvcy9I :: lines",
+          "accountId": "nBMrm9Uxq9dBgIghg6uq",
+          "accountCode": "1141",
+          "accountName": "المواد الخام",
+          "detail": "posted line carries accountId + accountCode"
+        },
+        {
+          "source": "09-26 snapshot journal_entries.lines",
+          "locator": "projects/elhamd-erp-b755a/databases/(default)/documents/journal_entries/ACsFjOQajDuD0oWJ2Oyx :: lines",
+          "accountId": "nBMrm9Uxq9dBgIghg6uq",
+          "accountCode": "1141",
+          "accountName": "المواد الخام",
+          "detail": "posted line carries accountId + accountCode"
+        },
+        {
+          "source": "09-26 snapshot journal_entries.lines",
+          "locator": "projects/elhamd-erp-b755a/databases/(default)/documents/journal_entries/cT0JWu6knWHAfktJNgrX :: lines",
+          "accountId": "nBMrm9Uxq9dBgIghg6uq",
+          "accountCode": "1141",
+          "accountName": "المواد الخام",
+          "detail": "posted line carries accountId + accountCode"
+        },
+        {
+          "source": "09-26 snapshot journal_entries.lines",
+          "locator": "projects/elhamd-erp-b755a/databases/(default)/documents/journal_entries/cgKZsHJWexGFLlcYZw6r :: lines",
+          "accountId": "nBMrm9Uxq9dBgIghg6uq",
+          "accountCode": "1141",
+          "accountName": "المواد الخام",
+          "detail": "posted line carries accountId + accountCode"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-fiscal-reconstruct-20260928T102826Z.json",
+          "accountId": "nBMrm9Uxq9dBgIghg6uq",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-full-restore-20260928T094323Z.json",
+          "accountId": "nBMrm9Uxq9dBgIghg6uq",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-restore-backup-20260928T082419Z.json",
+          "accountId": "nBMrm9Uxq9dBgIghg6uq",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        }
+      ],
+      "evidenceClass": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "provenCode": "1141",
+      "provenCodeSource": "09-26 snapshot document (exact id)",
+      "liveAccountsWithProvenCode": [],
+      "collision": "NO_CODE_COLLISION",
+      "repairPath": "A_EXACT_ID_IN_SNAPSHOT",
+      "recommendedNextAction": "Exact original document (id + full payload + SHA-256) is proven in the 09-26 snapshot. Restoring that exact id would make this reference valid again. Requires explicit authorization."
+    },
+    {
+      "field": "defaultRetainedEarningsAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": "hesd3YwJ2wtBmpo4d1ej",
+      "status": "MISSING",
+      "snapshotExactMatch": {
+        "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/hesd3YwJ2wtBmpo4d1ej",
+        "snapshotDocumentId": "hesd3YwJ2wtBmpo4d1ej",
+        "createTime": "2026-09-21T09:44:16.513552Z",
+        "updateTime": "2026-09-21T09:44:16.513552Z",
+        "code": "3200",
+        "name": "الأرباح المحتجزة",
+        "accountType": "equity",
+        "category": "equity",
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "parentId": "JCb2AxJvB5UKi6gjLWF1",
+        "parentCode": "3000",
+        "parentName": "حقوق الملكية",
+        "level": 2,
+        "isGroup": false,
+        "isActive": true,
+        "allowPosting": true,
+        "description": null,
+        "allFields": {
+          "accountType": "equity",
+          "allowPosting": true,
+          "cashFlowCategory": null,
+          "category": "equity",
+          "code": "3200",
+          "createdAt": {
+            "$timestamp": "2026-09-21T09:44:16.468Z"
+          },
+          "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+          "deletedAt": null,
+          "description": null,
+          "isActive": true,
+          "isGroup": false,
+          "isInventory": null,
+          "level": 2,
+          "name": "الأرباح المحتجزة",
+          "parentCode": "3000",
+          "parentId": "JCb2AxJvB5UKi6gjLWF1",
+          "parentName": "حقوق الملكية",
+          "updatedAt": {
+            "$timestamp": "2026-09-21T09:44:16.468Z"
+          }
+        },
+        "fieldCount": 18,
+        "payloadSha256": "1c8538e5ab92864a61e9fe26008cc0f6441e6c3fcb3cc89db42bc60f7ff81cff",
+        "sourceLocation": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json -> collections.accounts[_path ends \"hesd3YwJ2wtBmpo4d1ej\"]",
+        "snapshotProvesExactOriginalId": true,
+        "idProof": "The Firestore dump records the document resource name \"projects/elhamd-erp-b755a/databases/(default)/documents/accounts/hesd3YwJ2wtBmpo4d1ej\", whose final path segment is the original Firestore document id. The id is therefore proven, not inferred."
+      },
+      "secondaryEvidence": [
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-fiscal-reconstruct-20260928T102826Z.json",
+          "accountId": "hesd3YwJ2wtBmpo4d1ej",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-full-restore-20260928T094323Z.json",
+          "accountId": "hesd3YwJ2wtBmpo4d1ej",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-restore-backup-20260928T082419Z.json",
+          "accountId": "hesd3YwJ2wtBmpo4d1ej",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        }
+      ],
+      "evidenceClass": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "provenCode": "3200",
+      "provenCodeSource": "09-26 snapshot document (exact id)",
+      "liveAccountsWithProvenCode": [],
+      "collision": "NO_CODE_COLLISION",
+      "repairPath": "A_EXACT_ID_IN_SNAPSHOT",
+      "recommendedNextAction": "Exact original document (id + full payload + SHA-256) is proven in the 09-26 snapshot. Restoring that exact id would make this reference valid again. Requires explicit authorization."
+    },
+    {
+      "field": "defaultRevenueAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": "ktKAnOYOuoEzxIkVXRZP",
+      "status": "MISSING",
+      "snapshotExactMatch": {
+        "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/ktKAnOYOuoEzxIkVXRZP",
+        "snapshotDocumentId": "ktKAnOYOuoEzxIkVXRZP",
+        "createTime": "2026-09-21T09:44:17.445742Z",
+        "updateTime": "2026-09-21T09:44:17.445742Z",
+        "code": "4100",
+        "name": "إيرادات المبيعات",
+        "accountType": "revenue",
+        "category": "revenue",
+        "cashFlowCategory": "operating",
+        "isInventory": null,
+        "parentId": "BQyHJ9khRlCtMepJSOm3",
+        "parentCode": "4000",
+        "parentName": "الإيرادات",
+        "level": 2,
+        "isGroup": false,
+        "isActive": true,
+        "allowPosting": true,
+        "description": null,
+        "allFields": {
+          "accountType": "revenue",
+          "allowPosting": true,
+          "cashFlowCategory": "operating",
+          "category": "revenue",
+          "code": "4100",
+          "createdAt": {
+            "$timestamp": "2026-09-21T09:44:17.392Z"
+          },
+          "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+          "deletedAt": null,
+          "description": null,
+          "isActive": true,
+          "isGroup": false,
+          "isInventory": null,
+          "level": 2,
+          "name": "إيرادات المبيعات",
+          "parentCode": "4000",
+          "parentId": "BQyHJ9khRlCtMepJSOm3",
+          "parentName": "الإيرادات",
+          "updatedAt": {
+            "$timestamp": "2026-09-21T09:44:17.392Z"
+          }
+        },
+        "fieldCount": 18,
+        "payloadSha256": "5e61fcba3196bcc1fe0e3c5314b31dbd3042d3ebf3e04685015d74e2e617148b",
+        "sourceLocation": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json -> collections.accounts[_path ends \"ktKAnOYOuoEzxIkVXRZP\"]",
+        "snapshotProvesExactOriginalId": true,
+        "idProof": "The Firestore dump records the document resource name \"projects/elhamd-erp-b755a/databases/(default)/documents/accounts/ktKAnOYOuoEzxIkVXRZP\", whose final path segment is the original Firestore document id. The id is therefore proven, not inferred."
+      },
+      "secondaryEvidence": [
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-fiscal-reconstruct-20260928T102826Z.json",
+          "accountId": "ktKAnOYOuoEzxIkVXRZP",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-full-restore-20260928T094323Z.json",
+          "accountId": "ktKAnOYOuoEzxIkVXRZP",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-restore-backup-20260928T082419Z.json",
+          "accountId": "ktKAnOYOuoEzxIkVXRZP",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        }
+      ],
+      "evidenceClass": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "provenCode": "4100",
+      "provenCodeSource": "09-26 snapshot document (exact id)",
+      "liveAccountsWithProvenCode": [],
+      "collision": "NO_CODE_COLLISION",
+      "repairPath": "A_EXACT_ID_IN_SNAPSHOT",
+      "recommendedNextAction": "Exact original document (id + full payload + SHA-256) is proven in the 09-26 snapshot. Restoring that exact id would make this reference valid again. Requires explicit authorization."
+    },
+    {
+      "field": "defaultCostOfGoodsSoldAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": "bseoSi9aAwSX1rCcnuf1",
+      "status": "MISSING",
+      "snapshotExactMatch": {
+        "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/bseoSi9aAwSX1rCcnuf1",
+        "snapshotDocumentId": "bseoSi9aAwSX1rCcnuf1",
+        "createTime": "2026-09-21T09:44:18.302719Z",
+        "updateTime": "2026-09-21T09:44:18.302719Z",
+        "code": "5100",
+        "name": "تكلفة البضاعة المباعة",
+        "accountType": "expense",
+        "category": "cogs",
+        "cashFlowCategory": "operating",
+        "isInventory": null,
+        "parentId": "5Le42VrEiHoEKAfX0oPd",
+        "parentCode": "5000",
+        "parentName": "المصروفات",
+        "level": 2,
+        "isGroup": false,
+        "isActive": true,
+        "allowPosting": true,
+        "description": null,
+        "allFields": {
+          "accountType": "expense",
+          "allowPosting": true,
+          "cashFlowCategory": "operating",
+          "category": "cogs",
+          "code": "5100",
+          "createdAt": {
+            "$timestamp": "2026-09-21T09:44:18.285Z"
+          },
+          "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+          "deletedAt": null,
+          "description": null,
+          "isActive": true,
+          "isGroup": false,
+          "isInventory": null,
+          "level": 2,
+          "name": "تكلفة البضاعة المباعة",
+          "parentCode": "5000",
+          "parentId": "5Le42VrEiHoEKAfX0oPd",
+          "parentName": "المصروفات",
+          "updatedAt": {
+            "$timestamp": "2026-09-21T09:44:18.285Z"
+          }
+        },
+        "fieldCount": 18,
+        "payloadSha256": "c872c8789d9ba8e1168cb636f295cb7d76c02e094c8fd1856f0e76f85fb52fa3",
+        "sourceLocation": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json -> collections.accounts[_path ends \"bseoSi9aAwSX1rCcnuf1\"]",
+        "snapshotProvesExactOriginalId": true,
+        "idProof": "The Firestore dump records the document resource name \"projects/elhamd-erp-b755a/databases/(default)/documents/accounts/bseoSi9aAwSX1rCcnuf1\", whose final path segment is the original Firestore document id. The id is therefore proven, not inferred."
+      },
+      "secondaryEvidence": [
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-fiscal-reconstruct-20260928T102826Z.json",
+          "accountId": "bseoSi9aAwSX1rCcnuf1",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-full-restore-20260928T094323Z.json",
+          "accountId": "bseoSi9aAwSX1rCcnuf1",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-restore-backup-20260928T082419Z.json",
+          "accountId": "bseoSi9aAwSX1rCcnuf1",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        }
+      ],
+      "evidenceClass": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "provenCode": "5100",
+      "provenCodeSource": "09-26 snapshot document (exact id)",
+      "liveAccountsWithProvenCode": [],
+      "collision": "NO_CODE_COLLISION",
+      "repairPath": "A_EXACT_ID_IN_SNAPSHOT",
+      "recommendedNextAction": "Exact original document (id + full payload + SHA-256) is proven in the 09-26 snapshot. Restoring that exact id would make this reference valid again. Requires explicit authorization."
+    },
+    {
+      "field": "defaultWorkInProgressAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": "D310EUwrROcD7A0pvaG8",
+      "status": "PRESENT",
+      "liveCode": "1145",
+      "liveName": "المخزون تحت التشغيل (WIP)",
+      "liveAccountType": "asset",
+      "repairPath": "NOT_APPLICABLE_ALREADY_VALID",
+      "recommendedNextAction": "No action. Reference resolves to a live account."
+    },
+    {
+      "field": "defaultFinishedGoodsAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": "aVQjFgk5DdgVFid0n331",
+      "status": "MISSING",
+      "snapshotExactMatch": {
+        "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/aVQjFgk5DdgVFid0n331",
+        "snapshotDocumentId": "aVQjFgk5DdgVFid0n331",
+        "createTime": "2026-09-21T09:44:42.686561Z",
+        "updateTime": "2026-09-21T09:44:42.686561Z",
+        "code": "1150",
+        "name": "البضائع التامة الصنع",
+        "accountType": "asset",
+        "category": "current_asset",
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "parentId": "5YQ9SC1lw2X36TS3yh2o",
+        "parentCode": "1140",
+        "parentName": "المخزون",
+        "level": 4,
+        "isGroup": false,
+        "isActive": true,
+        "allowPosting": true,
+        "description": "تكلفة المنتجات المكتملة الإنتاج",
+        "allFields": {
+          "accountType": "asset",
+          "allowPosting": true,
+          "cashFlowCategory": null,
+          "category": "current_asset",
+          "code": "1150",
+          "createdAt": {
+            "$timestamp": "2026-09-21T09:44:42.665Z"
+          },
+          "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+          "deletedAt": null,
+          "description": "تكلفة المنتجات المكتملة الإنتاج",
+          "isActive": true,
+          "isGroup": false,
+          "isInventory": null,
+          "level": 4,
+          "name": "البضائع التامة الصنع",
+          "parentCode": "1140",
+          "parentId": "5YQ9SC1lw2X36TS3yh2o",
+          "parentName": "المخزون",
+          "updatedAt": {
+            "$timestamp": "2026-09-21T09:44:42.665Z"
+          }
+        },
+        "fieldCount": 18,
+        "payloadSha256": "63759fb6c93e1bcac978cf08a72620a55e78833a31df4e5e2b071f78cb0c56f3",
+        "sourceLocation": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json -> collections.accounts[_path ends \"aVQjFgk5DdgVFid0n331\"]",
+        "snapshotProvesExactOriginalId": true,
+        "idProof": "The Firestore dump records the document resource name \"projects/elhamd-erp-b755a/databases/(default)/documents/accounts/aVQjFgk5DdgVFid0n331\", whose final path segment is the original Firestore document id. The id is therefore proven, not inferred."
+      },
+      "secondaryEvidence": [
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-fiscal-reconstruct-20260928T102826Z.json",
+          "accountId": "aVQjFgk5DdgVFid0n331",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-full-restore-20260928T094323Z.json",
+          "accountId": "aVQjFgk5DdgVFid0n331",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-restore-backup-20260928T082419Z.json",
+          "accountId": "aVQjFgk5DdgVFid0n331",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        }
+      ],
+      "evidenceClass": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "provenCode": "1150",
+      "provenCodeSource": "09-26 snapshot document (exact id)",
+      "liveAccountsWithProvenCode": [],
+      "collision": "NO_CODE_COLLISION",
+      "repairPath": "A_EXACT_ID_IN_SNAPSHOT",
+      "recommendedNextAction": "Exact original document (id + full payload + SHA-256) is proven in the 09-26 snapshot. Restoring that exact id would make this reference valid again. Requires explicit authorization."
+    },
+    {
+      "field": "defaultManufacturingOverheadAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": "Hj1VzSZOHpKplhIot3sz",
+      "status": "PRESENT",
+      "liveCode": "5500",
+      "liveName": "مصروفات التصنيع",
+      "liveAccountType": "expense",
+      "repairPath": "NOT_APPLICABLE_ALREADY_VALID",
+      "recommendedNextAction": "No action. Reference resolves to a live account."
+    },
+    {
+      "field": "defaultLaborClearingAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": "YUOvA3l80OYR1ArEGStH",
+      "status": "MISSING",
+      "snapshotExactMatch": {
+        "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/YUOvA3l80OYR1ArEGStH",
+        "snapshotDocumentId": "YUOvA3l80OYR1ArEGStH",
+        "createTime": "2026-09-21T09:44:26.487791Z",
+        "updateTime": "2026-09-21T09:44:26.487791Z",
+        "code": "1110",
+        "name": "النقدية",
+        "accountType": "asset",
+        "category": "current_asset",
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "parentId": "j4FHgRyxMKdYMgyPGKhC",
+        "parentCode": "1100",
+        "parentName": "الأصول المتداولة",
+        "level": 3,
+        "isGroup": false,
+        "isActive": true,
+        "allowPosting": true,
+        "description": null,
+        "allFields": {
+          "accountType": "asset",
+          "allowPosting": true,
+          "cashFlowCategory": null,
+          "category": "current_asset",
+          "code": "1110",
+          "createdAt": {
+            "$timestamp": "2026-09-21T09:44:26.425Z"
+          },
+          "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+          "deletedAt": null,
+          "description": null,
+          "isActive": true,
+          "isGroup": false,
+          "isInventory": null,
+          "level": 3,
+          "name": "النقدية",
+          "parentCode": "1100",
+          "parentId": "j4FHgRyxMKdYMgyPGKhC",
+          "parentName": "الأصول المتداولة",
+          "updatedAt": {
+            "$timestamp": "2026-09-21T09:44:26.425Z"
+          }
+        },
+        "fieldCount": 18,
+        "payloadSha256": "5396d56893e857a224a41fcbc870bd17f87deaeb33884277d8bde4469bc6a72f",
+        "sourceLocation": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json -> collections.accounts[_path ends \"YUOvA3l80OYR1ArEGStH\"]",
+        "snapshotProvesExactOriginalId": true,
+        "idProof": "The Firestore dump records the document resource name \"projects/elhamd-erp-b755a/databases/(default)/documents/accounts/YUOvA3l80OYR1ArEGStH\", whose final path segment is the original Firestore document id. The id is therefore proven, not inferred."
+      },
+      "secondaryEvidence": [
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-fiscal-reconstruct-20260928T102826Z.json",
+          "accountId": "YUOvA3l80OYR1ArEGStH",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-full-restore-20260928T094323Z.json",
+          "accountId": "YUOvA3l80OYR1ArEGStH",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-restore-backup-20260928T082419Z.json",
+          "accountId": "YUOvA3l80OYR1ArEGStH",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        }
+      ],
+      "evidenceClass": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "provenCode": "1110",
+      "provenCodeSource": "09-26 snapshot document (exact id)",
+      "liveAccountsWithProvenCode": [],
+      "collision": "NO_CODE_COLLISION",
+      "repairPath": "A_EXACT_ID_IN_SNAPSHOT",
+      "recommendedNextAction": "Exact original document (id + full payload + SHA-256) is proven in the 09-26 snapshot. Restoring that exact id would make this reference valid again. Requires explicit authorization."
+    },
+    {
+      "field": "defaultScrapAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": "3xBGmVSx0DJ5b4Gzvoq8",
+      "status": "PRESENT",
+      "liveCode": "5600",
+      "liveName": "البواقي الإنتاجية",
+      "liveAccountType": "expense",
+      "repairPath": "NOT_APPLICABLE_ALREADY_VALID",
+      "recommendedNextAction": "No action. Reference resolves to a live account."
+    },
+    {
+      "field": "defaultProductionVarianceAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": "AvIhBSINRPYQPRJjHd8F",
+      "status": "PRESENT",
+      "liveCode": "5700",
+      "liveName": "فروقات التكلفة الإنتاجية",
+      "liveAccountType": "expense",
+      "repairPath": "NOT_APPLICABLE_ALREADY_VALID",
+      "recommendedNextAction": "No action. Reference resolves to a live account."
+    },
+    {
+      "field": "defaultAccumulatedDepreciationAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": null,
+      "status": "NOT_CONFIGURED",
+      "repairPath": "NOT_CONFIGURED",
+      "recommendedNextAction": "Field is unset. Decide whether the business needs it; if so choose an account explicitly."
+    },
+    {
+      "field": "defaultDepreciationExpenseAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": "0XRyzV5JvwlyjKTimKor",
+      "status": "PRESENT",
+      "liveCode": "5800",
+      "liveName": "مصروف الإهلاك",
+      "liveAccountType": "expense",
+      "repairPath": "NOT_APPLICABLE_ALREADY_VALID",
+      "recommendedNextAction": "No action. Reference resolves to a live account."
+    },
+    {
+      "field": "defaultDisposalGainLossAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": "4XIwyTeSElOqSnYTwCiF",
+      "status": "PRESENT",
+      "liveCode": "5900",
+      "liveName": "خسارة التخلص من الأصول",
+      "liveAccountType": "expense",
+      "repairPath": "NOT_APPLICABLE_ALREADY_VALID",
+      "recommendedNextAction": "No action. Reference resolves to a live account."
+    },
+    {
+      "field": "defaultVatReceivableAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": "3DC66E0rj5BIVYBaLSYR",
+      "status": "PRESENT",
+      "liveCode": "1160",
+      "liveName": "ضريبة القيمة المضافة المدينة",
+      "liveAccountType": "asset",
+      "repairPath": "NOT_APPLICABLE_ALREADY_VALID",
+      "recommendedNextAction": "No action. Reference resolves to a live account."
+    },
+    {
+      "field": "defaultVatPayableAccountId",
+      "presentInSettingsDoc": true,
+      "referencedAccountId": "wABKimc8m5M2RMO9XWua",
+      "status": "MISSING",
+      "snapshotExactMatch": {
+        "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/wABKimc8m5M2RMO9XWua",
+        "snapshotDocumentId": "wABKimc8m5M2RMO9XWua",
+        "createTime": "2026-09-21T09:44:39.152821Z",
+        "updateTime": "2026-09-21T09:44:39.152821Z",
+        "code": "2130",
+        "name": "ضريبة القيمة المضافة الدائنة",
+        "accountType": "liability",
+        "category": "current_liability",
+        "cashFlowCategory": null,
+        "isInventory": null,
+        "parentId": "1wZ3qeitaTKvEuOsp9ND",
+        "parentCode": "2100",
+        "parentName": "الخصوم المتداولة",
+        "level": 3,
+        "isGroup": false,
+        "isActive": true,
+        "allowPosting": true,
+        "description": "ضريبة المخرجات المستحقة على المبيعات",
+        "allFields": {
+          "accountType": "liability",
+          "allowPosting": true,
+          "cashFlowCategory": null,
+          "category": "current_liability",
+          "code": "2130",
+          "createdAt": {
+            "$timestamp": "2026-09-21T09:44:39.107Z"
+          },
+          "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+          "deletedAt": null,
+          "description": "ضريبة المخرجات المستحقة على المبيعات",
+          "isActive": true,
+          "isGroup": false,
+          "isInventory": null,
+          "level": 3,
+          "name": "ضريبة القيمة المضافة الدائنة",
+          "parentCode": "2100",
+          "parentId": "1wZ3qeitaTKvEuOsp9ND",
+          "parentName": "الخصوم المتداولة",
+          "updatedAt": {
+            "$timestamp": "2026-09-21T09:44:39.107Z"
+          }
+        },
+        "fieldCount": 18,
+        "payloadSha256": "8ee4bc9db26ff59349fb5dcdba9a10deb6033f142b8836619f1e02fa2dc52381",
+        "sourceLocation": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json -> collections.accounts[_path ends \"wABKimc8m5M2RMO9XWua\"]",
+        "snapshotProvesExactOriginalId": true,
+        "idProof": "The Firestore dump records the document resource name \"projects/elhamd-erp-b755a/databases/(default)/documents/accounts/wABKimc8m5M2RMO9XWua\", whose final path segment is the original Firestore document id. The id is therefore proven, not inferred."
+      },
+      "secondaryEvidence": [
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-fiscal-reconstruct-20260928T102826Z.json",
+          "accountId": "wABKimc8m5M2RMO9XWua",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-full-restore-20260928T094323Z.json",
+          "accountId": "wABKimc8m5M2RMO9XWua",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        },
+        {
+          "source": "audit artifact",
+          "locator": "audit\\production-pre-restore-backup-20260928T082419Z.json",
+          "accountId": "wABKimc8m5M2RMO9XWua",
+          "detail": "this id appears somewhere in the artifact (may be a reference, not a definition)"
+        }
+      ],
+      "evidenceClass": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "provenCode": "2130",
+      "provenCodeSource": "09-26 snapshot document (exact id)",
+      "liveAccountsWithProvenCode": [],
+      "collision": "NO_CODE_COLLISION",
+      "repairPath": "A_EXACT_ID_IN_SNAPSHOT",
+      "recommendedNextAction": "Exact original document (id + full payload + SHA-256) is proven in the 09-26 snapshot. Restoring that exact id would make this reference valid again. Requires explicit authorization."
+    },
+    {
+      "field": "defaultExchangeGainLossAccountId",
+      "presentInSettingsDoc": false,
+      "referencedAccountId": null,
+      "status": "NOT_CONFIGURED",
+      "repairPath": "NOT_CONFIGURED",
+      "recommendedNextAction": "Field is unset. Decide whether the business needs it; if so choose an account explicitly."
+    }
+  ],
+  "snapshotOnlyAccounts": [
+    {
+      "snapshotDocumentId": "4cdlmL0ROCARyXmM4uf9",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/4cdlmL0ROCARyXmM4uf9",
+      "code": "901",
+      "name": "FP01 حساب",
+      "accountType": "asset",
+      "category": null,
+      "isInventory": null,
+      "parentCode": null,
+      "parentId": null,
+      "createTime": "2026-09-26T07:46:39.488514Z",
+      "payloadSha256": "dc9ec57d4043b9339c5d10b4dba4f57a25389a030a22a80fcda9f19e38fda583",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "Q4cJANrinLfeSgKXBKs0",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/Q4cJANrinLfeSgKXBKs0",
+      "code": "1290",
+      "name": "إهلاك الأصول الثابتة",
+      "accountType": "asset",
+      "category": null,
+      "isInventory": null,
+      "parentCode": "1000",
+      "parentId": "kiRqcLHJBbdb2y1Y61Rm",
+      "createTime": "2026-09-21T09:44:12.863652Z",
+      "payloadSha256": "4cfbf8be411dc85f5f6a85b735dc61ce690415578cebed5e10cf1f7b417ab63c",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "Rq0Js5Ze7jYgRQqCVTeN",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/Rq0Js5Ze7jYgRQqCVTeN",
+      "code": "5300",
+      "name": "الرواتب والأجور",
+      "accountType": "expense",
+      "category": "operating_expense",
+      "isInventory": null,
+      "parentCode": "5000",
+      "parentId": "5Le42VrEiHoEKAfX0oPd",
+      "createTime": "2026-09-21T09:44:20.125592Z",
+      "payloadSha256": "4bfbf4ab3d203a70d0f25434bd54b7c6b91fa099bcfac73c3446806dfaff14ca",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "RzLoBsRAXPoMpgFtrR8j",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/RzLoBsRAXPoMpgFtrR8j",
+      "code": "53004",
+      "name": "أجور العماله غير المباشرة",
+      "accountType": "expense",
+      "category": null,
+      "isInventory": null,
+      "parentCode": "5300",
+      "parentId": "Rq0Js5Ze7jYgRQqCVTeN",
+      "createTime": "2026-09-22T11:35:37.540857Z",
+      "payloadSha256": "b5dbfefe54042ebfb0fd776d335782faa8207662dcfcd8a0b6fcd20e006c78cf",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "TPS6LWdHpfsbILf62uTQ",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/TPS6LWdHpfsbILf62uTQ",
+      "code": "3100",
+      "name": "رأس المال",
+      "accountType": "equity",
+      "category": "equity",
+      "isInventory": null,
+      "parentCode": "3000",
+      "parentId": "JCb2AxJvB5UKi6gjLWF1",
+      "createTime": "2026-09-21T09:44:15.648223Z",
+      "payloadSha256": "3c38b6ac1c3e2b4e0761337fd28a9ca6527553c91a12a7d220693493b6f164ee",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "UlKRTP657IPkCC4FHP9c",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/UlKRTP657IPkCC4FHP9c",
+      "code": "1293",
+      "name": "إهلاك المركبات",
+      "accountType": "asset",
+      "category": "accum_depreciation",
+      "isInventory": null,
+      "parentCode": "1290",
+      "parentId": "Q4cJANrinLfeSgKXBKs0",
+      "createTime": "2026-09-21T09:44:36.305678Z",
+      "payloadSha256": "3979e6239069d5cede6d8528a4312497948ce299e8a1d0ea00dee5ef95124efe",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "VzS4uh650l2q62vmjHRj",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/VzS4uh650l2q62vmjHRj",
+      "code": "903",
+      "name": "FP03 حساب",
+      "accountType": "asset",
+      "category": null,
+      "isInventory": null,
+      "parentCode": null,
+      "parentId": null,
+      "createTime": "2026-09-26T09:09:05.787994Z",
+      "payloadSha256": "6fbc84d322126f0c8294f8a3acc7fc25e9d8481e4c751bc91d1fedca9150d623",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "Y34nkfoypHUlr365quH9",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/Y34nkfoypHUlr365quH9",
+      "code": "1210",
+      "name": "المباني",
+      "accountType": "asset",
+      "category": "non_current_asset",
+      "isInventory": null,
+      "parentCode": "1200",
+      "parentId": "jVjOAyybskmwG1T3Ssmn",
+      "createTime": "2026-09-21T09:44:31.609962Z",
+      "payloadSha256": "be703533afe01fa9848b7211f6c5605724bb171abd8a5954009b6de410e03f4f",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "YUOvA3l80OYR1ArEGStH",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/YUOvA3l80OYR1ArEGStH",
+      "code": "1110",
+      "name": "النقدية",
+      "accountType": "asset",
+      "category": "current_asset",
+      "isInventory": null,
+      "parentCode": "1100",
+      "parentId": "j4FHgRyxMKdYMgyPGKhC",
+      "createTime": "2026-09-21T09:44:26.487791Z",
+      "payloadSha256": "5396d56893e857a224a41fcbc870bd17f87deaeb33884277d8bde4469bc6a72f",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "YeIKdfs3WwGYY62vh7rT",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/YeIKdfs3WwGYY62vh7rT",
+      "code": "55005",
+      "name": "مستلزمات وأدوات الإنتاج",
+      "accountType": "expense",
+      "category": null,
+      "isInventory": null,
+      "parentCode": "5500",
+      "parentId": "Hj1VzSZOHpKplhIot3sz",
+      "createTime": "2026-09-22T11:27:05.145776Z",
+      "payloadSha256": "0b1a1de48dd73e72af5a172eeb0c84983a0ffd1633dcac8dc044ba2d1f376b9b",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "aVQjFgk5DdgVFid0n331",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/aVQjFgk5DdgVFid0n331",
+      "code": "1150",
+      "name": "البضائع التامة الصنع",
+      "accountType": "asset",
+      "category": "current_asset",
+      "isInventory": null,
+      "parentCode": "1140",
+      "parentId": "5YQ9SC1lw2X36TS3yh2o",
+      "createTime": "2026-09-21T09:44:42.686561Z",
+      "payloadSha256": "63759fb6c93e1bcac978cf08a72620a55e78833a31df4e5e2b071f78cb0c56f3",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "aaLYoiL8OorTjHLXq03B",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/aaLYoiL8OorTjHLXq03B",
+      "code": "53005",
+      "name": "إضافي وحوافز ومكافئات",
+      "accountType": "expense",
+      "category": null,
+      "isInventory": null,
+      "parentCode": "5300",
+      "parentId": "Rq0Js5Ze7jYgRQqCVTeN",
+      "createTime": "2026-09-22T11:36:20.528548Z",
+      "payloadSha256": "e88c489a6c1062b0f75dc4125b4f1ef19f4ade754c9780c1d4d2ad195efc78a1",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "bDRnxUzpiTs4GEJmjyok",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/bDRnxUzpiTs4GEJmjyok",
+      "code": "53006",
+      "name": "تأمينات اجتماعية",
+      "accountType": "expense",
+      "category": null,
+      "isInventory": null,
+      "parentCode": "5300",
+      "parentId": "Rq0Js5Ze7jYgRQqCVTeN",
+      "createTime": "2026-09-22T11:37:14.087889Z",
+      "payloadSha256": "1a52779c36978947f47d792d5144b980f6c67d64f2779affec69250c7886ddb5",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "bseoSi9aAwSX1rCcnuf1",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/bseoSi9aAwSX1rCcnuf1",
+      "code": "5100",
+      "name": "تكلفة البضاعة المباعة",
+      "accountType": "expense",
+      "category": "cogs",
+      "isInventory": null,
+      "parentCode": "5000",
+      "parentId": "5Le42VrEiHoEKAfX0oPd",
+      "createTime": "2026-09-21T09:44:18.302719Z",
+      "payloadSha256": "c872c8789d9ba8e1168cb636f295cb7d76c02e094c8fd1856f0e76f85fb52fa3",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "cobJEhshVEB4NDG2bFot",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/cobJEhshVEB4NDG2bFot",
+      "code": "2000",
+      "name": "الخصوم",
+      "accountType": "liability",
+      "category": null,
+      "isInventory": null,
+      "parentCode": null,
+      "parentId": null,
+      "createTime": "2026-09-21T09:44:06.172802Z",
+      "payloadSha256": "c82db31be2d8b5bd7747790a53ca223f6b8666bf5484c60074c56ad6d91a2ef4",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "hesd3YwJ2wtBmpo4d1ej",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/hesd3YwJ2wtBmpo4d1ej",
+      "code": "3200",
+      "name": "الأرباح المحتجزة",
+      "accountType": "equity",
+      "category": "equity",
+      "isInventory": null,
+      "parentCode": "3000",
+      "parentId": "JCb2AxJvB5UKi6gjLWF1",
+      "createTime": "2026-09-21T09:44:16.513552Z",
+      "payloadSha256": "1c8538e5ab92864a61e9fe26008cc0f6441e6c3fcb3cc89db42bc60f7ff81cff",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "ikjFCnKT6cYBV9tejNc6",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/ikjFCnKT6cYBV9tejNc6",
+      "code": "54003",
+      "name": "غاز",
+      "accountType": "expense",
+      "category": null,
+      "isInventory": null,
+      "parentCode": "5400",
+      "parentId": "BTaXkUhXxSIVM0OQFIz8",
+      "createTime": "2026-09-22T11:39:08.680443Z",
+      "payloadSha256": "da5e9de339f09bbadf1799c9e4f2eb8ffe69b840320f24069146d1bc951dd700",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "j4FHgRyxMKdYMgyPGKhC",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/j4FHgRyxMKdYMgyPGKhC",
+      "code": "1100",
+      "name": "الأصول المتداولة",
+      "accountType": "asset",
+      "category": null,
+      "isInventory": null,
+      "parentCode": "1000",
+      "parentId": "kiRqcLHJBbdb2y1Y61Rm",
+      "createTime": "2026-09-21T09:44:10.866071Z",
+      "payloadSha256": "079897ba5dad2b653aa4d9db6de8a0e1c6115ba322b7105371ec6005f90c3373",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "jVjOAyybskmwG1T3Ssmn",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/jVjOAyybskmwG1T3Ssmn",
+      "code": "1200",
+      "name": "الأصول غير المتداولة",
+      "accountType": "asset",
+      "category": null,
+      "isInventory": null,
+      "parentCode": "1000",
+      "parentId": "kiRqcLHJBbdb2y1Y61Rm",
+      "createTime": "2026-09-21T09:44:11.893572Z",
+      "payloadSha256": "f80a38b80789cf673ffbe9fc29e965d647bc3c5726b46d693935ec1e9c01ffd9",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "kiRqcLHJBbdb2y1Y61Rm",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/kiRqcLHJBbdb2y1Y61Rm",
+      "code": "1000",
+      "name": "الأصول",
+      "accountType": "asset",
+      "category": null,
+      "isInventory": null,
+      "parentCode": null,
+      "parentId": null,
+      "createTime": "2026-09-21T09:44:04.902068Z",
+      "payloadSha256": "d7029440623611310afb335254d9d85eef5a0a1bff3d341fc4c53dd79691c8a7",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "ktKAnOYOuoEzxIkVXRZP",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/ktKAnOYOuoEzxIkVXRZP",
+      "code": "4100",
+      "name": "إيرادات المبيعات",
+      "accountType": "revenue",
+      "category": "revenue",
+      "isInventory": null,
+      "parentCode": "4000",
+      "parentId": "BQyHJ9khRlCtMepJSOm3",
+      "createTime": "2026-09-21T09:44:17.445742Z",
+      "payloadSha256": "5e61fcba3196bcc1fe0e3c5314b31dbd3042d3ebf3e04685015d74e2e617148b",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "nBMrm9Uxq9dBgIghg6uq",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/nBMrm9Uxq9dBgIghg6uq",
+      "code": "1141",
+      "name": "المواد الخام",
+      "accountType": "asset",
+      "category": "current_asset",
+      "isInventory": true,
+      "parentCode": "1140",
+      "parentId": "5YQ9SC1lw2X36TS3yh2o",
+      "createTime": "2026-09-21T09:44:40.983014Z",
+      "payloadSha256": "9e1dccc8d0dc020f1aaf61dd0064404f1832ba3d0a05de02798584ea6a543777",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "nRm7mitvDd7Yl2DxxNm3",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/nRm7mitvDd7Yl2DxxNm3",
+      "code": "21101",
+      "name": "الموردون",
+      "accountType": "liability",
+      "category": null,
+      "isInventory": null,
+      "parentCode": "2110",
+      "parentId": "1sRd7VT9cxyXaJWAHeg6",
+      "createTime": "2026-09-22T11:13:16.633340Z",
+      "payloadSha256": "6ea335e00d09d96aebe90f7d9953af7a6c97e995b2682942bd9222b3a3545feb",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "nhNzR78xy23cFJxeKF5a",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/nhNzR78xy23cFJxeKF5a",
+      "code": "1230",
+      "name": "المركبات",
+      "accountType": "asset",
+      "category": "non_current_asset",
+      "isInventory": null,
+      "parentCode": "1200",
+      "parentId": "jVjOAyybskmwG1T3Ssmn",
+      "createTime": "2026-09-21T09:44:33.477134Z",
+      "payloadSha256": "2b8dd67a3b7c212ac5839c612a38cedfe6cb4e036bd7252ec5b67be624bf4ba7",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "pOLHOcPs0RxCnXdbkqVD",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/pOLHOcPs0RxCnXdbkqVD",
+      "code": "55001",
+      "name": "مواد غير مباشرة",
+      "accountType": "expense",
+      "category": null,
+      "isInventory": null,
+      "parentCode": "5500",
+      "parentId": "Hj1VzSZOHpKplhIot3sz",
+      "createTime": "2026-09-22T11:21:17.428560Z",
+      "payloadSha256": "382809b5d137c9aee1aa8ed8510ad7ef2ddedadd70d7b3b6ac6a90e0078ef2cc",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "rqpvvWgJ1Yomx9FefAMq",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/rqpvvWgJ1Yomx9FefAMq",
+      "code": "1120",
+      "name": "البنوك",
+      "accountType": "asset",
+      "category": "current_asset",
+      "isInventory": null,
+      "parentCode": "1100",
+      "parentId": "j4FHgRyxMKdYMgyPGKhC",
+      "createTime": "2026-09-21T09:44:27.334533Z",
+      "payloadSha256": "b8e40d00ddeb11a07f8addd7e4171675a8dffeecb02ab9c0e466df7c22b1b84c",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "uhOAPEjoa99qNvpNuc2L",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/uhOAPEjoa99qNvpNuc2L",
+      "code": "53001",
+      "name": "أجور العمال المباشرة",
+      "accountType": "expense",
+      "category": null,
+      "isInventory": null,
+      "parentCode": "5300",
+      "parentId": "Rq0Js5Ze7jYgRQqCVTeN",
+      "createTime": "2026-09-22T11:32:42.683680Z",
+      "payloadSha256": "7ed4e1ee680f7207ca9146046fed1df1ebcec204e883c06701514b42836f9919",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "vK6KoXAlvTgeCpEVdldO",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/vK6KoXAlvTgeCpEVdldO",
+      "code": "1291",
+      "name": "إهلاك المباني",
+      "accountType": "asset",
+      "category": "accum_depreciation",
+      "isInventory": null,
+      "parentCode": "1290",
+      "parentId": "Q4cJANrinLfeSgKXBKs0",
+      "createTime": "2026-09-21T09:44:34.406143Z",
+      "payloadSha256": "79ff233af90b5a4f138f8a0b638cb3d8e4a13bfa230189b71b5f63c3e491cdd1",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "wABKimc8m5M2RMO9XWua",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/wABKimc8m5M2RMO9XWua",
+      "code": "2130",
+      "name": "ضريبة القيمة المضافة الدائنة",
+      "accountType": "liability",
+      "category": "current_liability",
+      "isInventory": null,
+      "parentCode": "2100",
+      "parentId": "1wZ3qeitaTKvEuOsp9ND",
+      "createTime": "2026-09-21T09:44:39.152821Z",
+      "payloadSha256": "8ee4bc9db26ff59349fb5dcdba9a10deb6033f142b8836619f1e02fa2dc52381",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "xWWQ8Ql0Uex0ZPs87VSg",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/xWWQ8Ql0Uex0ZPs87VSg",
+      "code": "902",
+      "name": "FP02 حساب",
+      "accountType": "asset",
+      "category": null,
+      "isInventory": null,
+      "parentCode": null,
+      "parentId": null,
+      "createTime": "2026-09-26T07:55:42.059118Z",
+      "payloadSha256": "4ccf6f6aa8c2d8a2054cbe1a7959801cc1c86dcde6fd83b96316d8a40cdeb7b7",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "xue4zwWX6d1BiTkHlyos",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/xue4zwWX6d1BiTkHlyos",
+      "code": "53002",
+      "name": "رواتب موظفين الإدارة",
+      "accountType": "expense",
+      "category": null,
+      "isInventory": null,
+      "parentCode": "5300",
+      "parentId": "Rq0Js5Ze7jYgRQqCVTeN",
+      "createTime": "2026-09-22T11:33:47.690335Z",
+      "payloadSha256": "15c2645b5894807b4bf7e017e467d8cfbe43224161703d2a4c200887c94b8a6a",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    },
+    {
+      "snapshotDocumentId": "yuaLYCQPSKLoiVnpwgoQ",
+      "documentPath": "projects/elhamd-erp-b755a/databases/(default)/documents/accounts/yuaLYCQPSKLoiVnpwgoQ",
+      "code": "5200",
+      "name": "مصروفات التشغيل",
+      "accountType": "expense",
+      "category": "operating_expense",
+      "isInventory": null,
+      "parentCode": "5000",
+      "parentId": "5Le42VrEiHoEKAfX0oPd",
+      "createTime": "2026-09-21T09:44:19.255760Z",
+      "payloadSha256": "b1092c63c26946e143b82f945f0e957bc7164e5062ad9af33ba6bed5156de9f6",
+      "recoverable": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+      "liveCollision": "NO_CODE_COLLISION",
+      "liveAccountsWithSameCode": []
+    }
+  ],
+  "liveAccounts": [
+    {
+      "id": "0XRyzV5JvwlyjKTimKor",
+      "code": "5800",
+      "name": "مصروف الإهلاك",
+      "accountType": "expense"
+    },
+    {
+      "id": "0fpuyZrrNamSZyQzi6aj",
+      "code": "53003",
+      "name": "رواتب المشرفين",
+      "accountType": "expense"
+    },
+    {
+      "id": "1PvQN7CQ2jFbFl7QFqja",
+      "code": "2200",
+      "name": "الخصوم غير المتداولة",
+      "accountType": "liability"
+    },
+    {
+      "id": "1jAwOIxJMhP8z1JMDu3S",
+      "code": "55004",
+      "name": "صيانة المصنع",
+      "accountType": "expense"
+    },
+    {
+      "id": "1sRd7VT9cxyXaJWAHeg6",
+      "code": "2110",
+      "name": "حسابات الدفع",
+      "accountType": "liability"
+    },
+    {
+      "id": "1wZ3qeitaTKvEuOsp9ND",
+      "code": "2100",
+      "name": "الخصوم المتداولة",
+      "accountType": "liability"
+    },
+    {
+      "id": "2qNunSgHxQF7JKySEWq5",
+      "code": "2120",
+      "name": "الاستحقاقات",
+      "accountType": "liability"
+    },
+    {
+      "id": "3DC66E0rj5BIVYBaLSYR",
+      "code": "1160",
+      "name": "ضريبة القيمة المضافة المدينة",
+      "accountType": "asset"
+    },
+    {
+      "id": "3xBGmVSx0DJ5b4Gzvoq8",
+      "code": "5600",
+      "name": "البواقي الإنتاجية",
+      "accountType": "expense"
+    },
+    {
+      "id": "4XIwyTeSElOqSnYTwCiF",
+      "code": "5900",
+      "name": "خسارة التخلص من الأصول",
+      "accountType": "expense"
+    },
+    {
+      "id": "5322kktRsNan9NhY7UrK",
+      "code": "54002",
+      "name": "كهرباء ومياه",
+      "accountType": "expense"
+    },
+    {
+      "id": "5Le42VrEiHoEKAfX0oPd",
+      "code": "5000",
+      "name": "المصروفات",
+      "accountType": "expense"
+    },
+    {
+      "id": "5YQ9SC1lw2X36TS3yh2o",
+      "code": "1140",
+      "name": "المخزون",
+      "accountType": "asset"
+    },
+    {
+      "id": "7VY2DLpQmJ7KcshdEC7S",
+      "code": "55003",
+      "name": "كهرباء ومياه للمصنع",
+      "accountType": "expense"
+    },
+    {
+      "id": "80eQsiiyq0JChNlZLA5m",
+      "code": "11401",
+      "name": "مواد التعبئة والتغليف",
+      "accountType": "asset"
+    },
+    {
+      "id": "8w8Tm9ZTes6K3aF8FQuF",
+      "code": "55006",
+      "name": "مصروفات صناعية اخري",
+      "accountType": "expense"
+    },
+    {
+      "id": "9FqQ83T27wHgsSxMfoJX",
+      "code": "54004",
+      "name": "انترنت واتصالات",
+      "accountType": "expense"
+    },
+    {
+      "id": "9y5X6uB09NkLdZEVg7J9",
+      "code": "54001",
+      "name": "ايجار المصنع",
+      "accountType": "expense"
+    },
+    {
+      "id": "AidaAyueFt5rquED8whR",
+      "code": "55002",
+      "name": "أجور صناعية غير مباشرة",
+      "accountType": "expense"
+    },
+    {
+      "id": "AvIhBSINRPYQPRJjHd8F",
+      "code": "5700",
+      "name": "فروقات التكلفة الإنتاجية",
+      "accountType": "expense"
+    },
+    {
+      "id": "BQyHJ9khRlCtMepJSOm3",
+      "code": "4000",
+      "name": "الإيرادات",
+      "accountType": "revenue"
+    },
+    {
+      "id": "BTaXkUhXxSIVM0OQFIz8",
+      "code": "5400",
+      "name": "الإيجار والمرافق",
+      "accountType": "expense"
+    },
+    {
+      "id": "D310EUwrROcD7A0pvaG8",
+      "code": "1145",
+      "name": "المخزون تحت التشغيل (WIP)",
+      "accountType": "asset"
+    },
+    {
+      "id": "EHc8HIKSlUrJwzL29LZE",
+      "code": "1292",
+      "name": "إهلاك الآلات والمعدات",
+      "accountType": "asset"
+    },
+    {
+      "id": "Ep35bqfpWT1Fo0sVvLBa",
+      "code": "1130",
+      "name": "حسابات القبض",
+      "accountType": "asset"
+    },
+    {
+      "id": "FsXzTPvDHbuU0TTeUcTZ",
+      "code": "54005",
+      "name": "خدمات ومرافق اخري",
+      "accountType": "expense"
+    },
+    {
+      "id": "H3nMYedoiDqgMptGq4XF",
+      "code": "2210",
+      "name": "القروض طويلة الأجل",
+      "accountType": "liability"
+    },
+    {
+      "id": "Hj1VzSZOHpKplhIot3sz",
+      "code": "5500",
+      "name": "مصروفات التصنيع",
+      "accountType": "expense"
+    },
+    {
+      "id": "JCb2AxJvB5UKi6gjLWF1",
+      "code": "3000",
+      "name": "حقوق الملكية",
+      "accountType": "equity"
+    },
+    {
+      "id": "KTkT31unw7iuqeT7AWXK",
+      "code": "1220",
+      "name": "الآلات والمعدات",
+      "accountType": "asset"
+    }
+  ],
+  "safety": {
+    "accountsUnchanged": true,
+    "accountsBeforeSha256": "4d28bf4ac5283837a3663143431dd56f4f8c043561b3045697963528c91c356b",
+    "accountsAfterSha256": "4d28bf4ac5283837a3663143431dd56f4f8c043561b3045697963528c91c356b",
+    "accountingSettingsUnchanged": true,
+    "settingsBeforeSha256": "0a3ec82faf1d3b141eb082137208f7c7bd34068d8ac80b4fc420ad56f758b86c",
+    "settingsAfterSha256": "0a3ec82faf1d3b141eb082137208f7c7bd34068d8ac80b4fc420ad56f758b86c",
+    "accountCountBefore": 30,
+    "accountCountAfter": 30,
+    "verdict": "UNCHANGED_BY_THIS_RUN"
+  }
+}

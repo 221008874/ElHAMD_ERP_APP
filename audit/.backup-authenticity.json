@@ -1,0 +1,399 @@
+[
+  {
+    "col": "accounting_settings",
+    "n": 1,
+    "flagged": 0,
+    "emptyHeavy": 1,
+    "days": 1,
+    "dateList": "2026-09-06",
+    "examples": []
+  },
+  {
+    "col": "accounts",
+    "n": 38,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "assets",
+    "n": 1,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "audit_logs",
+    "n": 632,
+    "flagged": 0,
+    "emptyHeavy": 632,
+    "days": 0,
+    "dateList": "",
+    "examples": []
+  },
+  {
+    "col": "boms",
+    "n": 1,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "capas",
+    "n": 1,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "categories",
+    "n": 28,
+    "flagged": 21,
+    "emptyHeavy": 0,
+    "days": 3,
+    "dateList": "2026-09-12,2026-09-14,2026-09-15",
+    "examples": [
+      "5bPlbN0MDdSS9ejshBFV: \"UT4013 فئة-معدلة\"",
+      "8Dq63LUXm2ccwnp3UY1m: \"UT1500 فئة-معدلة\"",
+      "BRP5ST0R2X3FzvlIBRUe: \"UT1753 فئة-معدلة\""
+    ]
+  },
+  {
+    "col": "cost_centers",
+    "n": 1,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-15",
+    "examples": []
+  },
+  {
+    "col": "customer_invoices",
+    "n": 1,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "customers",
+    "n": 49,
+    "flagged": 48,
+    "emptyHeavy": 0,
+    "days": 3,
+    "dateList": "2026-09-12,2026-09-14,2026-09-15",
+    "examples": [
+      "0yT0LoqaZVVOK7myrhpA: \"UT1099 عميل-معدلة\"",
+      "4pqDvWE4ufwvzAnmzbqv: \"UT8364N عميل-حذف\"",
+      "5QMmhbe1UhgehArp6qax: \"IT0946ndelc@uitest.local\""
+    ]
+  },
+  {
+    "col": "deliveries",
+    "n": 1,
+    "flagged": 0,
+    "emptyHeavy": 1,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "depreciation_runs",
+    "n": 2,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "document_counters",
+    "n": 17,
+    "flagged": 0,
+    "emptyHeavy": 17,
+    "days": 2,
+    "dateList": "2026-09-12,2026-09-15",
+    "examples": []
+  },
+  {
+    "col": "documents",
+    "n": 2,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-16",
+    "examples": []
+  },
+  {
+    "col": "fiscal_periods",
+    "n": 2,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "goods_receipts",
+    "n": 6,
+    "flagged": 0,
+    "emptyHeavy": 6,
+    "days": 2,
+    "dateList": "2026-09-12,2026-09-15",
+    "examples": []
+  },
+  {
+    "col": "journal_entries",
+    "n": 13,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "locations",
+    "n": 25,
+    "flagged": 21,
+    "emptyHeavy": 0,
+    "days": 3,
+    "dateList": "2026-09-12,2026-09-14,2026-09-15",
+    "examples": [
+      "01VlOMQn75Av3pgJuXFe: \"UT1738 مكان\"",
+      "1Tj4QtMBLEZs9TK1O2yG: \"UT0235 مكان\"",
+      "84d00JeGtZ0DCVHbAaDr: \"UT1753 مكان\""
+    ]
+  },
+  {
+    "col": "maintenance_work_orders",
+    "n": 1,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "mrp_planned_orders",
+    "n": 1,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "mrp_results",
+    "n": 1,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "mrp_runs",
+    "n": 1,
+    "flagged": 0,
+    "emptyHeavy": 1,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "ncrs",
+    "n": 2,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "payments",
+    "n": 2,
+    "flagged": 0,
+    "emptyHeavy": 2,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "production_orders",
+    "n": 2,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "production_routings",
+    "n": 1,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "products",
+    "n": 55,
+    "flagged": 42,
+    "emptyHeavy": 0,
+    "days": 3,
+    "dateList": "2026-09-12,2026-09-14,2026-09-15",
+    "examples": [
+      "0C2KxP87PrrTd0k69Cak: \"UT1099N منتج-حذف\"",
+      "1UJ1ja4iqFJDFIsJcx1x: \"UT9308N منتج-حذف\"",
+      "4T4iZMxyqzYY0ZYsBIPP: \"UT8201N منتج-حذف\""
+    ]
+  },
+  {
+    "col": "purchase_orders",
+    "n": 14,
+    "flagged": 7,
+    "emptyHeavy": 7,
+    "days": 2,
+    "dateList": "2026-09-12,2026-09-15",
+    "examples": [
+      "5PINTIYQLqH0Z9PvFLQQ: \"UT7463-UXPO\"",
+      "FbbL41j1LBIUAlktU2Ue: \"UT8364-UXPO\"",
+      "Z3SyHJ8vgRbJQ8ugpVe8: \"UT9308-UXPO\""
+    ]
+  },
+  {
+    "col": "purchase_requisitions",
+    "n": 6,
+    "flagged": 0,
+    "emptyHeavy": 5,
+    "days": 2,
+    "dateList": "2026-09-12,2026-09-15",
+    "examples": []
+  },
+  {
+    "col": "quality_inspections",
+    "n": 2,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "quotations",
+    "n": 1,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "sales_orders",
+    "n": 1,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "spare_part_usage",
+    "n": 1,
+    "flagged": 0,
+    "emptyHeavy": 1,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "spare_parts",
+    "n": 1,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "stock_levels",
+    "n": 4,
+    "flagged": 0,
+    "emptyHeavy": 1,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "stock_lots",
+    "n": 4,
+    "flagged": 0,
+    "emptyHeavy": 4,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "stock_movements",
+    "n": 7,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "supplier_invoices",
+    "n": 1,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  },
+  {
+    "col": "suppliers",
+    "n": 49,
+    "flagged": 48,
+    "emptyHeavy": 0,
+    "days": 3,
+    "dateList": "2026-09-12,2026-09-14,2026-09-15",
+    "examples": [
+      "08aELDEZfwRlGWwAvkCE: \"UT1738N مورد-حذف\"",
+      "0IOvqedpOUXxIIruMOEw: \"IT0946@uitest.local\"",
+      "1VvNhsbHZks8N4fmrTYy: \"UT2608N مورد-حذف\""
+    ]
+  },
+  {
+    "col": "warehouses",
+    "n": 52,
+    "flagged": 42,
+    "emptyHeavy": 0,
+    "days": 3,
+    "dateList": "2026-09-12,2026-09-14,2026-09-15",
+    "examples": [
+      "0Dcv7cuthaPEbZ2L0F4Y: \"UT9308 مخزن\"",
+      "47CXFck7TUgOrEZUV42x: \"UT0748 مخزن\"",
+      "4mrgHrPC7bIYrC9IiBAK: \"UT9337 مخزن\""
+    ]
+  },
+  {
+    "col": "work_centers",
+    "n": 1,
+    "flagged": 0,
+    "emptyHeavy": 0,
+    "days": 1,
+    "dateList": "2026-09-12",
+    "examples": []
+  }
+]

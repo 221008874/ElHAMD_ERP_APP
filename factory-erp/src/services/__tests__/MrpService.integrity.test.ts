@@ -223,6 +223,12 @@ describe('MRP integrity', () => {
 
   beforeEach(() => {
     mockStore.data = {};
+    // A2-iii′: the explosion resolves each component's STOCK unit from its
+    // product master before netting, so fixtures whose BOMs consume `rm-1`
+    // must seed a master for it (stocked in 'kg', matching the BOM lines).
+    mockStore.data[COLLECTIONS.PRODUCTS] = {
+      'rm-1': { id: 'rm-1', code: 'RM', name: 'Raw', unit: 'kg', isActive: true },
+    };
     mockStore.docCounter = 0;
     prCounter = 0;
     vi.clearAllMocks();

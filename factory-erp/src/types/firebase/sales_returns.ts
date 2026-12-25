@@ -22,6 +22,12 @@ export interface SalesReturn extends Timestamps {
   ncrNumber?: string;
   postedAt?: Timestamp;
   postedEntryId?: string;
+  /**
+   * Return credit (revenue + VAT reversed) that no open customer invoice could
+   * absorb when the return was posted. The GL AR carries it as a credit, so it
+   * must be settled by a refund or a credit note.
+   */
+  unappliedCredit?: number;
 }
 
 export interface SalesReturnCreate {

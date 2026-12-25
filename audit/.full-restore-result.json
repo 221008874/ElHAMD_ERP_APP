@@ -1,0 +1,369 @@
+{
+  "runDate": "2026-09-28",
+  "project": "elhamd-erp-b755a",
+  "finalStatus": "FULL RESTORE COMPLETE — 26 DOCUMENTS CREATED, 0 DELETES",
+  "source": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+  "sourceGeneratedAt": "2026-09-26T18:34:03.671Z",
+  "safetyBackup": "audit/production-pre-full-restore-20260928T094323Z.json",
+  "safetyBackupDocumentsPreRun": 185,
+  "preconditions": {
+    "freshSafetyBackup": true,
+    "payloadHashesMatch": true,
+    "allTargetsAbsent": true,
+    "writeSetSize": 26,
+    "expectedWriteSetSize": 26
+  },
+  "created": 26,
+  "deletes": 0,
+  "updates": 0,
+  "merges": 0,
+  "upserts": 0,
+  "sets": 0,
+  "batches": [
+    {
+      "batch": 1,
+      "operations": 26,
+      "mode": "single atomic WriteBatch, create() only",
+      "status": "committed",
+      "note": "Admin SDK WriteResult exposes writeTimes, not writeResults; the created count below is re-established from independent verification"
+    }
+  ],
+  "readsExecution": 71,
+  "readsVerification": 223,
+  "verification": {
+    "documentsVerified": 26,
+    "expected": 26,
+    "allVerified": true,
+    "documentsVanishedSincePreRunBackup": 0,
+    "zeroDeletesProven": true,
+    "collectionDeltas": [
+      {
+        "collection": "products",
+        "before": 18,
+        "after": 39,
+        "delta": 21,
+        "expected": 21,
+        "ok": true
+      },
+      {
+        "collection": "purchase_requisitions",
+        "before": 0,
+        "after": 1,
+        "delta": 1,
+        "expected": 1,
+        "ok": true
+      },
+      {
+        "collection": "roles",
+        "before": 1,
+        "after": 4,
+        "delta": 3,
+        "expected": 3,
+        "ok": true
+      },
+      {
+        "collection": "warehouses",
+        "before": 3,
+        "after": 4,
+        "delta": 1,
+        "expected": 1,
+        "ok": true
+      }
+    ],
+    "collectionCountsOk": true,
+    "protectedDocuments": [
+      {
+        "key": "categories/jHiOUJRzLSIaoe0zNJpw",
+        "exists": true,
+        "unchangedVsPreRunBackup": true
+      },
+      {
+        "key": "suppliers/ruN2tz3LAc9aBTL1rAvh",
+        "exists": true,
+        "unchangedVsPreRunBackup": true
+      },
+      {
+        "key": "purchase_orders/3yJmzzmjoumfDthTtBG9",
+        "exists": true,
+        "unchangedVsPreRunBackup": true
+      }
+    ],
+    "protectedDocumentsUnchanged": true,
+    "businessAssertions": {
+      "pr000002": {
+        "lineItems": 36,
+        "status": "approved",
+        "subtotal": 158571,
+        "prNumber": "PR-000002"
+      },
+      "all36ProductIdsResolve": true,
+      "unresolved": [],
+      "bomProductResolves": true,
+      "warehouseResolves": true,
+      "warehouseCode": "WH-001",
+      "restoredRoleIdsPresent": true
+    }
+  },
+  "documents": [
+    {
+      "key": "products/UKXLeiXsKzxsyWOYWhXt",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 16,
+      "pass": true
+    },
+    {
+      "key": "products/XHOAHIkcmlJ4qedJyWHk",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 17,
+      "pass": true
+    },
+    {
+      "key": "products/YHqssgQxhUEh29uqcC8D",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 17,
+      "pass": true
+    },
+    {
+      "key": "products/ZCfQYk4iKPMlnlKemklQ",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 16,
+      "pass": true
+    },
+    {
+      "key": "products/bivq9dmVEDhOZfL1rsrM",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 16,
+      "pass": true
+    },
+    {
+      "key": "products/fFgDqceyI6sCfOj9Yy5r",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 17,
+      "pass": true
+    },
+    {
+      "key": "products/gXGdFyQfSXfUqSBsN6jD",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 16,
+      "pass": true
+    },
+    {
+      "key": "products/i6pgpANzG5zBDWVSRoOb",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 16,
+      "pass": true
+    },
+    {
+      "key": "products/igaHggHyHKZm7f7r5t2n",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 16,
+      "pass": true
+    },
+    {
+      "key": "products/jbFmOp5YLjaxBezXIf7W",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 17,
+      "pass": true
+    },
+    {
+      "key": "products/jwm3XPB6882dKPuS3qpK",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 16,
+      "pass": true
+    },
+    {
+      "key": "products/mDjMTd1wLvpOU4Sl2BaZ",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 17,
+      "pass": true
+    },
+    {
+      "key": "products/mqjK6TKUnQV8Kga691j6",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 16,
+      "pass": true
+    },
+    {
+      "key": "products/pDNzKhSP0Z8MzwQrPP2O",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 16,
+      "pass": true
+    },
+    {
+      "key": "products/qRgKkUXI6FCHESwcJgpy",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 17,
+      "pass": true
+    },
+    {
+      "key": "products/upXfAIS7tF6JLMSnUimQ",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 17,
+      "pass": true
+    },
+    {
+      "key": "products/vIlSHJzH3afC0DinN609",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 17,
+      "pass": true
+    },
+    {
+      "key": "products/x77NEqE5tqTQDJ2UxyRN",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 16,
+      "pass": true
+    },
+    {
+      "key": "products/xnzHfe7Sq6np2W6Kqruk",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 16,
+      "pass": true
+    },
+    {
+      "key": "products/yal7l9wkAnXrkLgwfwMH",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 17,
+      "pass": true
+    },
+    {
+      "key": "products/zNDlSRpE1bLQgVATomlQ",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 17,
+      "pass": true
+    },
+    {
+      "key": "purchase_requisitions/Tj4W9cZaKkKCJOZOdTdJ",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 12,
+      "pass": true
+    },
+    {
+      "key": "roles/QpWWjAnT3J1XpVlNMoOf",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 8,
+      "pass": true
+    },
+    {
+      "key": "roles/inventory-clerk-role",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 7,
+      "pass": true
+    },
+    {
+      "key": "roles/manager-role",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 7,
+      "pass": true
+    },
+    {
+      "key": "warehouses/sDDanco3cRNVJ3nvfVED",
+      "exists": true,
+      "idExact": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampIsNativeTimestamp": true,
+      "fieldCount": 11,
+      "pass": true
+    }
+  ]
+}

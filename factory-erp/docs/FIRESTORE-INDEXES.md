@@ -334,15 +334,15 @@ node audit/static/fix-index-doc.mjs --check     # doc vs file, exits 1 on drift
 
 | Property | Value |
 |---|---|
-| Declared composite indexes | **184** |
-| Collection groups | **58** |
-| Field-count distribution | 2 fields: 133 · 3 fields: 47 · 4 fields: 4 |
+| Declared composite indexes | **186** |
+| Collection groups | **59** |
+| Field-count distribution | 2 fields: 135 · 3 fields: 47 · 4 fields: 4 |
 | Three-or-more-field composites | 51 |
 | Duplicate shapes within the file | 0 |
 | `fieldOverrides` entries | 0 (the recorded "no TTL policy" decision) |
-| `queryScope` | omitted (defaults to COLLECTION): 183 · COLLECTION: 1 |
+| `queryScope` | omitted (defaults to COLLECTION): 185 · COLLECTION: 1 |
 
-> `queryScope` is omitted on 183 of 184 entries, which Firestore treats as
+> `queryScope` is omitted on 185 of 186 entries, which Firestore treats as
 > `COLLECTION`. It is normalised on exactly 1 entry. This is cosmetic, not a
 > defect, but it is recorded here so the inconsistency is not mistaken for a
 > hand-authored difference.
@@ -385,6 +385,7 @@ node audit/static/fix-index-doc.mjs --check     # doc vs file, exits 1 on drift
 | `maintenance_plans` | 2 | `(assetId ASC + planNumber ASC)`<br>`(isActive ASC + planNumber ASC)` |
 | `mrp_planned_orders` | 2 | `(mrpRunId ASC + totalCost DESC)`<br>`(status ASC + requiredByDate ASC)` |
 | `notifications` | 2 | `(userId ASC + createdAt DESC)`<br>`(userId ASC + isRead ASC)` |
+| `production_lots` | 2 | `(lotNumber ASC + createdAt DESC)`<br>`(status ASC + createdAt DESC)` |
 | `purchase_returns` | 2 | `(goodsReceiptId ASC + status ASC)`<br>`(ncrId ASC + createdAt DESC)` |
 | `sales_orders` | 2 | `(customerId ASC + status ASC)`<br>`(status ASC + createdAt DESC)` |
 | `sales_returns` | 2 | `(deliveryId ASC + status ASC)`<br>`(ncrId ASC + createdAt DESC)` |
@@ -407,14 +408,14 @@ node audit/static/fix-index-doc.mjs --check     # doc vs file, exits 1 on drift
 | `stock_levels` | 1 | `(productId ASC + warehouseId ASC)` |
 | `stocktakes` | 1 | `(status ASC + createdAt DESC)` |
 | `work_centers` | 1 | `(status ASC + code ASC)` |
-| **Total** | **184** | **58 collection groups** |
+| **Total** | **186** | **59 collection groups** |
 
 <!-- END GENERATED -->
 ---
 
 ## Index Summary
 
-`firestore.indexes.json` declares **184** composite indexes across 58 collection
+`firestore.indexes.json` declares **184** composite indexes across 59 collection
 groups. That is the **wish list**. The live project `elhamd-erp-b755a` has
 **185** deployed (one extra, retired `documents` composite) — see
 [`scripts/deployed-indexes.snapshot.json`](../scripts/deployed-indexes.snapshot.json)
@@ -440,7 +441,7 @@ numbering is the historical numbering of the original index batch, not the size
 of the file — read it as "which shape, and why", never as "how many indexes
 exist". For full coverage of the declared set, use the generated
 [Declared index inventory](#declared-index inventory-derived-from-firestoreindexesjson)
-above, which lists all **184** entries across all **58** collection groups and is
+above, which lists all **186** entries across all **59** collection groups and is
 regenerated from `firestore.indexes.json` alone.
 
 ### No known deploy debt

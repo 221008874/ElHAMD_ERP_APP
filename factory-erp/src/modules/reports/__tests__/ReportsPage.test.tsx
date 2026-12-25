@@ -105,7 +105,7 @@ function renderPage() {
 describe('ReportsPage (firebase-free)', () => {
   test('overview passes axe checks', async () => {
     const { container } = renderPage();
-    expect(screen.getByRole('heading', { name: 'التقارير' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'مركز التقارير والتحليلات' })).toBeInTheDocument();
     const results = await axe(container);
     expect(results).toHaveNoViolations();
   });

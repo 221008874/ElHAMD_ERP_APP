@@ -175,6 +175,11 @@ describe('product form category picker', () => {
     await openPicker('unit');
     fireEvent.click(optionsFor('unit')[1] as HTMLElement);
 
+    // The item type is required: it is what keeps materials out of the
+    // finished-product pickers, so a product cannot be saved unclassified.
+    await openPicker('itemType');
+    fireEvent.click(optionsFor('itemType')[0] as HTMLElement);
+
     fireEvent.click(within(screen.getByRole('dialog')).getAllByRole('button').at(-1) as HTMLButtonElement);
 
     await waitFor(() => expect(products.createWithAudit).toHaveBeenCalled(), { timeout: 3000 });

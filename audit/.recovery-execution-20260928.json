@@ -1,0 +1,131 @@
+{
+  "runDate": "2026-09-28",
+  "project": "elhamd-erp-b755a",
+  "finalStatus": "RECOVERY PARTIAL — 2/5 CORE BUSINESS DOCUMENTS RESTORED",
+  "writes": 2,
+  "deletes": 0,
+  "updates": 0,
+  "merges": 0,
+  "upserts": 0,
+  "setUsed": false,
+  "authorizedOperationReads": 13,
+  "readBudget": 20,
+  "supplementaryVerificationReads": 11,
+  "mechanism": "one WriteBatch, create() only; commit() returned writeResults length 2",
+  "preWriteGate": {
+    "bothTargetsExactGet": true,
+    "bothAbsent": true,
+    "abortOnExist": false
+  },
+  "created": [
+    {
+      "key": "categories/jHiOUJRzLSIaoe0zNJpw",
+      "sha256": "4cbd1b070738062c2c20ab5e5be47ae1568e0957f1e824ff8353e967012db8c8",
+      "fields": 8,
+      "evidence": "create categories 2026-09-19T19:52:20Z by ElhamdOwner@gmail.com",
+      "name": "المواد الخام",
+      "description": "كل ما يدخل من مواد غذائية في التصنيع",
+      "exists": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampsAreTimestampObjects": true,
+      "arabicPreserved": true
+    },
+    {
+      "key": "suppliers/ruN2tz3LAc9aBTL1rAvh",
+      "sha256": "3c6194fa899752e761e7013df7f9f649853a1f6257624db8f94826ce7a0abdd3",
+      "fields": 15,
+      "evidence": "create suppliers 2026-09-19T20:00:27Z by ElhamdOwner@gmail.com",
+      "name": "شركة توريدة",
+      "code": "SUP-001",
+      "contactPerson": "هالة",
+      "phone": "01080616273",
+      "address": {
+        "country": "مصر",
+        "city": "القاهرة",
+        "state": "مدينة نصر",
+        "line1": "القاهرة - مدينة نصر",
+        "line2": "",
+        "postalCode": ""
+      },
+      "exists": true,
+      "deepEqual": true,
+      "hashMatch": true,
+      "timestampsAreTimestampObjects": true,
+      "arabicPreserved": true
+    }
+  ],
+  "integrityRepaired": {
+    "danglingProductCategoryRefsBefore": 16,
+    "productsResolvingCategoryAfter": 18,
+    "productsStillUnresolved": 0,
+    "po000002SupplierLink": {
+      "po": "purchase_orders/3yJmzzmjoumfDthTtBG9",
+      "supplierId": "ruN2tz3LAc9aBTL1rAvh",
+      "resolves": true,
+      "resolvedTo": "شركة توريدة / SUP-001"
+    },
+    "totalReferencesRepaired": 17,
+    "newReferencesCreated": 0
+  },
+  "collateralCheck": {
+    "categories": {
+      "before": 2,
+      "after": 3,
+      "delta": 1
+    },
+    "suppliers": {
+      "before": 0,
+      "after": 1,
+      "delta": 1
+    },
+    "products": {
+      "before": 18,
+      "after": 18,
+      "delta": 0
+    },
+    "purchase_orders": {
+      "before": 2,
+      "after": 2,
+      "delta": 0
+    },
+    "accounts": {
+      "before": 30,
+      "after": 30,
+      "delta": 0
+    }
+  },
+  "untouchedConfirmed": {
+    "purchaseOrdersPo000002": {
+      "exists": true,
+      "unchangedVsSafetyBackup": true
+    },
+    "note": "byte-identical to the pre-write safety backup"
+  },
+  "notWritten": [
+    "purchase_requisitions/Tj4W9cZaKkKCJOZOdTdJ",
+    "warehouses/sDDanco3cRNVJ3nvfVED",
+    "products/upXfAIS7tF6JLMSnUimQ",
+    "roles/manager-role",
+    "roles/inventory-clerk-role",
+    "roles/QpWWjAnT3J1XpVlNMoOf",
+    "any destroyed products",
+    "any test/debris documents"
+  ],
+  "requisitionStatus": "UNKNOWN — not inferred from approval events; field deliberately omitted",
+  "safety": {
+    "toAdminDataUsed": false,
+    "lossyConversion": false,
+    "rangeQueries": 0,
+    "lexicographicPredicates": 0,
+    "collectionWideWrites": 0,
+    "timestampsWrittenAsNativeTimestamp": true
+  },
+  "falseAlarmInMyOwnCheck": "first verification pass wrongly expected purchase_orders/3yJmzzmjoumfDthTtBG9 to be absent; it is a surviving business document and was verified untouched instead",
+  "git": {
+    "HEAD": "cea8fed",
+    "commits": 0,
+    "pushes": 0,
+    "resets": 0
+  }
+}

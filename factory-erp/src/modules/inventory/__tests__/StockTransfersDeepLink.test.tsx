@@ -81,6 +81,8 @@ vi.mock('../hooks/useInventory', () => {
     useApproveTransfer: mutation,
     useCompleteTransfer: mutation,
     useCancelTransfer: mutation,
+    // C-14 on-hand context for the selected product + source warehouse.
+    useStockLevel: () => ({ data: null, isLoading: false }),
   };
 });
 

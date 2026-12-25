@@ -109,9 +109,9 @@ Produced by `node scripts/check-read-scopes.mjs --json`. Regenerate with
 
 | Metric | Value |
 |---|---:|
-| Read call sites classified | 130 unbounded (+ 6 carrying a registered scope) |
-| Unscoped, unbounded (the remediation backlog) | **124** = 58 that grow with the business + 66 bounded by construction |
-| Ratchet baseline (REMEDIATE only — must never rise) | **58** @ 2026-10-04 |
+| Read call sites classified | 137 unbounded (+ 6 carrying a registered scope) |
+| Unscoped, unbounded (the remediation backlog) | **131** = 54 that grow with the business + 77 bounded by construction |
+| Ratchet baseline (REMEDIATE only — must never rise) | **54** @ 2026-12-23 |
 | Registered scopes | 3 |
 | Measured cardinality evidence | `audit/.collection-cardinality.json` (2026-10-04) |
 
@@ -119,13 +119,13 @@ Produced by `node scripts/check-read-scopes.mjs --json`. Regenerate with
 
 | Bucket | Unscoped | Scoped | Verdict | Rule |
 |---|---:|---:|---|---|
-| `FULL_COLLECTION` | 24 | 5 | **REMEDIATE** | A whole-table read is only acceptable through a registered scope with a structural proof. Master-data management tables get PAGINATION; transactional tables get PAGINATION or a real aggregate. Never a silent ceiling. |
-| `NO_FILTER` | 12 | 0 | **REMEDIATE** | Order-by-only over a growing collection is a correctness problem, not a budget one: a list page silently shows the first N forever. Paginate, or window it by date. |
-| `MULTI` | 16 | 0 | **REMEDIATE** | Two or more filters with no limit: paginate with the filters preserved, so no row can be skipped by filtering after the fact. |
-| `RANGE` | 6 | 0 | **REVIEW** | A date/status window is naturally bounded by the window, but the window grows with the reporting range. Confirm the range is user-bounded, then either paginate or register the scope. |
-| `IN_LIST` | 10 | 0 | **ACCEPT-SMALL** | Bounded by the length of the `in` list, which callers already chunk (30 at a time). Confirm every caller chunks; no scope needed. |
-| `PARENT_SCOPED` | 25 | 0 | **ACCEPT-SMALL** | One parent document (a delivery, an order, a run). Structurally small: the parent owns its children. No scope needed — the default limit will not bite. |
-| `SINGLE_EQ` | 31 | 1 | **ACCEPT-SMALL** | A single equality. Small by nature, but NOT automatically: confirm the field is not one where rows accumulate (a customer with 10k invoices). Reviewed in bulk below. |
+| `FULL_COLLECTION` | 25 | 5 | **REMEDIATE** | A whole-table read is only acceptable through a registered scope with a structural proof. Master-data management tables get PAGINATION; transactional tables get PAGINATION or a real aggregate. Never a silent ceiling. |
+| `NO_FILTER` | 10 | 0 | **REMEDIATE** | Order-by-only over a growing collection is a correctness problem, not a budget one: a list page silently shows the first N forever. Paginate, or window it by date. |
+| `MULTI` | 14 | 0 | **REMEDIATE** | Two or more filters with no limit: paginate with the filters preserved, so no row can be skipped by filtering after the fact. |
+| `RANGE` | 5 | 0 | **REVIEW** | A date/status window is naturally bounded by the window, but the window grows with the reporting range. Confirm the range is user-bounded, then either paginate or register the scope. |
+| `IN_LIST` | 11 | 0 | **ACCEPT-SMALL** | Bounded by the length of the `in` list, which callers already chunk (30 at a time). Confirm every caller chunks; no scope needed. |
+| `PARENT_SCOPED` | 30 | 0 | **ACCEPT-SMALL** | One parent document (a delivery, an order, a run). Structurally small: the parent owns its children. No scope needed — the default limit will not bite. |
+| `SINGLE_EQ` | 36 | 1 | **ACCEPT-SMALL** | A single equality. Small by nature, but NOT automatically: confirm the field is not one where rows accumulate (a customer with 10k invoices). Reviewed in bulk below. |
 
 The verdict is the whole point of the classification: `ACCEPT-SMALL` reads need no
 scope and will simply inherit the default limit when it lands, while `REMEDIATE` reads
@@ -137,15 +137,15 @@ make a bucket look better.
 | Collection | Unscoped unbounded reads |
 |---|---:|
 | `customer_invoices` | 6 |
+| `production_orders` | 6 |
+| `fiscal_periods` | 5 |
 | `supplier_invoices` | 5 |
+| `purchase_orders` | 5 |
 | `production_routings` | 5 |
+| `account_balances` | 4 |
 | `sales_orders` | 4 |
-| `fiscal_periods` | 4 |
-| `purchase_orders` | 4 |
 | `boms` | 4 |
-| `production_orders` | 4 |
 | `warehouse_bins` | 4 |
-| `account_balances` | 3 |
 | `stock_levels` | 3 |
 | `journal_entries` | 3 |
 | `stock_lots` | 3 |
@@ -153,13 +153,13 @@ make a bucket look better.
 | `supplier_prices` | 3 |
 | `employee_attendance` | 2 |
 | `dunning_notices` | 2 |
-| `employees` | 2 |
 | `production_stages` | 2 |
 | `users` | 2 |
 | `work_centers` | 2 |
 | `bom_revisions` | 1 |
 | `deliveries` | 1 |
 | `depreciation_runs` | 1 |
+| `employees` | 1 |
 | `demand_forecasts` | 1 |
 | `fx_rates` | 1 |
 | `fx_revaluations` | 1 |
@@ -167,7 +167,8 @@ make a bucket look better.
 | `price_lists` | 1 |
 | `customers` | 1 |
 | `tax_codes` | 1 |
-| _(collection not statically resolvable)_ | 44 |
+| `stock_transfers` | 1 |
+| _(collection not statically resolvable)_ | 46 |
 
 ### Every unscoped unbounded read
 
@@ -176,117 +177,124 @@ make a bucket look better.
 | `src/modules/accounting/hooks/useCreditNotes.ts:7` | `useCreditNotes` | getAll | ? | no filter | `FULL_COLLECTION` |
 | `src/modules/accounting/hooks/useCustomerInvoices.ts:66` | `useCustomers` | query | ? | no filter, orderBy name | `NO_FILTER` |
 | `src/modules/accounting/hooks/useFiscalPeriods.ts:19` | `useFiscalPeriods` | getAll | ? | no filter | `FULL_COLLECTION` |
-| `src/modules/accounting/hooks/useInvoices.ts:76` | `useSuppliers` | query | ? | no filter, orderBy name | `NO_FILTER` |
-| `src/modules/accounting/hooks/useInvoices.ts:83` | `useGoodsReceipts` | query | ? | no filter, orderBy createdAt | `NO_FILTER` |
-| `src/modules/accounting/hooks/usePayments.ts:111` | `useSuppliers` | query | ? | no filter, orderBy name | `NO_FILTER` |
-| `src/modules/accounting/hooks/usePayments.ts:118` | `useCustomers` | query | ? | no filter, orderBy name | `NO_FILTER` |
-| `src/modules/accounting/pages/FinancialMastersPage.tsx:30` | `taxQuery` | getAll | ? | no filter | `FULL_COLLECTION` |
-| `src/modules/accounting/pages/FinancialMastersPage.tsx:31` | `ccQuery` | getAll | ? | no filter | `FULL_COLLECTION` |
-| `src/modules/accounting/pages/FinancialMastersPage.tsx:32` | `fxQuery` | getAll | ? | no filter | `FULL_COLLECTION` |
-| `src/modules/sales/hooks/usePriceLists.ts:18` | `usePriceLists` | getAll | ? | no filter | `FULL_COLLECTION` |
+| `src/modules/accounting/hooks/useInvoices.ts:77` | `useSuppliers` | query | ? | no filter, orderBy name | `NO_FILTER` |
+| `src/modules/accounting/hooks/useInvoices.ts:89` | `rows` | query | ? | status == | `SINGLE_EQ` |
+| `src/modules/accounting/hooks/usePayments.ts:176` | `useSuppliers` | query | ? | no filter, orderBy name | `NO_FILTER` |
+| `src/modules/accounting/hooks/usePayments.ts:183` | `useCustomers` | query | ? | no filter, orderBy name | `NO_FILTER` |
+| `src/modules/accounting/pages/FinancialMastersPage.tsx:61` | `taxQuery` | getAll | ? | no filter | `FULL_COLLECTION` |
+| `src/modules/accounting/pages/FinancialMastersPage.tsx:62` | `ccQuery` | getAll | ? | no filter | `FULL_COLLECTION` |
+| `src/modules/accounting/pages/FinancialMastersPage.tsx:63` | `fxQuery` | getAll | ? | no filter | `FULL_COLLECTION` |
+| `src/modules/sales/hooks/usePriceLists.ts:8` | `usePriceLists` | getAll | ? | no filter | `FULL_COLLECTION` |
 | `src/modules/sales/hooks/useSales.ts:97` | `useSalesQuotations` | getAll | ? | no filter | `FULL_COLLECTION` |
 | `src/modules/sales/hooks/useSales.ts:104` | `useSalesOrders` | getAll | ? | no filter | `FULL_COLLECTION` |
 | `src/modules/sales/hooks/useSales.ts:120` | `useSalesDeliveries` | getAll | ? | no filter | `FULL_COLLECTION` |
 | `src/modules/sales/hooks/useSales.ts:151` | `useSalesReturns` | getAll | ? | no filter | `FULL_COLLECTION` |
-| `src/services/AccountBalanceService.ts:204` | `getByPeriod` | query | account_balances | periodId ==, orderBy accountCode | `SINGLE_EQ` |
-| `src/services/AccountBalanceService.ts:237` | `balances` | query | account_balances | accountId == + periodId <=, orderBy periodId | `RANGE` |
-| `src/services/AccountBalanceService.ts:266` | `balances` | query | account_balances | accountId == | `SINGLE_EQ` |
+| `src/services/AccountBalanceService.ts:213` | `getByPeriod` | query | account_balances | periodId ==, orderBy accountCode | `SINGLE_EQ` |
+| `src/services/AccountBalanceService.ts:235` | `periods` | getAll | fiscal_periods | no filter | `FULL_COLLECTION` |
+| `src/services/AccountBalanceService.ts:246` | `balances` | query | account_balances | accountId == | `SINGLE_EQ` |
+| `src/services/AccountBalanceService.ts:270` | `balances` | query | account_balances | accountId == | `SINGLE_EQ` |
+| `src/services/AccountBalanceService.ts:299` | `balances` | query | account_balances | accountId == | `SINGLE_EQ` |
 | `src/services/AssetService.ts:294` | `all` | getAll | ? | no filter | `FULL_COLLECTION` |
 | `src/services/AttendanceService.ts:63` | `listForDate` | query | employee_attendance | date == | `SINGLE_EQ` |
 | `src/services/AttendanceService.ts:69` | `listForRange` | query | employee_attendance | date >= + date <= | `RANGE` |
 | `src/services/BaseEntityService.ts:95` | `rows` | query | ? | deletedAt == | `SINGLE_EQ` |
-| `src/services/BomRevisionService.ts:48` | `getRevisionsByBom` | query | bom_revisions | bomId ==, orderBy revisionNumber | `PARENT_SCOPED` |
-| `src/services/CustomerInvoiceService.ts:237` | `getInvoicesByCustomer` | query | customer_invoices | customerId ==, orderBy invoiceDate | `PARENT_SCOPED` |
-| `src/services/CustomerInvoiceService.ts:246` | `getInvoicesByDelivery` | query | customer_invoices | deliveryId ==, orderBy invoiceDate | `PARENT_SCOPED` |
-| `src/services/CustomerInvoiceService.ts:568` | `allInvoices` | query | customer_invoices | status in, orderBy invoiceDate | `IN_LIST` |
-| `src/services/CustomerInvoiceService.ts:626` | `allInvoices` | query | customer_invoices | status in, orderBy dueDate | `IN_LIST` |
-| `src/services/CustomerInvoiceService.ts:680` | `allInvoices` | query | customer_invoices | status in, orderBy dueDate | `IN_LIST` |
-| `src/services/CustomerInvoiceService.ts:780` | `getDunningNotices` | query | dunning_notices | invoiceId ==, orderBy sentAt | `PARENT_SCOPED` |
-| `src/services/CustomerInvoiceService.ts:801` | `rows` | query | dunning_notices | invoiceId in | `IN_LIST` |
-| `src/services/CustomerInvoiceService.ts:823` | `invoices` | query | customer_invoices | customerId == | `PARENT_SCOPED` |
-| `src/services/CustomerInvoiceService.ts:832` | `orders` | query | sales_orders | customerId == | `PARENT_SCOPED` |
-| `src/services/CustomerInvoiceService.ts:838` | `delivered` | query | deliveries | salesOrderId == + status == | `MULTI` |
-| `src/services/DepreciationService.ts:205` | `periodRuns` | query | depreciation_runs | period == | `SINGLE_EQ` |
+| `src/services/BomRevisionService.ts:103` | `getRevisionsByBom` | query | bom_revisions | bomId ==, orderBy revisionNumber | `PARENT_SCOPED` |
+| `src/services/CustomerInvoiceService.ts:251` | `getInvoicesByCustomer` | query | customer_invoices | customerId ==, orderBy invoiceDate | `PARENT_SCOPED` |
+| `src/services/CustomerInvoiceService.ts:260` | `getInvoicesByDelivery` | query | customer_invoices | deliveryId ==, orderBy invoiceDate | `PARENT_SCOPED` |
+| `src/services/CustomerInvoiceService.ts:830` | `allInvoices` | query | customer_invoices | status in, orderBy invoiceDate | `IN_LIST` |
+| `src/services/CustomerInvoiceService.ts:890` | `allInvoices` | query | customer_invoices | status in, orderBy dueDate | `IN_LIST` |
+| `src/services/CustomerInvoiceService.ts:944` | `allInvoices` | query | customer_invoices | status in, orderBy dueDate | `IN_LIST` |
+| `src/services/CustomerInvoiceService.ts:1044` | `getDunningNotices` | query | dunning_notices | invoiceId ==, orderBy sentAt | `PARENT_SCOPED` |
+| `src/services/CustomerInvoiceService.ts:1065` | `rows` | query | dunning_notices | invoiceId in | `IN_LIST` |
+| `src/services/CustomerInvoiceService.ts:1087` | `invoices` | query | customer_invoices | customerId == | `PARENT_SCOPED` |
+| `src/services/CustomerInvoiceService.ts:1096` | `orders` | query | sales_orders | customerId == | `PARENT_SCOPED` |
+| `src/services/CustomerInvoiceService.ts:1101` | `customerDeliveries` | query | deliveries | customerId == | `PARENT_SCOPED` |
+| `src/services/DepreciationService.ts:237` | `periodRuns` | query | depreciation_runs | period == | `SINGLE_EQ` |
 | `src/services/DocumentChainService.ts:525` | `find` | query | ? | no filter | `NO_FILTER` |
-| `src/services/EmployeesService.ts:109` | `rows` | query | employees | status == | `SINGLE_EQ` |
-| `src/services/EmployeesService.ts:185` | `rows` | query | employees | userId == | `SINGLE_EQ` |
-| `src/services/FiscalPeriodService.ts:62` | `getAll` | query | fiscal_periods | no filter, orderBy startDate | `NO_FILTER` |
-| `src/services/FiscalPeriodService.ts:77` | `periods` | query | fiscal_periods | status == + startDate <=, orderBy startDate | `RANGE` |
-| `src/services/FiscalPeriodService.ts:99` | `periods` | query | fiscal_periods | startDate <=, orderBy startDate | `RANGE` |
-| `src/services/FiscalPeriodService.ts:139` | `existing` | getAll | fiscal_periods | no filter | `FULL_COLLECTION` |
+| `src/services/EmployeesService.ts:296` | `rows` | query | employees | userId == | `SINGLE_EQ` |
+| `src/services/FiscalPeriodService.ts:63` | `getAll` | query | fiscal_periods | no filter, orderBy startDate | `NO_FILTER` |
+| `src/services/FiscalPeriodService.ts:78` | `periods` | query | fiscal_periods | status == + startDate <=, orderBy startDate | `RANGE` |
+| `src/services/FiscalPeriodService.ts:100` | `periods` | query | fiscal_periods | startDate <=, orderBy startDate | `RANGE` |
+| `src/services/FiscalPeriodService.ts:140` | `existing` | getAll | fiscal_periods | no filter | `FULL_COLLECTION` |
 | `src/services/ForecastService.ts:24` | `listActive` | query | demand_forecasts | isActive ==, orderBy createdAt | `SINGLE_EQ` |
-| `src/services/FxRateService.ts:13` | `rates` | query | fx_rates | baseCurrency == + targetCurrency ==, orderBy effectiveDate | `MULTI` |
-| `src/services/FxRevaluationService.ts:51` | `priorRuns` | query | fx_revaluations | asOfDate == | `SINGLE_EQ` |
-| `src/services/InventoryService.ts:224` | `getStockLevelsByProduct` | query | stock_levels | productId == | `PARENT_SCOPED` |
-| `src/services/InventoryService.ts:230` | `getStockLevelsByWarehouse` | query | stock_levels | warehouseId == | `PARENT_SCOPED` |
-| `src/services/InventoryService.ts:285` | `getNegativeStock` | query | stock_levels | quantity < | `RANGE` |
-| `src/services/InventoryService.ts:943` | `getBinBalances` | query | ? | no filter, orderBy binId | `NO_FILTER` |
-| `src/services/InvoiceService.ts:277` | `getInvoicesBySupplier` | query | supplier_invoices | supplierId ==, orderBy invoiceDate | `PARENT_SCOPED` |
-| `src/services/InvoiceService.ts:286` | `getInvoicesByPO` | query | supplier_invoices | purchaseOrderId ==, orderBy invoiceDate | `PARENT_SCOPED` |
-| `src/services/InvoiceService.ts:299` | `getInvoicesByGoodsReceipt` | query | supplier_invoices | goodsReceiptIds array-contains, orderBy invoiceDate | `MULTI` |
-| `src/services/InvoiceService.ts:873` | `allInvoices` | query | supplier_invoices | status in, orderBy dueDate | `IN_LIST` |
-| `src/services/InvoiceService.ts:929` | `allInvoices` | query | supplier_invoices | status in, orderBy dueDate | `IN_LIST` |
-| `src/services/JournalService.ts:128` | `getDraftEntries` | query | journal_entries | status ==, orderBy entryDate | `SINGLE_EQ` |
-| `src/services/JournalService.ts:151` | `getEntriesByStatus` | query | journal_entries | status in, orderBy entryDate | `IN_LIST` |
-| `src/services/JournalService.ts:160` | `getEntriesBySource` | query | journal_entries | sourceDocumentId ==, orderBy entryDate | `SINGLE_EQ` |
+| `src/services/FxRateService.ts:27` | `rates` | query | fx_rates | baseCurrency == + targetCurrency ==, orderBy effectiveDate | `MULTI` |
+| `src/services/FxRevaluationService.ts:52` | `priorRuns` | query | fx_revaluations | asOfDate == | `SINGLE_EQ` |
+| `src/services/InventoryService.ts:260` | `getStockLevelsByProduct` | query | stock_levels | productId == | `PARENT_SCOPED` |
+| `src/services/InventoryService.ts:266` | `getStockLevelsByWarehouse` | query | stock_levels | warehouseId == | `PARENT_SCOPED` |
+| `src/services/InventoryService.ts:321` | `getNegativeStock` | query | stock_levels | quantity < | `RANGE` |
+| `src/services/InventoryService.ts:1065` | `getBinBalances` | query | ? | no filter, orderBy binId | `NO_FILTER` |
+| `src/services/InvoiceService.ts:649` | `getInvoicesBySupplier` | query | supplier_invoices | supplierId ==, orderBy invoiceDate | `PARENT_SCOPED` |
+| `src/services/InvoiceService.ts:669` | `getInvoicesByPO` | query | supplier_invoices | purchaseOrderId == | `PARENT_SCOPED` |
+| `src/services/InvoiceService.ts:680` | `getInvoicesByGoodsReceipt` | query | supplier_invoices | goodsReceiptIds array-contains, orderBy invoiceDate | `MULTI` |
+| `src/services/InvoiceService.ts:1608` | `allInvoices` | query | supplier_invoices | status in, orderBy dueDate | `IN_LIST` |
+| `src/services/InvoiceService.ts:1664` | `allInvoices` | query | supplier_invoices | status in, orderBy dueDate | `IN_LIST` |
+| `src/services/JournalService.ts:412` | `getDraftEntries` | query | journal_entries | status ==, orderBy entryDate | `SINGLE_EQ` |
+| `src/services/JournalService.ts:435` | `getEntriesByStatus` | query | journal_entries | status in, orderBy entryDate | `IN_LIST` |
+| `src/services/JournalService.ts:444` | `getEntriesBySource` | query | journal_entries | sourceDocumentId ==, orderBy entryDate | `SINGLE_EQ` |
 | `src/services/LaborCostingService.ts:69` | `allStages` | query | ? | productionOrderId ==, orderBy stepNumber | `PARENT_SCOPED` |
 | `src/services/LocationsService.ts:45` | `listByWarehouse` | query | locations | deletedAt == + warehouseId ==, orderBy name | `MULTI` |
-| `src/services/LotService.ts:158` | `lots` | query | stock_lots | no filter, orderBy lotNumber | `NO_FILTER` |
-| `src/services/LotService.ts:169` | `getExpiringLots` | query | stock_lots | status == + expiryDate <= + expiryDate !=, orderBy expiryDate | `RANGE` |
-| `src/services/LotService.ts:181` | `getLotsByWarehouse` | query | stock_lots | warehouseId ==, orderBy lotNumber | `PARENT_SCOPED` |
-| `src/services/MaintenanceService.ts:450` | `planWorkOrders` | query | ? | maintenancePlanId == | `PARENT_SCOPED` |
-| `src/services/MasterDataService.ts:282` | `records` | getAll | ? | no filter | `FULL_COLLECTION` |
-| `src/services/MrpService.ts:473` | `getResultsByRun` | query | ? | mrpRunId ==, orderBy shortageCost | `SINGLE_EQ` |
-| `src/services/MrpService.ts:481` | `getPlannedOrdersByRun` | query | ? | mrpRunId ==, orderBy totalCost | `SINGLE_EQ` |
-| `src/services/MrpService.ts:489` | `getPendingPlannedOrders` | query | ? | status ==, orderBy requiredByDate | `SINGLE_EQ` |
+| `src/services/LotService.ts:187` | `lots` | query | stock_lots | no filter, orderBy lotNumber | `NO_FILTER` |
+| `src/services/LotService.ts:198` | `getExpiringLots` | query | stock_lots | status == + expiryDate <= + expiryDate !=, orderBy expiryDate | `RANGE` |
+| `src/services/LotService.ts:210` | `getLotsByWarehouse` | query | stock_lots | warehouseId ==, orderBy lotNumber | `PARENT_SCOPED` |
+| `src/services/MaintenanceService.ts:455` | `planWorkOrders` | query | ? | maintenancePlanId == | `PARENT_SCOPED` |
+| `src/services/MaintenanceService.ts:499` | `existingWorkOrders` | query | ? | assetId == | `PARENT_SCOPED` |
+| `src/services/MasterDataService.ts:365` | `records` | getAll | ? | no filter | `FULL_COLLECTION` |
+| `src/services/MrpService.ts:649` | `getResultsByRun` | query | ? | mrpRunId ==, orderBy shortageCost | `SINGLE_EQ` |
+| `src/services/MrpService.ts:657` | `getPlannedOrdersByRun` | query | ? | mrpRunId ==, orderBy totalCost | `SINGLE_EQ` |
+| `src/services/MrpService.ts:665` | `getPendingPlannedOrders` | query | ? | status ==, orderBy requiredByDate | `SINGLE_EQ` |
 | `src/services/OverheadAllocationService.ts:70` | `allStages` | query | ? | productionOrderId ==, orderBy stepNumber | `PARENT_SCOPED` |
-| `src/services/PriceListService.ts:35` | `entries` | query | price_lists | customerId == + productId == + isActive == | `MULTI` |
-| `src/services/ProcurementService.ts:100` | `getSuppliersByStatus` | query | ? | isActive == | `SINGLE_EQ` |
-| `src/services/ProcurementService.ts:106` | `getRequisitionsByStatus` | query | ? | status ==, orderBy createdAt | `SINGLE_EQ` |
-| `src/services/ProcurementService.ts:114` | `getPurchaseOrdersByStatus` | query | purchase_orders | status ==, orderBy createdAt | `SINGLE_EQ` |
-| `src/services/ProcurementService.ts:526` | `existingPOs` | query | purchase_orders | requisitionId == | `SINGLE_EQ` |
-| `src/services/ProcurementService.ts:1760` | `getPurchaseReturnsForNcr` | query | ? | ncrId ==, orderBy createdAt | `PARENT_SCOPED` |
+| `src/services/PriceListService.ts:55` | `rows` | query | price_lists | customerId == + productId in + isActive == | `MULTI` |
+| `src/services/ProcurementService.ts:104` | `getSuppliersByStatus` | query | ? | isActive == | `SINGLE_EQ` |
+| `src/services/ProcurementService.ts:110` | `getRequisitionsByStatus` | query | ? | status ==, orderBy createdAt | `SINGLE_EQ` |
+| `src/services/ProcurementService.ts:118` | `getPurchaseOrdersByStatus` | query | purchase_orders | status ==, orderBy createdAt | `SINGLE_EQ` |
+| `src/services/ProcurementService.ts:551` | `existingPOs` | query | purchase_orders | requisitionId == | `SINGLE_EQ` |
+| `src/services/ProcurementService.ts:1895` | `getPurchaseReturnsForNcr` | query | ? | ncrId ==, orderBy createdAt | `PARENT_SCOPED` |
 | `src/services/ProductionCostSummaryService.ts:25` | `orders` | query | ? | status == | `SINGLE_EQ` |
 | `src/services/ProductionCostSummaryService.ts:80` | `orders` | query | ? | status == | `SINGLE_EQ` |
-| `src/services/ProductionService.ts:82` | `getBomsByProduct` | query | boms | productId == | `PARENT_SCOPED` |
-| `src/services/ProductionService.ts:88` | `getActiveBoms` | query | boms | status == | `SINGLE_EQ` |
-| `src/services/ProductionService.ts:94` | `getOrdersByStatus` | query | production_orders | status == | `SINGLE_EQ` |
-| `src/services/ProductionService.ts:100` | `getOrdersByProduct` | query | production_orders | productId == | `PARENT_SCOPED` |
-| `src/services/ProductionService.ts:119` | `orders` | query | production_orders | bomId == | `PARENT_SCOPED` |
-| `src/services/ProductionService.ts:1085` | `existingActives` | query | boms | productId == + status == | `MULTI` |
-| `src/services/ProductionService.ts:1155` | `actives` | query | boms | productId == + status == | `MULTI` |
-| `src/services/ProductionStageService.ts:156` | `getStagesByOrder` | query | production_stages | productionOrderId ==, orderBy stepNumber | `PARENT_SCOPED` |
-| `src/services/ProductionStageService.ts:163` | `getStagesByWorkCenter` | query | production_stages | workCenterId == + status in, orderBy stepNumber | `MULTI` |
-| `src/services/ProductsService.ts:145` | `openSales` | query | sales_orders | status in | `IN_LIST` |
-| `src/services/ProductsService.ts:153` | `openPos` | query | purchase_orders | status in | `IN_LIST` |
-| `src/services/ProductsService.ts:169` | `openProd` | query | production_orders | status in | `IN_LIST` |
+| `src/services/ProductionService.ts:112` | `getBomsByProduct` | query | boms | productId == | `PARENT_SCOPED` |
+| `src/services/ProductionService.ts:118` | `getActiveBoms` | query | boms | status == | `SINGLE_EQ` |
+| `src/services/ProductionService.ts:124` | `getOrdersByStatus` | query | production_orders | status == | `SINGLE_EQ` |
+| `src/services/ProductionService.ts:130` | `getOrdersByProduct` | query | production_orders | productId == | `PARENT_SCOPED` |
+| `src/services/ProductionService.ts:153` | `orders` | query | production_orders | bomId == | `PARENT_SCOPED` |
+| `src/services/ProductionService.ts:167` | `orders` | query | production_orders | lotId == | `SINGLE_EQ` |
+| `src/services/ProductionService.ts:2125` | `existingActives` | query | boms | productId == + status == | `MULTI` |
+| `src/services/ProductionService.ts:2196` | `actives` | query | boms | productId == + status == | `MULTI` |
+| `src/services/ProductionStageService.ts:238` | `getStagesByOrder` | query | production_stages | productionOrderId ==, orderBy stepNumber | `PARENT_SCOPED` |
+| `src/services/ProductionStageService.ts:245` | `getStagesByWorkCenter` | query | production_stages | workCenterId == + status in, orderBy stepNumber | `MULTI` |
+| `src/services/ProductsService.ts:212` | `openSales` | query | sales_orders | status in | `IN_LIST` |
+| `src/services/ProductsService.ts:220` | `openPos` | query | purchase_orders | status in | `IN_LIST` |
+| `src/services/ProductsService.ts:236` | `openProd` | query | production_orders | status in | `IN_LIST` |
+| `src/services/QualityService.ts:120` | `existing` | query | ? | referenceId == | `SINGLE_EQ` |
 | `src/services/RolesService.ts:122` | `readProvisionedUsers` | query | users | deletedAt == | `SINGLE_EQ` |
-| `src/services/RoutingService.ts:126` | `all` | query | production_routings | productId == + status ==, orderBy createdAt | `MULTI` |
-| `src/services/RoutingService.ts:150` | `getRoutingsByProduct` | query | production_routings | productId ==, orderBy createdAt | `PARENT_SCOPED` |
-| `src/services/RoutingService.ts:158` | `getActiveRoutings` | query | production_routings | status ==, orderBy createdAt | `SINGLE_EQ` |
-| `src/services/RoutingService.ts:170` | `actives` | query | production_routings | productId == + status == | `MULTI` |
-| `src/services/RoutingService.ts:182` | `actives` | query | production_routings | productId == + status == | `MULTI` |
-| `src/services/SalesService.ts:543` | `getCustomersByStatus` | query | customers | isActive == | `SINGLE_EQ` |
-| `src/services/SalesService.ts:549` | `getQuotationsByStatus` | query | ? | status == | `SINGLE_EQ` |
-| `src/services/SalesService.ts:631` | `getOrdersByStatus` | query | sales_orders | status == | `SINGLE_EQ` |
-| `src/services/SalesService.ts:661` | `getOrdersByCustomer` | query | sales_orders | customerId == | `PARENT_SCOPED` |
-| `src/services/SalesService.ts:2382` | `getPickListsByDelivery` | query | ? | deliveryId ==, orderBy createdAt | `PARENT_SCOPED` |
-| `src/services/SalesService.ts:2808` | `getSalesReturnsForNcr` | query | ? | ncrId ==, orderBy createdAt | `PARENT_SCOPED` |
-| `src/services/SerialNumberService.ts:90` | `getSerialNumbersByLot` | query | serial_numbers | lotNumber ==, orderBy serialNumber | `SINGLE_EQ` |
-| `src/services/SerialNumberService.ts:99` | `getSerialNumbersByProduct` | query | serial_numbers | no filter, orderBy serialNumber | `NO_FILTER` |
-| `src/services/SerialNumberService.ts:106` | `getAvailableSerialNumbers` | query | serial_numbers | productId == + warehouseId == + status == + qualityStatus ==, orderBy serialNumber | `MULTI` |
+| `src/services/RoutingService.ts:234` | `all` | query | production_routings | productId == + status ==, orderBy createdAt | `MULTI` |
+| `src/services/RoutingService.ts:261` | `getRoutingsByProduct` | query | production_routings | productId ==, orderBy createdAt | `PARENT_SCOPED` |
+| `src/services/RoutingService.ts:269` | `getActiveRoutings` | query | production_routings | status ==, orderBy createdAt | `SINGLE_EQ` |
+| `src/services/RoutingService.ts:299` | `existingActives` | query | production_routings | productId == + status == | `MULTI` |
+| `src/services/RoutingService.ts:359` | `actives` | query | production_routings | productId == + status == | `MULTI` |
+| `src/services/SalesService.ts:606` | `getCustomersByStatus` | query | customers | isActive == | `SINGLE_EQ` |
+| `src/services/SalesService.ts:612` | `getQuotationsByStatus` | query | ? | status == | `SINGLE_EQ` |
+| `src/services/SalesService.ts:694` | `getOrdersByStatus` | query | sales_orders | status == | `SINGLE_EQ` |
+| `src/services/SalesService.ts:735` | `getOrdersByCustomer` | query | sales_orders | customerId == | `PARENT_SCOPED` |
+| `src/services/SalesService.ts:2571` | `getPickListsByDelivery` | query | ? | deliveryId ==, orderBy createdAt | `PARENT_SCOPED` |
+| `src/services/SalesService.ts:3028` | `getSalesReturnsForNcr` | query | ? | ncrId ==, orderBy createdAt | `PARENT_SCOPED` |
+| `src/services/SerialNumberService.ts:105` | `getSerialNumbersByLot` | query | serial_numbers | lotNumber ==, orderBy serialNumber | `SINGLE_EQ` |
+| `src/services/SerialNumberService.ts:114` | `getSerialNumbersByProduct` | query | serial_numbers | no filter, orderBy serialNumber | `NO_FILTER` |
+| `src/services/SerialNumberService.ts:121` | `getAvailableSerialNumbers` | query | serial_numbers | productId == + warehouseId == + status == + qualityStatus ==, orderBy serialNumber | `MULTI` |
 | `src/services/SupplierPriceService.ts:38` | `entries` | query | supplier_prices | supplierId == + productId == + isActive == | `MULTI` |
 | `src/services/SupplierPriceService.ts:58` | `entries` | query | supplier_prices | productId == + isActive == | `MULTI` |
 | `src/services/SupplierPriceService.ts:70` | `entries` | query | supplier_prices | supplierId == + productId ==, orderBy createdAt | `PARENT_SCOPED` |
-| `src/services/SupplierScorecardService.ts:110` | `pos` | query | purchase_orders | supplierId == | `PARENT_SCOPED` |
-| `src/services/TaxCodeService.ts:11` | `all` | getAll | tax_codes | no filter | `FULL_COLLECTION` |
-| `src/services/UsersService.ts:171` | `readProvisionedUsers` | query | users | deletedAt == | `SINGLE_EQ` |
-| `src/services/WarehouseLayoutService.ts:47` | `all` | query | warehouse_bins | no filter, orderBy code | `NO_FILTER` |
-| `src/services/WarehouseLayoutService.ts:77` | `getZonesByWarehouse` | query | warehouse_bins | warehouseId == + isActive ==, orderBy code | `MULTI` |
-| `src/services/WarehouseLayoutService.ts:145` | `getBinsByZone` | query | warehouse_bins | zoneId == + isActive ==, orderBy code | `MULTI` |
-| `src/services/WarehouseLayoutService.ts:160` | `getPickableBins` | query | warehouse_bins | no filter, orderBy code | `NO_FILTER` |
-| `src/services/WorkCenterService.ts:144` | `getWorkCentersByStatus` | query | work_centers | status ==, orderBy code | `SINGLE_EQ` |
-| `src/services/WorkCenterService.ts:151` | `getAvailableWorkCenters` | query | work_centers | status ==, orderBy code | `SINGLE_EQ` |
+| `src/services/SupplierScorecardService.ts:103` | `pos` | query | purchase_orders | supplierId == | `PARENT_SCOPED` |
+| `src/services/TaxCodeService.ts:30` | `all` | getAll | tax_codes | no filter | `FULL_COLLECTION` |
+| `src/services/UsersService.ts:176` | `readProvisionedUsers` | query | users | deletedAt == | `SINGLE_EQ` |
+| `src/services/WarehouseLayoutService.ts:68` | `all` | query | warehouse_bins | no filter, orderBy code | `NO_FILTER` |
+| `src/services/WarehouseLayoutService.ts:101` | `zones` | query | warehouse_bins | warehouseId ==, orderBy code | `PARENT_SCOPED` |
+| `src/services/WarehouseLayoutService.ts:187` | `bins` | query | warehouse_bins | zoneId ==, orderBy code | `SINGLE_EQ` |
+| `src/services/WarehouseLayoutService.ts:198` | `bins` | query | warehouse_bins | zoneId == + isActive == | `MULTI` |
+| `src/services/WarehousesService.ts:52` | `openTransfers` | query | stock_transfers | status in | `IN_LIST` |
+| `src/services/WarehousesService.ts:67` | `poRows` | query | purchase_orders | warehouseId == | `PARENT_SCOPED` |
+| `src/services/WarehousesService.ts:74` | `prodRows` | query | production_orders | warehouseId == | `PARENT_SCOPED` |
+| `src/services/WorkCenterService.ts:153` | `getWorkCentersByStatus` | query | work_centers | status ==, orderBy code | `SINGLE_EQ` |
+| `src/services/WorkCenterService.ts:160` | `getAvailableWorkCenters` | query | work_centers | status ==, orderBy code | `SINGLE_EQ` |
 | `src/stores/procurementStore.ts:45` | `suppliers` | getAll | ? | no filter | `FULL_COLLECTION` |
 | `src/stores/procurementStore.ts:57` | `requisitions` | getAll | ? | no filter | `FULL_COLLECTION` |
 | `src/stores/procurementStore.ts:69` | `purchaseOrders` | getAll | ? | no filter | `FULL_COLLECTION` |
@@ -306,7 +314,7 @@ make a bucket look better.
 | `permission-index-keyed-by-role` | `role_permission_index` | 50 | 1 | 2026-10-04 |
 | `chart-of-accounts-structure` | `accounts` | 1000 | 43 | 2026-10-04 |
 
-Never exempt (a scope naming any of these fails the build): `journal_entries`, `account_balances`, `audit_logs`, `payments`, `supplier_invoices`, `customer_invoices`, `credit_notes`, `fx_revaluations`, `depreciation_runs`, `payroll_runs`, `customer_credit_reservations`, `delivery_return_ledgers`, `dunning_notices`, `bank_transactions`, `stock_levels`, `stock_movements`, `stock_lots`, `serial_numbers`, `stock_bin_balances`, `inventory_reservations`, `stocktakes`, `stock_transfers`, `goods_receipts`, `purchase_returns`, `purchase_requisitions`, `purchase_orders`, `blanket_orders`, `rfqs`, `quotations`, `sales_orders`, `deliveries`, `sales_returns`, `pick_lists`, `production_orders`, `production_stages`, `bom_revisions`, `bom_activation_claims`, `quality_inspections`, `ncrs`, `capas`, `quality_metrics`, `maintenance_work_orders`, `spare_part_usage`, `depreciation_runs`, `asset_depreciations`, `notifications`, `documents`.
+Never exempt (a scope naming any of these fails the build): `journal_entries`, `account_balances`, `audit_logs`, `payments`, `supplier_invoices`, `customer_invoices`, `credit_notes`, `fx_revaluations`, `depreciation_runs`, `payroll_runs`, `customer_credit_reservations`, `delivery_return_ledgers`, `dunning_notices`, `bank_transactions`, `stock_levels`, `stock_movements`, `stock_lots`, `serial_numbers`, `stock_bin_balances`, `inventory_reservations`, `stocktakes`, `stock_transfers`, `goods_receipts`, `purchase_returns`, `purchase_requisitions`, `purchase_orders`, `blanket_orders`, `rfqs`, `quotations`, `sales_orders`, `deliveries`, `sales_returns`, `pick_lists`, `production_orders`, `production_stages`, `bom_revisions`, `bom_activation_claims`, `production_reservations`, `quality_inspections`, `ncrs`, `capas`, `quality_metrics`, `maintenance_work_orders`, `spare_part_usage`, `depreciation_runs`, `asset_depreciations`, `notifications`, `documents`.
 
 ### Dead stores holding unbounded reads — NOT deleted, decision pending
 

@@ -1,0 +1,701 @@
+{
+  "generatedAt": "2026-09-29T03:30:53.123Z",
+  "project": "elhamd-erp-b755a",
+  "mode": "RESTORED",
+  "dryRun": false,
+  "decision": "PROCEED",
+  "gates": {
+    "G1_safetyBackup": true,
+    "G2_allAbsent": true,
+    "G3_noForeignPath": true,
+    "G4_hashesMatch": true,
+    "G5_parentsResolve": true,
+    "G6_noCodeCollision": true,
+    "G7_typeFidelity": true,
+    "G8_writeSetIsTen": true
+  },
+  "phase2": {
+    "presence": [
+      {
+        "id": "kiRqcLHJBbdb2y1Y61Rm",
+        "code": "1000",
+        "exists": false
+      },
+      {
+        "id": "j4FHgRyxMKdYMgyPGKhC",
+        "code": "1100",
+        "exists": false
+      },
+      {
+        "id": "YUOvA3l80OYR1ArEGStH",
+        "code": "1110",
+        "exists": false
+      },
+      {
+        "id": "rqpvvWgJ1Yomx9FefAMq",
+        "code": "1120",
+        "exists": false
+      },
+      {
+        "id": "nBMrm9Uxq9dBgIghg6uq",
+        "code": "1141",
+        "exists": false
+      },
+      {
+        "id": "aVQjFgk5DdgVFid0n331",
+        "code": "1150",
+        "exists": false
+      },
+      {
+        "id": "hesd3YwJ2wtBmpo4d1ej",
+        "code": "3200",
+        "exists": false
+      },
+      {
+        "id": "ktKAnOYOuoEzxIkVXRZP",
+        "code": "4100",
+        "exists": false
+      },
+      {
+        "id": "bseoSi9aAwSX1rCcnuf1",
+        "code": "5100",
+        "exists": false
+      },
+      {
+        "id": "wABKimc8m5M2RMO9XWua",
+        "code": "2130",
+        "exists": false
+      }
+    ],
+    "hashes": [
+      {
+        "id": "kiRqcLHJBbdb2y1Y61Rm",
+        "code": "1000",
+        "inSnapshot": true,
+        "hash": "d7029440623611310afb335254d9d85eef5a0a1bff3d341fc4c53dd79691c8a7",
+        "evidenceHash": null,
+        "evidenceSource": null,
+        "matches": false,
+        "codeMatches": true,
+        "settingsReferenced": false,
+        "provenance": "SINGLE_SOURCE"
+      },
+      {
+        "id": "j4FHgRyxMKdYMgyPGKhC",
+        "code": "1100",
+        "inSnapshot": true,
+        "hash": "079897ba5dad2b653aa4d9db6de8a0e1c6115ba322b7105371ec6005f90c3373",
+        "evidenceHash": "079897ba5dad2b653aa4d9db6de8a0e1c6115ba322b7105371ec6005f90c3373",
+        "evidenceSource": "account-hierarchy-compatibility",
+        "matches": true,
+        "codeMatches": true,
+        "settingsReferenced": false,
+        "provenance": "CROSS_VERIFIED"
+      },
+      {
+        "id": "YUOvA3l80OYR1ArEGStH",
+        "code": "1110",
+        "inSnapshot": true,
+        "hash": "5396d56893e857a224a41fcbc870bd17f87deaeb33884277d8bde4469bc6a72f",
+        "evidenceHash": "5396d56893e857a224a41fcbc870bd17f87deaeb33884277d8bde4469bc6a72f",
+        "evidenceSource": "account-recovery-evidence",
+        "matches": true,
+        "codeMatches": true,
+        "settingsReferenced": true,
+        "provenance": "CROSS_VERIFIED"
+      },
+      {
+        "id": "rqpvvWgJ1Yomx9FefAMq",
+        "code": "1120",
+        "inSnapshot": true,
+        "hash": "b8e40d00ddeb11a07f8addd7e4171675a8dffeecb02ab9c0e466df7c22b1b84c",
+        "evidenceHash": "b8e40d00ddeb11a07f8addd7e4171675a8dffeecb02ab9c0e466df7c22b1b84c",
+        "evidenceSource": "account-recovery-evidence",
+        "matches": true,
+        "codeMatches": true,
+        "settingsReferenced": true,
+        "provenance": "CROSS_VERIFIED"
+      },
+      {
+        "id": "nBMrm9Uxq9dBgIghg6uq",
+        "code": "1141",
+        "inSnapshot": true,
+        "hash": "9e1dccc8d0dc020f1aaf61dd0064404f1832ba3d0a05de02798584ea6a543777",
+        "evidenceHash": "9e1dccc8d0dc020f1aaf61dd0064404f1832ba3d0a05de02798584ea6a543777",
+        "evidenceSource": "account-recovery-evidence",
+        "matches": true,
+        "codeMatches": true,
+        "settingsReferenced": true,
+        "provenance": "CROSS_VERIFIED"
+      },
+      {
+        "id": "aVQjFgk5DdgVFid0n331",
+        "code": "1150",
+        "inSnapshot": true,
+        "hash": "63759fb6c93e1bcac978cf08a72620a55e78833a31df4e5e2b071f78cb0c56f3",
+        "evidenceHash": "63759fb6c93e1bcac978cf08a72620a55e78833a31df4e5e2b071f78cb0c56f3",
+        "evidenceSource": "account-recovery-evidence",
+        "matches": true,
+        "codeMatches": true,
+        "settingsReferenced": true,
+        "provenance": "CROSS_VERIFIED"
+      },
+      {
+        "id": "hesd3YwJ2wtBmpo4d1ej",
+        "code": "3200",
+        "inSnapshot": true,
+        "hash": "1c8538e5ab92864a61e9fe26008cc0f6441e6c3fcb3cc89db42bc60f7ff81cff",
+        "evidenceHash": "1c8538e5ab92864a61e9fe26008cc0f6441e6c3fcb3cc89db42bc60f7ff81cff",
+        "evidenceSource": "account-recovery-evidence",
+        "matches": true,
+        "codeMatches": true,
+        "settingsReferenced": true,
+        "provenance": "CROSS_VERIFIED"
+      },
+      {
+        "id": "ktKAnOYOuoEzxIkVXRZP",
+        "code": "4100",
+        "inSnapshot": true,
+        "hash": "5e61fcba3196bcc1fe0e3c5314b31dbd3042d3ebf3e04685015d74e2e617148b",
+        "evidenceHash": "5e61fcba3196bcc1fe0e3c5314b31dbd3042d3ebf3e04685015d74e2e617148b",
+        "evidenceSource": "account-recovery-evidence",
+        "matches": true,
+        "codeMatches": true,
+        "settingsReferenced": true,
+        "provenance": "CROSS_VERIFIED"
+      },
+      {
+        "id": "bseoSi9aAwSX1rCcnuf1",
+        "code": "5100",
+        "inSnapshot": true,
+        "hash": "c872c8789d9ba8e1168cb636f295cb7d76c02e094c8fd1856f0e76f85fb52fa3",
+        "evidenceHash": "c872c8789d9ba8e1168cb636f295cb7d76c02e094c8fd1856f0e76f85fb52fa3",
+        "evidenceSource": "account-recovery-evidence",
+        "matches": true,
+        "codeMatches": true,
+        "settingsReferenced": true,
+        "provenance": "CROSS_VERIFIED"
+      },
+      {
+        "id": "wABKimc8m5M2RMO9XWua",
+        "code": "2130",
+        "inSnapshot": true,
+        "hash": "8ee4bc9db26ff59349fb5dcdba9a10deb6033f142b8836619f1e02fa2dc52381",
+        "evidenceHash": "8ee4bc9db26ff59349fb5dcdba9a10deb6033f142b8836619f1e02fa2dc52381",
+        "evidenceSource": "account-recovery-evidence",
+        "matches": true,
+        "codeMatches": true,
+        "settingsReferenced": true,
+        "provenance": "CROSS_VERIFIED"
+      }
+    ],
+    "parentChecks": [
+      {
+        "id": "kiRqcLHJBbdb2y1Y61Rm",
+        "code": "1000",
+        "parentId": null,
+        "parentCode": null,
+        "parentInLive": null,
+        "parentInSet": null,
+        "topLevel": true,
+        "resolves": true
+      },
+      {
+        "id": "j4FHgRyxMKdYMgyPGKhC",
+        "code": "1100",
+        "parentId": "kiRqcLHJBbdb2y1Y61Rm",
+        "parentCode": "1000",
+        "parentInLive": false,
+        "parentInSet": true,
+        "topLevel": false,
+        "resolves": true
+      },
+      {
+        "id": "YUOvA3l80OYR1ArEGStH",
+        "code": "1110",
+        "parentId": "j4FHgRyxMKdYMgyPGKhC",
+        "parentCode": "1100",
+        "parentInLive": false,
+        "parentInSet": true,
+        "topLevel": false,
+        "resolves": true
+      },
+      {
+        "id": "rqpvvWgJ1Yomx9FefAMq",
+        "code": "1120",
+        "parentId": "j4FHgRyxMKdYMgyPGKhC",
+        "parentCode": "1100",
+        "parentInLive": false,
+        "parentInSet": true,
+        "topLevel": false,
+        "resolves": true
+      },
+      {
+        "id": "nBMrm9Uxq9dBgIghg6uq",
+        "code": "1141",
+        "parentId": "5YQ9SC1lw2X36TS3yh2o",
+        "parentCode": "1140",
+        "parentInLive": true,
+        "parentInSet": false,
+        "topLevel": false,
+        "resolves": true
+      },
+      {
+        "id": "aVQjFgk5DdgVFid0n331",
+        "code": "1150",
+        "parentId": "5YQ9SC1lw2X36TS3yh2o",
+        "parentCode": "1140",
+        "parentInLive": true,
+        "parentInSet": false,
+        "topLevel": false,
+        "resolves": true
+      },
+      {
+        "id": "hesd3YwJ2wtBmpo4d1ej",
+        "code": "3200",
+        "parentId": "JCb2AxJvB5UKi6gjLWF1",
+        "parentCode": "3000",
+        "parentInLive": true,
+        "parentInSet": false,
+        "topLevel": false,
+        "resolves": true
+      },
+      {
+        "id": "ktKAnOYOuoEzxIkVXRZP",
+        "code": "4100",
+        "parentId": "BQyHJ9khRlCtMepJSOm3",
+        "parentCode": "4000",
+        "parentInLive": true,
+        "parentInSet": false,
+        "topLevel": false,
+        "resolves": true
+      },
+      {
+        "id": "bseoSi9aAwSX1rCcnuf1",
+        "code": "5100",
+        "parentId": "5Le42VrEiHoEKAfX0oPd",
+        "parentCode": "5000",
+        "parentInLive": true,
+        "parentInSet": false,
+        "topLevel": false,
+        "resolves": true
+      },
+      {
+        "id": "wABKimc8m5M2RMO9XWua",
+        "code": "2130",
+        "parentId": "1wZ3qeitaTKvEuOsp9ND",
+        "parentCode": "2100",
+        "parentInLive": true,
+        "parentInSet": false,
+        "topLevel": false,
+        "resolves": true
+      }
+    ],
+    "collisions": [
+      {
+        "code": "1000",
+        "liveIds": [],
+        "status": "NO_CODE_COLLISION"
+      },
+      {
+        "code": "1100",
+        "liveIds": [],
+        "status": "NO_CODE_COLLISION"
+      },
+      {
+        "code": "1110",
+        "liveIds": [],
+        "status": "NO_CODE_COLLISION"
+      },
+      {
+        "code": "1120",
+        "liveIds": [],
+        "status": "NO_CODE_COLLISION"
+      },
+      {
+        "code": "1141",
+        "liveIds": [],
+        "status": "NO_CODE_COLLISION"
+      },
+      {
+        "code": "1150",
+        "liveIds": [],
+        "status": "NO_CODE_COLLISION"
+      },
+      {
+        "code": "3200",
+        "liveIds": [],
+        "status": "NO_CODE_COLLISION"
+      },
+      {
+        "code": "4100",
+        "liveIds": [],
+        "status": "NO_CODE_COLLISION"
+      },
+      {
+        "code": "5100",
+        "liveIds": [],
+        "status": "NO_CODE_COLLISION"
+      },
+      {
+        "code": "2130",
+        "liveIds": [],
+        "status": "NO_CODE_COLLISION"
+      }
+    ],
+    "typeChecks": [
+      {
+        "id": "kiRqcLHJBbdb2y1Y61Rm",
+        "code": "1000",
+        "accountType": "asset",
+        "level": 1,
+        "isGroup": true,
+        "allowPosting": false,
+        "isActive": true,
+        "validTypes": true,
+        "levelIsInt": true,
+        "postingInvariantHolds": true,
+        "childMatchesParentType": true
+      },
+      {
+        "id": "j4FHgRyxMKdYMgyPGKhC",
+        "code": "1100",
+        "accountType": "asset",
+        "level": 2,
+        "isGroup": true,
+        "allowPosting": false,
+        "isActive": true,
+        "validTypes": true,
+        "levelIsInt": true,
+        "postingInvariantHolds": true,
+        "childMatchesParentType": true
+      },
+      {
+        "id": "YUOvA3l80OYR1ArEGStH",
+        "code": "1110",
+        "accountType": "asset",
+        "level": 3,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "validTypes": true,
+        "levelIsInt": true,
+        "postingInvariantHolds": true,
+        "childMatchesParentType": true
+      },
+      {
+        "id": "rqpvvWgJ1Yomx9FefAMq",
+        "code": "1120",
+        "accountType": "asset",
+        "level": 3,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "validTypes": true,
+        "levelIsInt": true,
+        "postingInvariantHolds": true,
+        "childMatchesParentType": true
+      },
+      {
+        "id": "nBMrm9Uxq9dBgIghg6uq",
+        "code": "1141",
+        "accountType": "asset",
+        "level": 4,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "validTypes": true,
+        "levelIsInt": true,
+        "postingInvariantHolds": true,
+        "childMatchesParentType": true
+      },
+      {
+        "id": "aVQjFgk5DdgVFid0n331",
+        "code": "1150",
+        "accountType": "asset",
+        "level": 4,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "validTypes": true,
+        "levelIsInt": true,
+        "postingInvariantHolds": true,
+        "childMatchesParentType": true
+      },
+      {
+        "id": "hesd3YwJ2wtBmpo4d1ej",
+        "code": "3200",
+        "accountType": "equity",
+        "level": 2,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "validTypes": true,
+        "levelIsInt": true,
+        "postingInvariantHolds": true,
+        "childMatchesParentType": true
+      },
+      {
+        "id": "ktKAnOYOuoEzxIkVXRZP",
+        "code": "4100",
+        "accountType": "revenue",
+        "level": 2,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "validTypes": true,
+        "levelIsInt": true,
+        "postingInvariantHolds": true,
+        "childMatchesParentType": true
+      },
+      {
+        "id": "bseoSi9aAwSX1rCcnuf1",
+        "code": "5100",
+        "accountType": "expense",
+        "level": 2,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "validTypes": true,
+        "levelIsInt": true,
+        "postingInvariantHolds": true,
+        "childMatchesParentType": true
+      },
+      {
+        "id": "wABKimc8m5M2RMO9XWua",
+        "code": "2130",
+        "accountType": "liability",
+        "level": 3,
+        "isGroup": false,
+        "allowPosting": true,
+        "isActive": true,
+        "validTypes": true,
+        "levelIsInt": true,
+        "postingInvariantHolds": true,
+        "childMatchesParentType": true
+      }
+    ]
+  },
+  "phase3": {
+    "batch": "single atomic WriteBatch",
+    "operations": {
+      "create": 10,
+      "set": 0,
+      "update": 0,
+      "merge": 0,
+      "upsert": 0,
+      "delete": 0
+    },
+    "written": [
+      {
+        "id": "kiRqcLHJBbdb2y1Y61Rm",
+        "code": "1000",
+        "payloadSha256": "d7029440623611310afb335254d9d85eef5a0a1bff3d341fc4c53dd79691c8a7",
+        "fields": 18
+      },
+      {
+        "id": "j4FHgRyxMKdYMgyPGKhC",
+        "code": "1100",
+        "payloadSha256": "079897ba5dad2b653aa4d9db6de8a0e1c6115ba322b7105371ec6005f90c3373",
+        "fields": 18
+      },
+      {
+        "id": "YUOvA3l80OYR1ArEGStH",
+        "code": "1110",
+        "payloadSha256": "5396d56893e857a224a41fcbc870bd17f87deaeb33884277d8bde4469bc6a72f",
+        "fields": 18
+      },
+      {
+        "id": "rqpvvWgJ1Yomx9FefAMq",
+        "code": "1120",
+        "payloadSha256": "b8e40d00ddeb11a07f8addd7e4171675a8dffeecb02ab9c0e466df7c22b1b84c",
+        "fields": 18
+      },
+      {
+        "id": "nBMrm9Uxq9dBgIghg6uq",
+        "code": "1141",
+        "payloadSha256": "9e1dccc8d0dc020f1aaf61dd0064404f1832ba3d0a05de02798584ea6a543777",
+        "fields": 18
+      },
+      {
+        "id": "aVQjFgk5DdgVFid0n331",
+        "code": "1150",
+        "payloadSha256": "63759fb6c93e1bcac978cf08a72620a55e78833a31df4e5e2b071f78cb0c56f3",
+        "fields": 18
+      },
+      {
+        "id": "hesd3YwJ2wtBmpo4d1ej",
+        "code": "3200",
+        "payloadSha256": "1c8538e5ab92864a61e9fe26008cc0f6441e6c3fcb3cc89db42bc60f7ff81cff",
+        "fields": 18
+      },
+      {
+        "id": "ktKAnOYOuoEzxIkVXRZP",
+        "code": "4100",
+        "payloadSha256": "5e61fcba3196bcc1fe0e3c5314b31dbd3042d3ebf3e04685015d74e2e617148b",
+        "fields": 18
+      },
+      {
+        "id": "bseoSi9aAwSX1rCcnuf1",
+        "code": "5100",
+        "payloadSha256": "c872c8789d9ba8e1168cb636f295cb7d76c02e094c8fd1856f0e76f85fb52fa3",
+        "fields": 18
+      },
+      {
+        "id": "wABKimc8m5M2RMO9XWua",
+        "code": "2130",
+        "payloadSha256": "8ee4bc9db26ff59349fb5dcdba9a10deb6033f142b8836619f1e02fa2dc52381",
+        "fields": 18
+      }
+    ],
+    "verifications": [
+      {
+        "id": "kiRqcLHJBbdb2y1Y61Rm",
+        "code": "1000",
+        "exists": true,
+        "idExact": true,
+        "deepEqual": true,
+        "expectedSha256": "d7029440623611310afb335254d9d85eef5a0a1bff3d341fc4c53dd79691c8a7",
+        "actualSha256": "d7029440623611310afb335254d9d85eef5a0a1bff3d341fc4c53dd79691c8a7",
+        "typesPreserved": true
+      },
+      {
+        "id": "j4FHgRyxMKdYMgyPGKhC",
+        "code": "1100",
+        "exists": true,
+        "idExact": true,
+        "deepEqual": true,
+        "expectedSha256": "079897ba5dad2b653aa4d9db6de8a0e1c6115ba322b7105371ec6005f90c3373",
+        "actualSha256": "079897ba5dad2b653aa4d9db6de8a0e1c6115ba322b7105371ec6005f90c3373",
+        "typesPreserved": true
+      },
+      {
+        "id": "YUOvA3l80OYR1ArEGStH",
+        "code": "1110",
+        "exists": true,
+        "idExact": true,
+        "deepEqual": true,
+        "expectedSha256": "5396d56893e857a224a41fcbc870bd17f87deaeb33884277d8bde4469bc6a72f",
+        "actualSha256": "5396d56893e857a224a41fcbc870bd17f87deaeb33884277d8bde4469bc6a72f",
+        "typesPreserved": true
+      },
+      {
+        "id": "rqpvvWgJ1Yomx9FefAMq",
+        "code": "1120",
+        "exists": true,
+        "idExact": true,
+        "deepEqual": true,
+        "expectedSha256": "b8e40d00ddeb11a07f8addd7e4171675a8dffeecb02ab9c0e466df7c22b1b84c",
+        "actualSha256": "b8e40d00ddeb11a07f8addd7e4171675a8dffeecb02ab9c0e466df7c22b1b84c",
+        "typesPreserved": true
+      },
+      {
+        "id": "nBMrm9Uxq9dBgIghg6uq",
+        "code": "1141",
+        "exists": true,
+        "idExact": true,
+        "deepEqual": true,
+        "expectedSha256": "9e1dccc8d0dc020f1aaf61dd0064404f1832ba3d0a05de02798584ea6a543777",
+        "actualSha256": "9e1dccc8d0dc020f1aaf61dd0064404f1832ba3d0a05de02798584ea6a543777",
+        "typesPreserved": true
+      },
+      {
+        "id": "aVQjFgk5DdgVFid0n331",
+        "code": "1150",
+        "exists": true,
+        "idExact": true,
+        "deepEqual": true,
+        "expectedSha256": "63759fb6c93e1bcac978cf08a72620a55e78833a31df4e5e2b071f78cb0c56f3",
+        "actualSha256": "63759fb6c93e1bcac978cf08a72620a55e78833a31df4e5e2b071f78cb0c56f3",
+        "typesPreserved": true
+      },
+      {
+        "id": "hesd3YwJ2wtBmpo4d1ej",
+        "code": "3200",
+        "exists": true,
+        "idExact": true,
+        "deepEqual": true,
+        "expectedSha256": "1c8538e5ab92864a61e9fe26008cc0f6441e6c3fcb3cc89db42bc60f7ff81cff",
+        "actualSha256": "1c8538e5ab92864a61e9fe26008cc0f6441e6c3fcb3cc89db42bc60f7ff81cff",
+        "typesPreserved": true
+      },
+      {
+        "id": "ktKAnOYOuoEzxIkVXRZP",
+        "code": "4100",
+        "exists": true,
+        "idExact": true,
+        "deepEqual": true,
+        "expectedSha256": "5e61fcba3196bcc1fe0e3c5314b31dbd3042d3ebf3e04685015d74e2e617148b",
+        "actualSha256": "5e61fcba3196bcc1fe0e3c5314b31dbd3042d3ebf3e04685015d74e2e617148b",
+        "typesPreserved": true
+      },
+      {
+        "id": "bseoSi9aAwSX1rCcnuf1",
+        "code": "5100",
+        "exists": true,
+        "idExact": true,
+        "deepEqual": true,
+        "expectedSha256": "c872c8789d9ba8e1168cb636f295cb7d76c02e094c8fd1856f0e76f85fb52fa3",
+        "actualSha256": "c872c8789d9ba8e1168cb636f295cb7d76c02e094c8fd1856f0e76f85fb52fa3",
+        "typesPreserved": true
+      },
+      {
+        "id": "wABKimc8m5M2RMO9XWua",
+        "code": "2130",
+        "exists": true,
+        "idExact": true,
+        "deepEqual": true,
+        "expectedSha256": "8ee4bc9db26ff59349fb5dcdba9a10deb6033f142b8836619f1e02fa2dc52381",
+        "actualSha256": "8ee4bc9db26ff59349fb5dcdba9a10deb6033f142b8836619f1e02fa2dc52381",
+        "typesPreserved": true
+      }
+    ],
+    "allVerified": true
+  },
+  "postState": {
+    "accountsBefore": 30,
+    "accountsAfter": 40,
+    "expected": 40,
+    "countCorrect": true,
+    "preexistingIntact": true,
+    "preexistingUnchanged": true,
+    "danglingParentRefsTotal": 5,
+    "danglingParentRefsAmongRestored": [],
+    "previouslyDanglingNowResolved": [
+      {
+        "code": "1130",
+        "id": "Ep35bqfpWT1Fo0sVvLBa",
+        "parentId": "j4FHgRyxMKdYMgyPGKhC",
+        "resolves": true
+      },
+      {
+        "code": "1140",
+        "id": "5YQ9SC1lw2X36TS3yh2o",
+        "parentId": "j4FHgRyxMKdYMgyPGKhC",
+        "resolves": true
+      },
+      {
+        "code": "1160",
+        "id": "3DC66E0rj5BIVYBaLSYR",
+        "parentId": "j4FHgRyxMKdYMgyPGKhC",
+        "resolves": true
+      }
+    ],
+    "settingsUnchanged": true
+  },
+  "safetyBackup": {
+    "path": "audit/.pre-restore-closure-backup-2026-09-29T03-30-46-213Z.json",
+    "accountsSha256": "4d65ffbfdceef5fa3a1d3f983a6809e8ec47623b53906101ae2a485a9822ce7a",
+    "settingsSha256": "4b90bc863c5dbf1485fd8d2f0ecdc5f7591a3189965aaf61d4ec84c218ee563e"
+  },
+  "counters": {
+    "firestoreReads": 14,
+    "productionCreates": 10,
+    "productionUpdates": 0,
+    "productionDeletes": 0,
+    "productionSets": 0,
+    "productionMerges": 0,
+    "localFileReads": 4,
+    "localReportWrites": 1
+  }
+}

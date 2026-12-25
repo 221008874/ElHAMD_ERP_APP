@@ -16,6 +16,21 @@ import type { DepreciationRun, DepreciationRunLine, DepreciationRunCreate } from
 import type { Account } from '../types/firebase/accounts';
 import type { JournalLine, JournalEntryStatus } from '../types/firebase/journal_entries';
 import { documentNumberService } from './DocumentNumberService';
+import { tryToMillis } from './dateCompatibility';
+
+/**
+ * Exclusive end of a `YYYY-MM` period: the first instant of the next month.
+ * Returns null when the period string is not in that shape, in which case the
+ * date filter is skipped rather than guessing a window.
+ */
+function periodEndExclusive(period: string): number | null {
+  const m = /^(\d{4})-(\d{2})$/.exec(period.trim());
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  if (month < 1 || month > 12) return null;
+  return new Date(year, month, 1).getTime();
+}
 
 /**
  * DepreciationService — calculates and posts depreciation runs.
@@ -67,9 +82,26 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
       ? allAssets.filter(a => params.assetIds!.includes(a.id))
       : allAssets;
 
+    // An asset cannot be depreciated before it exists. Without this window the
+    // run depreciated every `status == 'active'` asset, including ones bought
+    // AFTER the run date -- charging a period for an asset that was not owned
+    // during it, and silently overstating the period's expense. Depreciation
+    // starts at `depreciationStartDate` when set (it may legitimately differ
+    // from the purchase date), otherwise at `purchaseDate`.
+    //
+    // An asset with NEITHER date is kept: the filter must never drop an asset
+    // merely because legacy data has no date, and guessing one would be worse
+    // than the current behaviour.
+    const periodEnd = periodEndExclusive(params.period);
+
     const lines: DepreciationRunLine[] = [];
 
     for (const asset of targetAssets) {
+      if (periodEnd !== null) {
+        const startMs = tryToMillis(asset.depreciationStartDate ?? asset.purchaseDate);
+        if (startMs !== null && startMs >= periodEnd) continue;
+      }
+
       const cost = asset.purchaseCost ?? 0;
       if (cost <= 0) continue;
 
@@ -187,7 +219,7 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
   }
 
   private runDate(run: DepreciationRun): Date {
-    return run.runDate instanceof Date ? run.runDate : run.runDate.toDate();
+    return new Date(tryToMillis(run.runDate) ?? Number.NaN);
   }
 
   async postRun(id: string): Promise<DepreciationRun> {
@@ -203,7 +235,10 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
     if (run.lines.length === 0) throw new Error('Depreciation run has no lines to post');
 
     const periodRuns = await this.query({ constraints: [where('period', '==', run.period)] });
-    if (periodRuns.some((candidate) => candidate.id !== id && (candidate.status === 'posted' || candidate.status === 'reversed'))) {
+    // Only a POSTED run owns the period. `reverseRun` releases its period claim,
+    // so counting a reversed run as an owner made the period permanently
+    // unpostable after a single reversal.
+    if (periodRuns.some((candidate) => candidate.id !== id && candidate.status === 'posted')) {
       throw new Error(`Depreciation for period ${run.period} has already been posted`);
     }
 

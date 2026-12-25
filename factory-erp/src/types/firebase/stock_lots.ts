@@ -1,3 +1,4 @@
+import type { Timestamp } from 'firebase/firestore';
 import type { Timestamps, LotStatus, QualityStatus } from './common';
 
 export interface StockLot extends Timestamps {
@@ -13,9 +14,10 @@ export interface StockLot extends Timestamps {
   quarantinedQuantity?: number;
   availableQuantity: number;
   unitOfMeasure?: string;
-  manufacturingDate?: Date;
-  expiryDate?: Date;
-  receivedDate?: Date;
+  /** Stored dates are Firestore Timestamps; the create/query DTOs take `Date`. */
+  manufacturingDate?: Timestamp;
+  expiryDate?: Timestamp;
+  receivedDate?: Timestamp;
   supplierId?: string;
   status: LotStatus;
   qualityStatus: QualityStatus;

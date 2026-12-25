@@ -37,7 +37,7 @@ export function ContextualError({ error, onRetry, onDismiss, showDetails = true,
 
   return (
     <div
-      className={cn('space-y-3 rounded-lg border p-4', variantClasses, className)}
+      className={cn('space-y-3 rounded-warm-lg border p-4', variantClasses, className)}
       role="alert"
     >
       {/* `flex-wrap` + `min-w-0` + `break-words`: this header row held a
@@ -52,24 +52,24 @@ export function ContextualError({ error, onRetry, onDismiss, showDetails = true,
         </div>
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <strong className="min-w-0 break-words text-base font-medium text-foreground">{ctx.message}</strong>
-            {ctx.code && <span className="shrink-0 rounded bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">{ctx.code}</span>}
+            <strong className="min-w-0 break-words text-base font-medium text-light-on-surface dark:text-dark-on-surface">{ctx.message}</strong>
+            {ctx.code && <span className="shrink-0 rounded bg-light-surface-container dark:bg-dark-surface-container-high px-2 py-0.5 font-mono text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{ctx.code}</span>}
           </div>
 
           {ctx.details && showDetails && (
             <details className="group">
-              <summary className="text-sm text-muted-foreground cursor-pointer flex items-center gap-1">
+              <summary className="text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant cursor-pointer flex items-center gap-1">
                 تفاصيل الخطأ
                 <svg className="h-4 w-4 transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
               </summary>
-              <pre className="mt-2 p-3 text-xs font-mono bg-muted rounded overflow-x-auto text-muted-foreground/80">
+              <pre className="mt-2 p-3 text-xs font-mono bg-light-surface-container dark:bg-dark-surface-container-high rounded overflow-x-auto text-muted-foreground/80">
                 {JSON.stringify(ctx.details, null, 2)}
               </pre>
             </details>
           )}
 
           {ctx.helpUrl && (
-            <a href={ctx.helpUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-primary hover:underline flex items-center gap-1">
+            <a href={ctx.helpUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-light-primary dark:text-dark-primary hover:underline flex items-center gap-1">
               <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="8"/></svg>
               دليل المساعدة
             </a>
@@ -78,14 +78,14 @@ export function ContextualError({ error, onRetry, onDismiss, showDetails = true,
           {isRecoverable && onRetry && (
             <button
               onClick={onRetry}
-              className="mt-2 whitespace-nowrap rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+              className="mt-2 whitespace-nowrap rounded-warm bg-light-primary dark:bg-dark-primary px-3 py-1.5 text-sm font-medium text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container"
             >
               إعادة المحاولة
             </button>
           )}
 
           {onDismiss && (
-            <button onClick={onDismiss} className="text-sm text-muted-foreground hover:underline">
+            <button onClick={onDismiss} className="text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:underline">
               إغلاق
             </button>
           )}

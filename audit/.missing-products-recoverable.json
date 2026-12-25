@@ -1,0 +1,225 @@
+{
+  "generatedAt": "2026-09-28T09:24:39.830Z",
+  "requisitionLines": 36,
+  "missingProducts": 20,
+  "idRecoverable": 3,
+  "documents": [
+    {
+      "productId": "fFgDqceyI6sCfOj9Yy5r",
+      "code": "PRD-001",
+      "name": "كاكاو ماليزي",
+      "unit": "كجم",
+      "unitPrice": 130,
+      "costPrice": 1,
+      "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+      "isActive": true,
+      "via": "audit payload with id"
+    },
+    {
+      "productId": "zNDlSRpE1bLQgVATomlQ",
+      "code": "PRD-004",
+      "name": "لبن بودر",
+      "unit": "كجم",
+      "unitPrice": 248,
+      "note": "NO payload carries this id; fields taken from the requisition line only",
+      "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+      "abcClass": "A",
+      "isActive": true,
+      "via": "requisition line (id unrecoverable)"
+    },
+    {
+      "productId": "vIlSHJzH3afC0DinN609",
+      "code": "PRD-006",
+      "name": "شرش اورلو تركي",
+      "unit": "كجم",
+      "unitPrice": 94,
+      "costPrice": 94,
+      "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+      "isActive": true,
+      "via": "audit payload with id"
+    },
+    {
+      "productId": "qRgKkUXI6FCHESwcJgpy",
+      "code": "PRD-007",
+      "name": "شرش ريلا",
+      "unit": "كجم",
+      "unitPrice": 96,
+      "note": "NO payload carries this id; fields taken from the requisition line only",
+      "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+      "abcClass": "A",
+      "isActive": true,
+      "via": "requisition line (id unrecoverable)"
+    },
+    {
+      "productId": "XHOAHIkcmlJ4qedJyWHk",
+      "code": "PRD-008",
+      "name": "كاكاو غامق او احمر",
+      "unit": "كجم",
+      "unitPrice": 490,
+      "costPrice": 490,
+      "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+      "abcClass": "A",
+      "isActive": true,
+      "via": "audit payload with id"
+    },
+    {
+      "productId": "mDjMTd1wLvpOU4Sl2BaZ",
+      "code": "PRD-009",
+      "name": "كاكاو فاتح ",
+      "unit": "كجم",
+      "unitPrice": 490,
+      "note": "NO payload carries this id; fields taken from the requisition line only",
+      "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+      "abcClass": "A",
+      "isActive": true,
+      "via": "requisition line (id unrecoverable)"
+    },
+    {
+      "productId": "YHqssgQxhUEh29uqcC8D",
+      "code": "PRD-010",
+      "name": "فول سوداني ",
+      "unit": "كجم",
+      "unitPrice": 102,
+      "note": "NO payload carries this id; fields taken from the requisition line only",
+      "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+      "abcClass": "A",
+      "isActive": true,
+      "via": "requisition line (id unrecoverable)"
+    },
+    {
+      "productId": "yal7l9wkAnXrkLgwfwMH",
+      "code": "PRD-014",
+      "name": "مالتو ديكسترين",
+      "unit": "كجم",
+      "unitPrice": 43,
+      "note": "NO payload carries this id; fields taken from the requisition line only",
+      "via": "requisition line (id unrecoverable)"
+    },
+    {
+      "productId": "jbFmOp5YLjaxBezXIf7W",
+      "code": "PRD-024",
+      "name": "كاكاو  احمر",
+      "unit": "كجم",
+      "unitPrice": 490,
+      "note": "NO payload carries this id; fields taken from the requisition line only",
+      "via": "requisition line (id unrecoverable)"
+    },
+    {
+      "productId": "UKXLeiXsKzxsyWOYWhXt",
+      "code": "PRD-027",
+      "name": "لون اخضر كامينا",
+      "unit": "كجم",
+      "unitPrice": 476,
+      "note": "NO payload carries this id; fields taken from the requisition line only",
+      "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+      "isActive": true,
+      "via": "requisition line (id unrecoverable)"
+    },
+    {
+      "productId": "mqjK6TKUnQV8Kga691j6",
+      "code": "PRD-027",
+      "name": "لون طارطازين",
+      "unit": "كجم",
+      "unitPrice": 352,
+      "note": "NO payload carries this id; fields taken from the requisition line only",
+      "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+      "isActive": true,
+      "via": "requisition line (id unrecoverable)"
+    },
+    {
+      "productId": "jwm3XPB6882dKPuS3qpK",
+      "code": "PRD-027",
+      "name": "لون بني فاتح ستار ",
+      "unit": "كجم",
+      "unitPrice": 258,
+      "note": "NO payload carries this id; fields taken from the requisition line only",
+      "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+      "isActive": true,
+      "via": "requisition line (id unrecoverable)"
+    },
+    {
+      "productId": "igaHggHyHKZm7f7r5t2n",
+      "code": "PRD-027",
+      "name": "جليسرين ",
+      "unit": "كجم",
+      "unitPrice": 250,
+      "note": "NO payload carries this id; fields taken from the requisition line only",
+      "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+      "isActive": true,
+      "via": "requisition line (id unrecoverable)"
+    },
+    {
+      "productId": "i6pgpANzG5zBDWVSRoOb",
+      "code": "PRD-028",
+      "name": "طعم اللوتس (سائل ) كود  AS07531 ",
+      "unit": "كجم",
+      "unitPrice": 490,
+      "note": "NO payload carries this id; fields taken from the requisition line only",
+      "via": "requisition line (id unrecoverable)"
+    },
+    {
+      "productId": "bivq9dmVEDhOZfL1rsrM",
+      "code": "PRD-029",
+      "name": "طعم الشوكولاتة (سائل ) كود  AS07528 ",
+      "unit": "كجم",
+      "unitPrice": 510,
+      "note": "NO payload carries this id; fields taken from the requisition line only",
+      "via": "requisition line (id unrecoverable)"
+    },
+    {
+      "productId": "pDNzKhSP0Z8MzwQrPP2O",
+      "code": "PRD-030",
+      "name": "طعم الكراميل(سائل ) كود  AS07532 ",
+      "unit": "كجم",
+      "unitPrice": 560,
+      "note": "NO payload carries this id; fields taken from the requisition line only",
+      "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+      "isActive": true,
+      "via": "requisition line (id unrecoverable)"
+    },
+    {
+      "productId": "xnzHfe7Sq6np2W6Kqruk",
+      "code": "PRD-031",
+      "name": "طعم المانجو (سائل ) كود  AS07534 ",
+      "unit": "كجم",
+      "unitPrice": 580,
+      "note": "NO payload carries this id; fields taken from the requisition line only",
+      "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+      "isActive": true,
+      "via": "requisition line (id unrecoverable)"
+    },
+    {
+      "productId": "ZCfQYk4iKPMlnlKemklQ",
+      "code": "PRD-033",
+      "name": "لون احمر (زيت ) ",
+      "unit": "كجم",
+      "unitPrice": 300,
+      "note": "NO payload carries this id; fields taken from the requisition line only",
+      "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+      "isActive": true,
+      "via": "requisition line (id unrecoverable)"
+    },
+    {
+      "productId": "gXGdFyQfSXfUqSBsN6jD",
+      "code": "PRD-033",
+      "name": "طعم مانجو (بودر )",
+      "unit": "كجم",
+      "unitPrice": 455,
+      "note": "NO payload carries this id; fields taken from the requisition line only",
+      "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+      "isActive": true,
+      "via": "requisition line (id unrecoverable)"
+    },
+    {
+      "productId": "x77NEqE5tqTQDJ2UxyRN",
+      "code": "PRD-035",
+      "name": "طعم بندق (بودر )",
+      "unit": "كجم",
+      "unitPrice": 455,
+      "note": "NO payload carries this id; fields taken from the requisition line only",
+      "categoryId": "jHiOUJRzLSIaoe0zNJpw",
+      "isActive": true,
+      "via": "requisition line (id unrecoverable)"
+    }
+  ]
+}

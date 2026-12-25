@@ -196,6 +196,7 @@ describe('master data validation', () => {
     ['employee', COLLECTIONS.EMPLOYEES, employeesService, {
       code: 'EMP-NEW', userId: 'user-1', fullName: 'New Employee',
       hireDate: new Date('2026-01-01'), status: 'active', salary: { basic: 100 },
+      payrollExpenseAccountId: 'ACC-SALARY',
     }],
   ])('defaults isActive when the caller omits it (%s)', async (_name, collection, service, data) => {
     seed(COLLECTIONS.CATEGORIES, 'CAT-1', activeReferenceData('CAT-1'));
@@ -205,6 +206,13 @@ describe('master data validation', () => {
     seed(COLLECTIONS.USERS, 'user-1', {
       firebaseUid: 'user-1', email: 'u1@test.com', displayName: 'Linked User',
       roleId: 'viewer-role', isActive: true, deletedAt: null,
+    });
+    // And to a postable leaf expense account: an employee's gross pay is
+    // charged there, so a missing or non-expense account is refused at create
+    // rather than blocking the next payroll approval.
+    seed(COLLECTIONS.ACCOUNTS, 'ACC-SALARY', {
+      code: '5300', name: 'Salary expense', accountType: 'expense',
+      isActive: true, deletedAt: null,
     });
     // No pre-seed of the record under test: seeding the same `code` would trip
     // the duplicate-code guard and fail for the wrong reason.

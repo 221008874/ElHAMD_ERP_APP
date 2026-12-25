@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import type { ReactNode } from 'react';
 
 /**
@@ -24,6 +24,12 @@ const pageTransition = {
 };
 
 export function PageTransition({ children }: { children: ReactNode }) {
+  // `prefers-reduced-motion`: the fade is decorative, so it is dropped entirely
+  // for users who asked the OS for less motion. Rendering the children without
+  // the motion wrapper also avoids leaving the opacity animation half-applied.
+  const reduceMotion = useReducedMotion();
+  if (reduceMotion) return <>{children}</>;
+
   return (
     <motion.div
       variants={pageVariants}

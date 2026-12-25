@@ -3,6 +3,8 @@ import { BaseService, type PaginatedResult } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { runBusinessTransaction } from './TransactionContext';
+import { AuthorizationService } from './AuthorizationService';
+import { Permissions } from '../constants/permissions';
 import type { StockLot, StockLotCreate, StockLotUpdate, StockLotListParams } from '../types/firebase';
 
 /** Quantities are fractional; keep hold arithmetic exact to 6dp like the rest of the inventory module. */
@@ -55,7 +57,19 @@ export class LotService extends BaseService<StockLot> {
     super(COLLECTIONS.STOCK_LOTS);
   }
 
+  /**
+   * Every lot mutation is an inventory write, and `firestore.rules` already
+   * requires `inventory:write` for it. The service-layer check exists so a
+   * caller without the permission gets a clear, local refusal (and an Arabic
+   * message through the UI) instead of a raw PERMISSION_DENIED from the
+   * database -- the convention every other inventory service follows.
+   */
+  private async assertCanWrite(): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+  }
+
   async createLot(data: StockLotCreate): Promise<StockLot> {
+    await this.assertCanWrite();
     if (!Number.isFinite(data.quantity) || data.quantity < 0) {
       throw new Error('Lot quantity must be a non-negative number');
     }
@@ -91,6 +105,7 @@ export class LotService extends BaseService<StockLot> {
   }
 
   async updateLot(id: string, data: StockLotUpdate): Promise<void> {
+    await this.assertCanWrite();
     if ('quantity' in data || 'reservedQuantity' in data || 'quarantinedQuantity' in data || 'availableQuantity' in data) {
       throw new Error('Lot quantities cannot be edited directly; use inventory receive, consume, or transfer operations');
     }
@@ -291,6 +306,7 @@ export class LotService extends BaseService<StockLot> {
     userEmail: string,
     opts: { overrideReason?: string } = {},
   ): Promise<void> {
+    await this.assertCanWrite();
     const initial = await this.getById(lotId);
     if (!initial) throw new Error('Lot not found');
     const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(
@@ -310,7 +326,7 @@ export class LotService extends BaseService<StockLot> {
         if (quantityChange < 0) {
           overridden = LotService.assertLotPickable(lot, opts).overridden;
         }
-        const availableQuantity = newQuantity - lot.reservedQuantity - InventoryTransactionService.num(lot.quarantinedQuantity);
+        const availableQuantity = newQuantity - InventoryTransactionService.num(lot.reservedQuantity) - InventoryTransactionService.num(lot.quarantinedQuantity);
         await InventoryTransactionService.ensureAndUpdateStock(
           ctx,
           stockLevelId,
@@ -359,6 +375,7 @@ export class LotService extends BaseService<StockLot> {
     userEmail: string,
     opts: { overrideReason?: string } = {},
   ): Promise<void> {
+    await this.assertCanWrite();
     if (!(quantity > 0)) throw new Error('Reserved quantity must be positive');
     const initial = await this.getById(lotId);
     if (!initial) throw new Error('Lot not found');
@@ -374,7 +391,7 @@ export class LotService extends BaseService<StockLot> {
         const lot = snap.data() as StockLot | undefined;
         if (!lot) throw new Error('Lot not found');
         const { overridden } = LotService.assertLotPickable(lot, opts);
-        const available = lot.availableQuantity - quantity;
+        const available = InventoryTransactionService.num(lot.availableQuantity) - quantity;
         if (available < 0) throw new Error('Insufficient available quantity');
         await InventoryTransactionService.reserveStock(
           ctx,
@@ -384,7 +401,7 @@ export class LotService extends BaseService<StockLot> {
           lot.productName,
         );
         ctx.update(ref, {
-          reservedQuantity: lot.reservedQuantity + quantity,
+          reservedQuantity: InventoryTransactionService.num(lot.reservedQuantity) + quantity,
           availableQuantity: available,
           updatedBy: userId,
         });
@@ -415,6 +432,7 @@ export class LotService extends BaseService<StockLot> {
     userId: string,
     userEmail: string,
   ): Promise<void> {
+    await this.assertCanWrite();
     if (!(quantity > 0)) throw new Error('Release quantity must be positive');
     const initial = await this.getById(lotId);
     if (!initial) throw new Error('Lot not found');
@@ -485,6 +503,18 @@ private async applyLotHold(
     hold: boolean,
     lotPatch: Partial<StockLot>,
   ): Promise<void> {
+    await this.assertCanWrite();
+    // The stock level id must be resolved OUTSIDE the transaction (the client
+    // SDK has no transactional query) and through `resolveStockLevelId`, which
+    // honours a legacy level stored under a non-deterministic id. Addressing it
+    // by the deterministic id alone silently skipped the level update for such
+    // documents, leaving the goods available while the lot was held.
+    const initial = await this.getById(lotId);
+    if (!initial) throw new Error('Lot not found');
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(
+      initial.productId,
+      initial.warehouseId,
+    );
     await runBusinessTransaction({
       operation: async (ctx) => {
         const lotRef = ctx.docRef(COLLECTIONS.STOCK_LOTS, lotId);
@@ -503,12 +533,24 @@ private async applyLotHold(
         const newHeld = hold ? Math.max(0, quantity - reserved) : 0;
         const delta = round6(newHeld - alreadyHeld);
 
-        const levelRef = ctx.docRef(
-          COLLECTIONS.STOCK_LEVELS,
-          InventoryTransactionService.stockLevelId(lot.productId, lot.warehouseId),
-        );
+        const levelRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
         const levelSnap = await ctx.get(levelRef);
         const level = levelSnap.data() as Record<string, unknown> | undefined;
+
+        if (delta !== 0 && !level) {
+          // An orphaned lot with no aggregate stock level: there is nothing to
+          // mirror the hold onto. Refusing here would leave failed goods fully
+          // issuable (the caller treats the throw as "quarantine skipped"), so
+          // the lot verdict is still applied and the discrepancy is recorded
+          // for reconciliation instead.
+          ctx.addAuditEntry('LOT_HOLD_WITHOUT_STOCK_LEVEL', COLLECTIONS.STOCK_LOTS, lotId, {
+            lotNumber: lot.lotNumber,
+            productId: lot.productId,
+            warehouseId: lot.warehouseId,
+            hold,
+            delta,
+          });
+        }
 
         if (delta !== 0 && level) {
           const levelQuantity = InventoryTransactionService.num(level.quantity);
@@ -516,7 +558,12 @@ private async applyLotHold(
           const levelBlocked = InventoryTransactionService.num(level.blockedQuantity);
           const levelHeldBefore = InventoryTransactionService.num(level.quarantinedQuantity);
           const levelHeld = round6(levelHeldBefore + delta);
-          const unheldNow = round6(levelQuantity - levelReserved - levelHeldBefore);
+          const unheldNow = round6(InventoryTransactionService.availableOf({
+            quantity: levelQuantity,
+            reservedQuantity: levelReserved,
+            quarantinedQuantity: levelHeldBefore,
+            blockedQuantity: levelBlocked,
+          }));
           if (delta > 0 && levelHeld > levelQuantity - levelReserved + 1e-9) {
             throw new Error(
               `Cannot hold ${delta} units of ${lot.productName ?? lot.productId}: the stock level only has ${unheldNow} unheld`,
@@ -531,7 +578,12 @@ private async applyLotHold(
           // they are simply no longer available.
           ctx.update(levelRef, {
             quarantinedQuantity: levelHeld,
-            availableQuantity: round6(levelQuantity - levelReserved - levelHeld - levelBlocked),
+            availableQuantity: round6(InventoryTransactionService.availableOf({
+              quantity: levelQuantity,
+              reservedQuantity: levelReserved,
+              quarantinedQuantity: levelHeld,
+              blockedQuantity: levelBlocked,
+            })),
             ...(hold ? { holdReason: `Lot ${lot.lotNumber}` } : {}),
             updatedAt: serverTimestamp(),
           });
@@ -540,7 +592,11 @@ private async applyLotHold(
         ctx.update(lotRef, {
           ...lotPatch,
           quarantinedQuantity: newHeld,
-          availableQuantity: round6(Math.max(0, quantity - reserved - newHeld)),
+          availableQuantity: round6(Math.max(0, InventoryTransactionService.availableOf({
+            quantity,
+            reservedQuantity: reserved,
+            quarantinedQuantity: newHeld,
+          }))),
           updatedAt: serverTimestamp(),
         });
       },

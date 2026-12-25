@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" class="overflow-x-clip">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>╪»┘╪ز╪▒ ╪د┘╪ث╪│╪ز╪د╪░ ╪د┘╪╣╪د┘à (A4 ╪ث┘┘é┘è) ظ¤ ELHAMD ERP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <style>
+    /* Self-hosted / system font stack (no external font CDN) */
+    :root {
+      --font-headline: 'Alexandria', 'Noto Sans Arabic', system-ui, -apple-system, 'Segoe UI', Tahoma, Arial, sans-serif;
+      --font-body: 'Noto Sans Arabic', system-ui, -apple-system, 'Segoe UI', Tahoma, Arial, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    body { font-family: var(--font-body); }
+    .font-headline { font-family: var(--font-headline); }
+    .font-mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    [hidden] { display: none !important; }
+
+    /* Print-ready A4 Landscape dimensions */
+    .a4-landscape { max-width: 1123px; }
+
+    /* Black & white photocopy simulation on screen */
+    .bw-mode, .bw-mode * {
+      color: #000000 !important;
+      border-color: #000000 !important;
+      box-shadow: none !important;
+    }
+    .bw-mode { background-color: #FFFFFF !important; }
+    .bw-mode .sheet-band { background-color: #FFFFFF !important; }
+    .bw-mode .sheet-zebra:nth-child(even) { background-color: #F4F4F4 !important; }
+
+    @page { size: A4 landscape; margin: 11mm; }
+    @media print {
+      .no-print { display: none !important; }
+      html, body { background: #FFFFFF !important; color: #000000 !important; padding: 0 !important; margin: 0 !important; }
+      .preview-scrim { position: static !important; background: none !important; padding: 0 !important; }
+      .a4-sheet {
+        max-width: none !important;
+        width: 100% !important;
+        border: none !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
+        margin: 0 !important;
+      }
+      .a4-sheet * { color: #000000 !important; border-color: #000000 !important; }
+      .sheet-band { background-color: #FFFFFF !important; }
+      thead { display: table-header-group; }
+      tr { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface min-h-screen overflow-x-clip">
+
+  <!-- Background App Chrome -->
+  <div class="no-print min-h-screen flex flex-col">
+    <header class="h-16 px-6 border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center font-headline font-bold">╪ص</div>
+        <span class="font-headline font-bold text-title-sm">ELHAMD ERP ظ¤ ╪د┘╪ز┘é╪د╪▒┘è╪▒ ╪د┘┘à╪ص╪د╪│╪ذ┘è╪ر</span>
+      </div>
+      <div class="flex items-center gap-3">
+        <button type="button" onclick="document.documentElement.classList.toggle('dark')" class="min-h-[44px] px-4 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container font-label text-label-sm inline-flex items-center gap-2">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <span>╪ز╪ذ╪»┘è┘ ┘à╪╕┘ç╪▒ ╪د┘╪ز╪╖╪ذ┘è┘é</span>
+        </button>
+      </div>
+    </header>
+  </div>
+
+  <!-- Modal Scrim Over App Chrome -->
+  <div class="preview-scrim fixed inset-0 z-30 bg-black/60 overflow-y-auto p-3 sm:p-6 flex flex-col items-center">
+    <div class="w-full max-w-[1180px] rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col">
+
+      <!-- Modal Toolbar (all touch targets >= 44px) -->
+      <div class="no-print px-4 sm:px-6 py-3 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-col">
+          <div class="flex items-center gap-2">
+            <span class="font-headline font-bold text-title-md">╪»┘╪ز╪▒ ╪د┘╪ث╪│╪ز╪د╪░ ╪د┘╪╣╪د┘à (General Ledger)</span>
+            <span class="px-2 py-0.5 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">┘à╪╣╪د┘è┘╪ر ╪د┘╪╖╪ذ╪د╪╣╪ر</span>
+          </div>
+          <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">A4 Landscape (297 ├ù 210 mm)</span>
+        </div>
+
+        <!-- Actions: B&W + Format Dropdown + Print + Close -->
+        <div class="flex items-center gap-2 flex-wrap">
+          <button type="button" onclick="toggleBW()" id="btn-bw" class="min-h-[44px] px-3 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm inline-flex items-center gap-1.5">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 0 0 20Z" fill="currentColor"/></svg>
+            <span id="bw-txt">╪ث╪ذ┘è╪╢ ┘ê╪ث╪│┘ê╪»</span>
+          </button>
+
+          <div class="relative">
+            <button type="button" onclick="toggleFormatMenu(event)" class="min-h-[44px] px-3 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm inline-flex items-center gap-1.5">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>╪ز╪╡╪»┘è╪▒</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="format-menu" hidden class="absolute left-0 mt-1 w-64 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-1.5 z-50 flex flex-col gap-1">
+              <button type="button" onclick="selectFormat('Excel')" class="min-h-[44px] px-3 py-2 rounded-lg text-right hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high flex items-start gap-2.5">
+                <svg class="mt-0.5 shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+                <div><div class="font-label text-label-sm">Excel (.xlsx)</div><div class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">╪ش╪»┘ê┘ ╪ذ┘è╪د┘╪د╪ز ┘à┘╪│┘ّ┘é ╪ذ╪د┘╪╡┘è╪║</div></div>
+              </button>
+              <button type="button" onclick="selectFormat('PDF')" class="min-h-[44px] px-3 py-2 rounded-lg text-right hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high flex items-start gap-2.5">
+                <svg class="mt-0.5 shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                <div><div class="font-label text-label-sm">PDF ╪▒╪│┘à┘è</div><div class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">┘╪│╪«╪ر ╪ث╪▒╪┤┘è┘ ┘à┘ê╪س┘ّ┘é╪ر A4</div></div>
+              </button>
+              <button type="button" onclick="selectFormat('CSV')" class="min-h-[44px] px-3 py-2 rounded-lg text-right hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high flex items-start gap-2.5">
+                <svg class="mt-0.5 shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+                <div><div class="font-label text-label-sm">CSV ╪«╪د┘à</div><div class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">┘é┘è┘à ┘à┘╪╡┘ê┘╪ر ╪ذ┘┘ê╪د╪╡┘ UTF-8</div></div>
+              </button>
+              <button type="button" onclick="selectFormat('╪╖╪ذ╪د╪╣╪ر')" class="min-h-[44px] px-3 py-2 rounded-lg text-right hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high flex items-start gap-2.5">
+                <svg class="mt-0.5 shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                <div><div class="font-label text-label-sm">╪╖╪ذ╪د╪╣╪ر ┘à╪ذ╪د╪┤╪▒╪ر</div><div class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">╪ح╪▒╪│╪د┘ ╪ح┘┘ë ╪د┘╪╖╪د╪ذ╪╣╪ر (A4)</div></div>
+              </button>
+            </div>
+          </div>
+
+          <button type="button" onclick="triggerPrint()" class="min-h-[44px] px-5 rounded-lg bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md inline-flex items-center gap-2">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            <span>╪╖╪ذ╪د╪╣╪ر</span>
+          </button>
+          <a href="../accounting-ledger/AccountingLedger.html" class="min-h-[44px] px-4 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md inline-flex items-center">╪ح╪║┘╪د┘é</a>
+        </div>
+      </div>
+
+      <!-- Preview State Switcher Strip -->
+      <div class="no-print px-4 sm:px-6 py-2 bg-light-surface-container-low dark:bg-dark-surface-container border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant ml-2">╪ص╪د┘╪ر ╪د┘┘à╪╣╪د┘è┘╪ر:</span>
+          <button type="button" onclick="setPreviewState('normal')" class="min-h-[44px] px-3 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low font-label text-label-sm">╪╣╪د╪»┘è (╪╡┘╪ص╪ر 1)</button>
+          <button type="button" onclick="setPreviewState('page2')" class="min-h-[44px] px-3 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low font-label text-label-sm">╪╡┘╪ص╪ر 2 ┘à┘ 2</button>
+          <button type="button" onclick="setPreviewState('truncated')" class="min-h-[44px] px-3 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low font-label text-label-sm">┘╪╖╪د┘é ┘à┘é╪╖┘ê╪╣</button>
+          <button type="button" onclick="setPreviewState('empty')" class="min-h-[44px] px-3 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low font-label text-label-sm">╪ز┘é╪▒┘è╪▒ ┘╪د╪▒╪║</button>
+        </div>
+        <span id="action-toast" hidden class="font-label text-label-sm text-light-success dark:text-dark-success"></span>
+      </div>
+
+      <!-- Paper Workspace Area -->
+      <div class="p-4 sm:p-8 bg-light-surface-container dark:bg-dark-surface flex justify-center overflow-x-auto">
+        <!-- THE A4 LANDSCAPE SHEET (Always light paper surface) -->
+        <article id="a4-sheet" class="a4-sheet a4-landscape w-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant rounded-2xl p-6 sm:p-8 flex flex-col gap-5">
+
+          <!-- 1. LETTERHEAD -->
+          <header class="flex flex-wrap items-start justify-between gap-4 pb-4 border-b-2 border-light-on-surface">
+            <!-- Right: Company Mark + Details -->
+            <div class="flex items-start gap-3">
+              <div class="w-12 h-12 rounded-lg border-2 border-light-on-surface bg-light-surface-container-low flex items-center justify-center font-headline font-bold text-headline-md text-light-primary shrink-0" aria-hidden="true">╪ص</div>
+              <div class="flex flex-col text-body-sm leading-snug">
+                <span class="font-headline font-bold text-title-md text-light-on-surface">╪┤╪▒┘â╪ر ╪د┘╪ص┘à╪» ┘┘╪╡┘╪د╪╣╪د╪ز ╪د┘┘ç┘╪»╪│┘è╪ر ┘ê╪د┘┘à╪╣╪»┘┘è╪ر</span>
+                <span class="font-mono text-[11px] text-light-on-surface-variant" dir="ltr">TAX: 310-449-821 ظت CR: 88412</span>
+                <span class="text-[11px] text-light-on-surface-variant">╪د┘┘à┘╪╖┘é╪ر ╪د┘╪╡┘╪د╪╣┘è╪ر ╪د┘╪س╪د┘╪س╪ر B3╪î ╪د┘╪╣╪د╪┤╪▒ ┘à┘ ╪▒┘à╪╢╪د┘</span>
+                <span class="font-mono text-[11px] text-light-on-surface-variant" dir="ltr">+20 55 410 2200 ظت info@elhamd-erp.eg</span>
+              </div>
+            </div>
+            <!-- Left: Document Title + Code + Stamp Chip -->
+            <div class="text-left flex flex-col items-end gap-1 mr-auto">
+              <h1 class="font-headline font-bold text-headline-sm text-light-on-surface">╪»┘╪ز╪▒ ╪د┘╪ث╪│╪ز╪د╪░ ╪د┘╪╣╪د┘à</h1>
+              <div class="text-[11px] text-light-on-surface-variant">┘â╪┤┘ ╪ص╪▒┘â╪ر ╪ز┘╪╡┘è┘┘è ┘┘╪ص╪│╪د╪ذ╪د╪ز</div>
+              <div class="flex items-center gap-2">
+                <span class="font-mono text-[11px] font-semibold" dir="ltr">ACC-RPT-GL-2026</span>
+                <span id="doc-chip" class="px-2.5 py-0.5 rounded-lg border border-light-on-surface bg-light-surface-container-low font-label text-[11px] font-semibold">╪ز┘é╪▒┘è╪▒ ظت 14 ╪ص╪▒┘â╪ر</span>
+              </div>
+            </div>
+          </header>
+
+          <!-- Truncated Scope Banner -->
+          <div id="truncated-banner" hidden class="px-3 py-2 rounded-lg border border-light-warning bg-light-warning-container text-light-on-warning-container text-[11px] font-semibold flex items-center gap-2">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="shrink-0" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <span>╪د┘┘╪╖╪د┘é ┘â╪ذ┘è╪▒ ظ¤ ╪╢┘è┘ّ┘é ╪د┘┘╪ز╪▒╪ر ┘╪╣╪▒╪╢ ┘ê╪ز╪╡╪»┘è╪▒ ┘â┘ ╪د┘╪ذ┘è╪د┘╪د╪ز</span>
+          </div>
+
+          <!-- 2. FACTS GRID -->
+          <section class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div class="px-3 py-2 rounded-lg border border-light-outline-variant bg-light-surface-container-low flex items-center justify-between gap-2">
+              <span class="text-[11px] text-light-on-surface-variant font-medium">╪د┘┘╪ز╪▒╪ر ╪د┘┘à╪ص╪د╪│╪ذ┘è╪ر</span>
+              <span class="font-mono text-[11px] font-bold text-light-on-surface" dir="ltr">2026-12-01 ظْ 2026-12-20</span>
+            </div>
+            <div class="px-3 py-2 rounded-lg border border-light-outline-variant bg-light-surface-container-low flex items-center justify-between gap-2">
+              <span class="text-[11px] text-light-on-surface-variant font-medium">╪د┘╪ص╪│╪د╪ذ</span>
+              <span class="text-[11px] font-bold text-light-on-surface">1131 ظ¤ ┘à╪«╪▓┘ê┘ ╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à</span>
+            </div>
+            <div class="px-3 py-2 rounded-lg border border-light-outline-variant bg-light-surface-container-low flex items-center justify-between gap-2">
+              <span class="text-[11px] text-light-on-surface-variant font-medium">╪د┘╪▒╪╡┘è╪» ╪د┘╪د┘╪ز╪ز╪د╪ص┘è</span>
+              <span class="font-mono text-[11px] font-bold text-light-on-surface" dir="ltr">270,000.00 EGP</span>
+            </div>
+            <div class="px-3 py-2 rounded-lg border border-light-outline-variant bg-light-surface-container-low flex items-center justify-between gap-2">
+              <span class="text-[11px] text-light-on-surface-variant font-medium">╪د┘╪▒╪╡┘è╪» ╪د┘╪«╪ز╪د┘à┘è</span>
+              <span class="font-mono text-[11px] font-bold text-light-on-surface" dir="ltr">304,500.00 EGP</span>
+            </div>
+          </section>
+
+          <!-- Page 2+ Furniture Indicator -->
+          <div id="page2-banner" hidden class="flex items-center justify-between px-3 py-1.5 rounded-lg border border-light-outline-variant bg-light-surface-container-low text-[11px] font-semibold">
+            <span>╪د╪│╪ز┘â┘à╪د┘ ╪د┘╪ذ┘è╪د┘╪د╪ز ظ¤ ╪ز╪▒┘ê┘è╪│╪ر ╪د┘╪ش╪»┘ê┘ ┘à┘â╪▒╪▒╪ر ╪ز┘┘é╪د╪خ┘è╪د┘ï</span>
+            <span class="font-mono" dir="ltr">╪╡┘╪ص╪ر 2 ┘à┘ 2</span>
+          </div>
+
+          <!-- 3. DATA TABLE + 4. TOTALS ROW -->
+          <section class="flex flex-col gap-3">
+            <div class="w-full overflow-x-auto">
+              <table class="w-full border-collapse border border-light-outline text-right">
+                <thead class="sheet-band bg-light-surface-container-high">
+                  <tr class="border-b-2 border-light-on-surface text-[11px] font-bold text-light-on-surface">
+                    <th class="px-2 py-2 border-l border-light-outline-variant whitespace-nowrap">╪▒┘é┘à ╪د┘╪ص╪│╪د╪ذ</th>
+                    <th class="px-2 py-2 border-l border-light-outline-variant whitespace-nowrap">╪د┘╪ص╪│╪د╪ذ</th>
+                    <th class="px-2 py-2 border-l border-light-outline-variant whitespace-nowrap">╪▒┘é┘à ╪د┘┘é┘è╪»</th>
+                    <th class="px-2 py-2 border-l border-light-outline-variant whitespace-nowrap">╪د┘╪ز╪د╪▒┘è╪«</th>
+                    <th class="px-2 py-2 border-l border-light-outline-variant whitespace-nowrap">╪د┘╪ذ┘è╪د┘</th>
+                    <th class="px-2 py-2 border-l border-light-outline-variant whitespace-nowrap">╪د┘┘à╪╡╪»╪▒</th>
+                    <th class="px-2 py-2 border-l border-light-outline-variant whitespace-nowrap">┘┘ê╪╣ ╪د┘┘à╪│╪ز┘╪»</th>
+                    <th class="px-2 py-2 border-l border-light-outline-variant whitespace-nowrap text-left">┘à╪»┘è┘</th>
+                    <th class="px-2 py-2 border-l border-light-outline-variant whitespace-nowrap text-left">╪»╪د╪خ┘</th>
+                    <th class="px-2 py-2 whitespace-nowrap text-left">╪د┘╪▒╪╡┘è╪»</th>
+                  </tr>
+                </thead>
+                <tbody id="gl-tbody" class="text-[11px] leading-relaxed">
+                  <!-- Populated by JS -->
+                </tbody>
+                <tfoot id="gl-tfoot" class="text-[12px] leading-normal font-bold">
+                  <tr class="sheet-band bg-light-surface-container-high border-t-2 border-light-on-surface font-bold">
+                    <td class="px-2 py-2 border-l border-light-outline-variant"></td>
+                    <td class="px-2 py-2 border-l border-light-outline-variant">╪د┘╪ح╪ش┘à╪د┘┘è</td>
+                    <td class="px-2 py-2 border-l border-light-outline-variant"></td>
+                    <td class="px-2 py-2 border-l border-light-outline-variant"></td>
+                    <td class="px-2 py-2 border-l border-light-outline-variant">╪ح╪ش┘à╪د┘┘è ╪ص╪▒┘â╪د╪ز ╪د┘┘╪ز╪▒╪ر</td>
+                    <td class="px-2 py-2 border-l border-light-outline-variant"></td>
+                    <td class="px-2 py-2 border-l border-light-outline-variant"></td>
+                    <td class="px-2 py-2 border-l border-light-outline-variant font-mono text-left" dir="ltr">405,500.00</td>
+                    <td class="px-2 py-2 border-l border-light-outline-variant font-mono text-left" dir="ltr">371,000.00</td>
+                    <td class="px-2 py-2 font-mono text-left" dir="ltr">304,500.00</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            <!-- TOTALS BOX below-left -->
+            <div class="flex flex-wrap items-start justify-between gap-4">
+              <div class="text-[11px] text-light-on-surface-variant max-w-md">
+                ╪د┘╪▒╪╡┘è╪» ╪د┘╪«╪ز╪د┘à┘è = ╪د┘╪▒╪╡┘è╪» ╪د┘╪د┘╪ز╪ز╪د╪ص┘è + ╪ح╪ش┘à╪د┘┘è ╪د┘┘à╪»┘è┘ ظêْ ╪ح╪ش┘à╪د┘┘è ╪د┘╪»╪د╪خ┘. ╪ش┘à┘è╪╣ ╪د┘┘é┘è┘ê╪» ╪د┘┘à╪▒╪ص┘╪ر ┘à╪┤┘à┘ê┘╪ر.
+              </div>
+              <div id="totals-box" class="w-full sm:w-80 rounded-xl border border-light-on-surface bg-light-surface-container-low p-3 flex flex-col gap-1">
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-light-on-surface-variant">╪د┘╪▒╪╡┘è╪» ╪د┘╪د┘╪ز╪ز╪د╪ص┘è</span>
+                  <span class="font-mono font-semibold" dir="ltr">270,000.00</span>
+                </div>
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-light-on-surface-variant">╪ح╪ش┘à╪د┘┘è ╪د┘┘à╪»┘è┘</span>
+                  <span class="font-mono font-semibold" dir="ltr">405,500.00</span>
+                </div>
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-light-on-surface-variant">╪ح╪ش┘à╪د┘┘è ╪د┘╪»╪د╪خ┘</span>
+                  <span class="font-mono font-semibold" dir="ltr">371,000.00</span>
+                </div>
+                <div class="flex items-center justify-between text-[12px] font-bold pt-1.5 border-t border-light-on-surface">
+                  <span class="text-light-on-surface">╪د┘╪▒╪╡┘è╪» ╪د┘╪«╪ز╪د┘à┘è</span>
+                  <span class="font-mono font-semibold" dir="ltr">304,500.00</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 5. SIGNATURE BLOCK -->
+          <section class="pt-4 border-t-2 border-light-on-surface grid grid-cols-3 gap-6 text-center">
+            <div class="flex flex-col gap-8">
+              <div class="text-[11px] font-semibold text-light-on-surface-variant pt-1 border-t border-light-outline-variant">╪ث╪╡╪»╪▒┘ç</div>
+              <div class="border-b border-dotted border-light-outline pb-1 text-[11px]">Elhamd Owner</div>
+            </div>
+            <div class="flex flex-col gap-8">
+              <div class="text-[11px] font-semibold text-light-on-surface-variant pt-1 border-t border-light-outline-variant">╪ز╪د╪▒┘è╪« ╪د┘╪ح╪╡╪»╪د╪▒</div>
+              <div class="border-b border-dotted border-light-outline pb-1 font-mono text-[11px]" dir="ltr">2026-12-20 20:28</div>
+            </div>
+            <div class="flex flex-col gap-8">
+              <div class="text-[11px] font-semibold text-light-on-surface-variant pt-1 border-t border-light-outline-variant">╪د┘╪د╪╣╪ز┘à╪د╪» (╪«╪ز┘à ╪ص┘è)</div>
+              <div class="border-b border-dotted border-light-outline pb-1 text-[11px] text-light-on-surface-variant">.................................</div>
+            </div>
+          </section>
+
+          <!-- 6. FOOTER PROOF STRIP -->
+          <footer class="pt-3 border-t border-light-outline-variant flex flex-col gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+              <div class="flex items-center gap-1.5 text-[11px] font-bold text-light-success">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>┘à┘┘ê╪س┘┘ّ┘é ┘┘è ╪│╪ش┘ ╪د┘╪ز╪»┘é┘è┘é</span>
+              </div>
+
+              <div class="flex-1 min-w-[200px] text-center">
+                <div class="font-mono text-[10px] font-semibold" dir="ltr">EXP-20261220-GL712B</div>
+                <div class="font-mono text-[9px] leading-snug text-light-on-surface-variant break-all" dir="ltr">SHA-256: 9c1b4e8f2a07d63e5c84a19b2d7f0e3a8c5b1d4e9f2a6c7b3e0d8f1a4c6e9b21</div>
+              </div>
+
+              <div class="flex flex-col items-center gap-1 shrink-0">
+                <div class="p-1 border border-light-on-surface bg-light-surface-container-lowest">
+                  <svg width="64" height="64" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="QR Code">
+                    <rect width="28" height="28" fill="#FFFFFF"/>
+                    <path d="M2 2H10V10H2V2ZM4 4V8H8V4H4ZM18 2H26V10H18V2ZM20 4V8H24V4H20ZM2 18H10V26H2V18ZM4 20V24H8V20H4ZM12 2H16V4H12V2ZM12 6H14V10H12V6ZM14 10H16V14H14V10ZM2 12H6V14H2V12ZM8 12H12V16H8V12ZM18 12H22V14H18V12ZM24 12H26V16H24V12ZM12 16H16V20H12V16ZM18 16H20V20H18V16ZM22 18H26V22H22V18ZM14 22H18V26H14V22ZM20 24H26V26H20V24Z" fill="#000000"/>
+                  </svg>
+                </div>
+                <span class="text-[9px] leading-snug text-light-on-surface-variant">╪د┘à╪│╪ص ╪د┘╪▒┘à╪▓ ┘┘╪ز╪ص┘é┘é</span>
+              </div>
+            </div>
+
+            <!-- 7. Legal Note & Page Counter -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-light-outline-variant text-[9px] leading-snug text-light-on-surface-variant">
+              <span>┘╪د ┘è┘╪╣╪ز╪ذ╪▒ ┘ç╪░╪د ╪د┘┘à╪│╪ز┘╪» ╪╡╪ص┘è╪ص╪د┘ï ┘à╪د ┘┘à ┘è╪╖╪د╪ذ┘é ╪│╪ش┘ ╪د┘╪ز╪»┘é┘è┘é.</span>
+              <span id="footer-page-num" class="font-mono" dir="ltr">╪╡┘╪ص╪ر 1 ┘à┘ 1</span>
+            </div>
+          </footer>
+
+        </article>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const glRows = [
+      ['1131', '┘à╪«╪▓┘ê┘ ╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à', 'JE-2026-0401', '2026-12-01', '╪د╪│╪ز┘╪د┘à ╪╡╪د╪ش ┘à╪ش┘┘┘ ╪│╪د╪«┘ 2 ┘à┘à', '╪د┘┘à╪┤╪ز╪▒┘è╪د╪ز', 'GRN-0291', '93,000.00', '0.00', '363,000.00'],
+      ['1131', '┘à╪«╪▓┘ê┘ ╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à', 'JE-2026-0405', '2026-12-02', '╪╡╪▒┘ ╪«╪د┘à╪د╪ز ┘╪ث┘à╪▒ ╪ح┘╪ز╪د╪ش ╪╡┘à╪د┘à╪د╪ز', '╪د┘╪ح┘╪ز╪د╪ش', 'MO-092', '0.00', '48,500.00', '314,500.00'],
+      ['1131', '┘à╪«╪▓┘ê┘ ╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à', 'JE-2026-0409', '2026-12-04', '╪د╪│╪ز┘╪د┘à ┘é╪╢╪ذ╪د┘ ┘┘ê┘╪د╪░ 316L', '╪د┘┘à╪┤╪ز╪▒┘è╪د╪ز', 'GRN-0295', '148,500.00', '0.00', '463,000.00'],
+      ['1131', '┘à╪«╪▓┘ê┘ ╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à', 'JE-2026-0412', '2026-12-06', '╪╡╪▒┘ ╪«╪د┘à╪د╪ز ┘╪ث┘à╪▒ ╪ح┘╪ز╪د╪ش ┘┘╪د┘╪┤╪د╪ز', '╪د┘╪ح┘╪ز╪د╪ش', 'MO-093', '0.00', '72,000.00', '391,000.00'],
+      ['1131', '┘à╪«╪▓┘ê┘ ╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à', 'JE-2026-0416', '2026-12-08', '┘à╪▒╪ز╪ش╪╣ ╪«╪د┘à╪د╪ز ╪║┘è╪▒ ┘à╪╖╪د╪ذ┘é╪ر ┘┘┘à┘ê╪د╪╡┘╪د╪ز', '╪د┘┘à╪┤╪ز╪▒┘è╪د╪ز', 'DN-018', '0.00', '18,500.00', '372,500.00'],
+      ['1131', '┘à╪«╪▓┘ê┘ ╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à', 'JE-2026-0420', '2026-12-10', '╪د╪│╪ز┘╪د┘à ┘â┘è┘à╪د┘ê┘è╪د╪ز ╪╖┘╪د╪ة ╪╡┘╪د╪╣┘è', '╪د┘┘à╪┤╪ز╪▒┘è╪د╪ز', 'GRN-0301', '35,000.00', '0.00', '407,500.00'],
+      ['1131', '┘à╪«╪▓┘ê┘ ╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à', 'JE-2026-0424', '2026-12-12', '╪╡╪▒┘ ╪«╪د┘à╪د╪ز ┘╪«╪╖ ╪د┘╪ح┘╪ز╪د╪ش B', '╪د┘╪ح┘╪ز╪د╪ش', 'MO-095', '0.00', '64,000.00', '343,500.00'],
+      ['1131', '┘à╪«╪▓┘ê┘ ╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à', 'JE-2026-0428', '2026-12-14', '╪ز╪│┘ê┘è╪ر ╪╣╪ش╪▓ ╪ش╪▒╪» ╪»┘ê╪▒┘è (╪╡┘┘ 402)', '╪د┘┘à╪«╪▓┘ê┘', 'ADJ-044', '0.00', '12,500.00', '331,000.00'],
+      ['1131', '┘à╪«╪▓┘ê┘ ╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à', 'JE-2026-0431', '2026-12-15', '╪د╪│╪ز┘╪د┘à ╪ث┘┘ê╪د╪ص ╪ث┘┘à┘┘è┘ê┘à 6061-T6', '╪د┘┘à╪┤╪ز╪▒┘è╪د╪ز', 'GRN-0305', '86,000.00', '0.00', '417,000.00'],
+      ['1131', '┘à╪«╪▓┘ê┘ ╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à', 'JE-2026-0435', '2026-12-16', '╪╡╪▒┘ ╪«╪د┘à╪د╪ز ┘╪ث┘à╪▒ ╪ح┘╪ز╪د╪ش ┘ç┘è╪د┘â┘', '╪د┘╪ح┘╪ز╪د╪ش', 'MO-096', '0.00', '95,000.00', '322,000.00'],
+      ['1131', '┘à╪«╪▓┘ê┘ ╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à', 'JE-2026-0438', '2026-12-17', '╪د╪▒╪ز╪ش╪د╪╣ ┘╪د╪خ╪╢ ╪«╪د┘à╪د╪ز ┘à┘ ╪«╪╖ A', '╪د┘╪ح┘╪ز╪د╪ش', 'RET-011', '14,000.00', '0.00', '336,000.00'],
+      ['1131', '┘à╪«╪▓┘ê┘ ╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à', 'JE-2026-0442', '2026-12-18', '╪د╪│╪ز┘╪د┘à ┘à╪│╪ز┘╪▓┘à╪د╪ز ┘╪ص╪د┘à ┘ê╪ز╪س╪ذ┘è╪ز', '╪د┘┘à╪┤╪ز╪▒┘è╪د╪ز', 'GRN-0309', '22,500.00', '0.00', '358,500.00'],
+      ['1131', '┘à╪«╪▓┘ê┘ ╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à', 'JE-2026-0446', '2026-12-19', '╪╡╪▒┘ ╪«╪د┘à╪د╪ز ┘╪ث┘à╪▒ ╪ح┘╪ز╪د╪ش ╪╣╪د╪ش┘', '╪د┘╪ح┘╪ز╪د╪ش', 'MO-098', '0.00', '54,000.00', '304,500.00'],
+      ['1131', '┘à╪«╪▓┘ê┘ ╪د┘┘à┘ê╪د╪» ╪د┘╪«╪د┘à', 'JE-2026-0449', '2026-12-20', '┘╪▒┘é ╪ح╪╣╪د╪»╪ر ╪ز┘é┘è┘è┘à ╪ز┘â┘┘╪ر ╪د╪│╪ز┘╪د┘à', '╪د┘┘à╪ص╪د╪│╪ذ╪ر', 'SINV-0881', '6,500.00', '6,500.00', '304,500.00']
+    ];
+
+    let currentState = 'normal';
+
+    function renderRows() {
+      const tbody = document.getElementById('gl-tbody');
+      const tfoot = document.getElementById('gl-tfoot');
+      const totalsBox = document.getElementById('totals-box');
+      const truncatedBanner = document.getElementById('truncated-banner');
+      const page2Banner = document.getElementById('page2-banner');
+      const footerPageNum = document.getElementById('footer-page-num');
+      const docChip = document.getElementById('doc-chip');
+
+      truncatedBanner.hidden = currentState !== 'truncated';
+      page2Banner.hidden = currentState !== 'page2';
+      footerPageNum.textContent = currentState === 'page2' ? '╪╡┘╪ص╪ر 2 ┘à┘ 2' : '╪╡┘╪ص╪ر 1 ┘à┘ 1';
+
+      if (currentState === 'empty') {
+        docChip.textContent = '╪ز┘é╪▒┘è╪▒ ظت 0 ╪ص╪▒┘â╪ر';
+        tbody.innerHTML = '<tr><td colspan="10" class="px-4 py-10 text-center text-light-on-surface-variant font-semibold">┘╪د ╪ز┘ê╪ش╪» ╪ص╪▒┘â╪د╪ز ╪ث┘ê ┘é┘è┘ê╪» ┘┘è ┘ç╪░┘ç ╪د┘┘╪ز╪▒╪ر</td></tr>';
+        tfoot.hidden = true;
+        totalsBox.hidden = true;
+        return;
+      }
+
+      docChip.textContent = '╪ز┘é╪▒┘è╪▒ ظت 14 ╪ص╪▒┘â╪ر';
+      tfoot.hidden = false;
+      totalsBox.hidden = false;
+
+      const rowsToRender = currentState === 'page2' ? glRows.slice(8) : glRows;
+      tbody.innerHTML = rowsToRender.map(r => `
+        <tr class="sheet-zebra border-b border-light-outline-variant">
+          <td class="px-2 py-1.5 border-l border-light-outline-variant font-mono font-semibold" dir="ltr">${r[0]}</td>
+          <td class="px-2 py-1.5 border-l border-light-outline-variant">${r[1]}</td>
+          <td class="px-2 py-1.5 border-l border-light-outline-variant font-mono" dir="ltr">${r[2]}</td>
+          <td class="px-2 py-1.5 border-l border-light-outline-variant font-mono" dir="ltr">${r[3]}</td>
+          <td class="px-2 py-1.5 border-l border-light-outline-variant">${r[4]}</td>
+          <td class="px-2 py-1.5 border-l border-light-outline-variant">${r[5]}</td>
+          <td class="px-2 py-1.5 border-l border-light-outline-variant font-mono" dir="ltr">${r[6]}</td>
+          <td class="px-2 py-1.5 border-l border-light-outline-variant font-mono text-left" dir="ltr">${r[7]}</td>
+          <td class="px-2 py-1.5 border-l border-light-outline-variant font-mono text-left" dir="ltr">${r[8]}</td>
+          <td class="px-2 py-1.5 font-mono text-left font-semibold" dir="ltr">${r[9]}</td>
+        </tr>
+      `).join('');
+    }
+
+    function setPreviewState(state) {
+      currentState = state;
+      renderRows();
+    }
+
+    function toggleBW() {
+      const sheet = document.getElementById('a4-sheet');
+      const isBW = sheet.classList.toggle('bw-mode');
+      document.getElementById('bw-txt').textContent = isBW ? '╪د┘┘ê╪╢╪╣ ╪د┘┘é┘è╪د╪│┘è' : '╪ث╪ذ┘è╪╢ ┘ê╪ث╪│┘ê╪»';
+    }
+
+    function toggleFormatMenu(e) {
+      e.stopPropagation();
+      const menu = document.getElementById('format-menu');
+      menu.hidden = !menu.hidden;
+    }
+
+    document.addEventListener('click', () => {
+      const menu = document.getElementById('format-menu');
+      if (menu && !menu.hidden) menu.hidden = true;
+    });
+
+    function showToast(msg) {
+      const t = document.getElementById('action-toast');
+      t.textContent = msg;
+      t.hidden = false;
+      setTimeout(() => { t.hidden = true; }, 3500);
+    }
+
+    function selectFormat(fmt) {
+      document.getElementById('format-menu').hidden = true;
+      if (fmt === '╪╖╪ذ╪د╪╣╪ر') {
+        triggerPrint();
+        return;
+      }
+      showToast(`╪ز┘à ╪ز╪ش┘ç┘è╪▓ ┘à┘┘ ${fmt} ┘╪»┘╪ز╪▒ ╪د┘╪ث╪│╪ز╪د╪░ ╪د┘╪╣╪د┘à ╪ذ┘╪ش╪د╪ص`);
+    }
+
+    function triggerPrint() {
+      if (typeof window.print === 'function') window.print();
+      showToast('╪ز┘à ╪ح╪▒╪│╪د┘ ╪»┘╪ز╪▒ ╪د┘╪ث╪│╪ز╪د╪░ ╪د┘╪╣╪د┘à (A4 ╪ث┘┘é┘è) ╪ح┘┘ë ┘à╪╣╪د┘è┘╪ر ╪د┘╪╖╪ذ╪د╪╣╪ر');
+    }
+
+    renderRows();
+  </script>
+</body>
+</html>

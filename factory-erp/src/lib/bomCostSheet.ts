@@ -1,16 +1,33 @@
 import type { BomItem } from '../types/firebase/boms';
 
 /**
- * Formula cost-sheet math (mirrors the factory's mix sheet: الخلطة رقم ٣).
+ * Cost-sheet math for a BOM.
  *
- * Per line: quantity × unit price = line total; share % = line qty ÷ batch
- * qty; pack contribution = line total × pack size ÷ batch qty. Totals:
- * batch qty, batch cost, cost per batch unit, cost per finished pack.
- * Waste inflates an "effective" line/batch cost shown alongside the base.
+ * ## What a BOM is
  *
- * Pure + unit-agnostic: shares are quantity fractions exactly as entered
- * (the sheet assumes uniform units, e.g. all-kg). Full precision here;
- * callers round for display.
+ * `BomItem.quantity` is the recipe quantity for ONE unit of the parent product
+ * (see `ProductionService`: consumption is `item.quantity × producedQty × (1 +
+ * waste%)`). The BOM's output quantity is therefore one unit, and the material
+ * cost of one production unit is simply the sum of the priced lines.
+ *
+ * ## What this sheet is NOT
+ *
+ * It is not a batch/mix sheet. It used to compute:
+ *
+ * - `share % = line qty ÷ Σ component quantities` — only meaningful when every
+ *   line is in the SAME unit (a homogeneous mix). For a mixed-unit BOM
+ *   (steel sheets + bolts + paint) the sum is dimensionally meaningless.
+ * - `cost per unit = total cost ÷ Σ component quantities` — that is the average
+ *   price of one input unit, NOT the cost of one finished unit.
+ * - `pack cost = total cost × pack ÷ Σ component quantities` — valid only for
+ *   the homogeneous-mix reading, where the package is a slice of the mix.
+ *
+ * Those figures are now either removed or only computed when they are
+ * meaningful. A package is priced from the production unit it is made of:
+ * `packageSize` is stored in the finished product's unit (ProductsPage shows
+ * `${packageSize} ${unit}`), so `pack cost = cost per production unit ×
+ * packageSize`. Without a production unit there is no relationship to price,
+ * so no pack cost is produced.
  */
 
 export interface CostSheetLineInput {
@@ -25,22 +42,65 @@ export interface CostSheetLineInput {
 
 export interface CostSheetRow extends Omit<CostSheetLineInput, 'wastePercentage'> {
   wastePercentage: number;
-  sharePct: number;
+  /**
+   * Quantity share of the mix (sums to 100), or `null` when the line units are
+   * not uniform. A mixed-unit share is a number without a meaning, so it is
+   * not produced at all rather than shown and misinterpreted.
+   */
+  sharePct: number | null;
   lineTotal: number;
+  /** Waste-inclusive line cost — the quantity/cost the shop floor really uses. */
   effectiveTotal: number;
+  /**
+   * This line's contribution to the package cost, or `null` when no package
+   * cost is computed. Sums to `totals.costPerPack`.
+   */
   packShare: number | null;
+  /** Largest quantity share; only set when shares are meaningful. */
   isTopShare: boolean;
 }
 
 export interface CostSheetTotals {
+  /**
+   * Σ component quantities. Only meaningful when `uniformUnits`; callers must
+   * not present it as a batch/output quantity otherwise.
+   */
   totalQty: number;
+  /** Waste-exclusive material cost of the BOM. */
   totalCost: number;
+  /** Waste-inclusive material cost of the BOM (what is consumed/booked). */
   effectiveTotalCost: number;
-  costPerUnit: number | null;
-  effectiveCostPerUnit: number | null;
+  /**
+   * Material cost of ONE production unit, waste-inclusive.
+   *
+   * The BOM is the recipe for one output unit, so this equals
+   * `effectiveTotalCost`; it exists as its own field so no caller ever derives
+   * a per-unit cost by dividing by the sum of component quantities.
+   */
+  materialCostPerProductionUnit: number;
+  /**
+   * Cost of one package (`materialCostPerProductionUnit × packageSize`), or
+   * `null` when no meaningful package cost exists (no package size, or no
+   * production unit to interpret it in).
+   */
   costPerPack: number | null;
-  effectiveCostPerPack: number | null;
+  /** The package size used, in production units. */
   packageSize: number | null;
+  /** True when every line carries the same non-empty unit. */
+  uniformUnits: boolean;
+  /** The shared unit when `uniformUnits`, else `null`. */
+  commonUnit: string | null;
+}
+
+export interface CostSheetOptions {
+  /** Package size, expressed in the finished product's unit. */
+  packageSize?: number | null;
+  /**
+   * The unit one BOM output is measured in (the finished product's unit).
+   * Required for a package cost: without it `packageSize` cannot be related to
+   * the production unit.
+   */
+  productionUnit?: string | null;
 }
 
 export interface CostSheet {
@@ -50,13 +110,34 @@ export interface CostSheet {
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
-/** Build the cost sheet for one set of formula lines (BOM or revision). */
+const unitOf = (line: Pick<CostSheetLineInput, 'unit'>): string => (line.unit ?? '').trim();
+
+/**
+ * Build the cost sheet for one set of formula lines (BOM or revision).
+ *
+ * `packageSize` is only priced when a production unit is supplied: the pack is
+ * `perUnitCost × packageSize` and `packageSize` is in production units.
+ */
 export function computeCostSheet(
   items: CostSheetLineInput[],
-  opts?: { packageSize?: number | null },
+  opts?: CostSheetOptions,
 ): CostSheet {
+  // Shares compare quantities, which is only valid inside one unit.
+  const firstUnit = items.length > 0 ? unitOf(items[0]!) : '';
+  const uniformUnits =
+    items.length > 0 && firstUnit !== '' && items.every((i) => unitOf(i) === firstUnit);
+  const commonUnit = uniformUnits ? firstUnit : null;
+
   const totalQty = items.reduce((s, i) => s + num(i.quantity), 0);
-  const pack = opts?.packageSize != null && opts.packageSize > 0 ? opts.packageSize : null;
+
+  // A package is a number of PRODUCTION units. Without a production unit the
+  // package size is just a number we cannot attach to anything.
+  const productionUnit = (opts?.productionUnit ?? '').trim();
+  const rawPack = opts?.packageSize;
+  const pack =
+    rawPack != null && Number.isFinite(rawPack) && rawPack > 0 && productionUnit !== ''
+      ? rawPack
+      : null;
 
   let topIdx = -1;
   let topShare = -1;
@@ -65,10 +146,10 @@ export function computeCostSheet(
     const price = num(item.unitPrice);
     const waste = num(item.wastePercentage);
     const lineTotal = qty * price;
-    const sharePct = totalQty > 0 ? (qty / totalQty) * 100 : 0;
     const effectiveTotal = lineTotal * (1 + waste / 100);
-    const packShare = pack != null && totalQty > 0 ? (lineTotal * pack) / totalQty : null;
-    if (sharePct > topShare) {
+    const sharePct = uniformUnits && totalQty > 0 ? (qty / totalQty) * 100 : null;
+    const packShare = pack != null ? effectiveTotal * pack : null;
+    if (sharePct != null && sharePct > topShare) {
       topShare = sharePct;
       topIdx = idx;
     }
@@ -97,11 +178,12 @@ export function computeCostSheet(
       totalQty,
       totalCost,
       effectiveTotalCost,
-      costPerUnit: totalQty > 0 ? totalCost / totalQty : null,
-      effectiveCostPerUnit: totalQty > 0 ? effectiveTotalCost / totalQty : null,
-      costPerPack: pack != null && totalQty > 0 ? (totalCost * pack) / totalQty : null,
-      effectiveCostPerPack: pack != null && totalQty > 0 ? (effectiveTotalCost * pack) / totalQty : null,
+      // One BOM output unit by definition — never `totalCost / totalQty`.
+      materialCostPerProductionUnit: effectiveTotalCost,
+      costPerPack: pack != null ? effectiveTotalCost * pack : null,
       packageSize: pack,
+      uniformUnits,
+      commonUnit,
     },
   };
 }

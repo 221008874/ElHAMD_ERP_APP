@@ -1,0 +1,105 @@
+{
+  "generatedAt": "2026-09-28T09:47:16.946Z",
+  "source": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+  "io": "none — local file only",
+  "T1_encodingTags": {
+    "string": 21850,
+    "map": 4864,
+    "$timestamp": 2565,
+    "number": 2062,
+    "boolean": 1225,
+    "null": 961,
+    "array": 238
+  },
+  "T1_unhandledTags": [],
+  "T2_leaves": {
+    "leaves": 28487,
+    "failures": 0,
+    "samples": []
+  },
+  "T3_documents": {
+    "documents": 1294,
+    "failures": 0,
+    "samples": [],
+    "sawExcludeField": false
+  },
+  "T4_negativeControls": [
+    {
+      "name": "malformed $timestamp",
+      "threw": true
+    },
+    {
+      "name": "missing timestamp parts",
+      "threw": true
+    }
+  ],
+  "T5_fidelity": [
+    {
+      "name": "$timestamp -> Timestamp (not Date)",
+      "pass": true,
+      "detail": "seconds=1790003101 nanos=998000000"
+    },
+    {
+      "name": "nanosecond precision preserved",
+      "pass": true,
+      "detail": "nanos=123456789"
+    },
+    {
+      "name": "$double tag survives round trip",
+      "pass": true,
+      "detail": "{\"$double\":100} (DumpDouble extends Number, so typeof is \"object\" by design)"
+    },
+    {
+      "name": "$integer too large -> BigInt",
+      "pass": true,
+      "detail": "9007199254740993"
+    },
+    {
+      "name": "null preserved",
+      "pass": true,
+      "detail": "null"
+    },
+    {
+      "name": "map preserved",
+      "pass": true,
+      "detail": "nested map"
+    },
+    {
+      "name": "array preserved",
+      "pass": true,
+      "detail": "array"
+    },
+    {
+      "name": "GeoPoint preserved",
+      "pass": true,
+      "detail": "{\"$geoPoint\":{\"latitude\":25.6872,\"longitude\":32.6396}}"
+    },
+    {
+      "name": "Reference preserved",
+      "pass": true,
+      "detail": "{\"$reference\":\"projects/p/databases/(default)/documents/x/y\"}"
+    },
+    {
+      "name": "Bytes preserved",
+      "pass": true,
+      "detail": "{\"$bytes\":\"YmluYXJ5\"}"
+    },
+    {
+      "name": "timestamp formatter round-trips ms",
+      "pass": true,
+      "detail": "2026-09-21T15:05:01.998Z"
+    },
+    {
+      "name": "timestamp formatter round-trips 9 digits",
+      "pass": true,
+      "detail": "2026-09-21T15:05:01.123456789Z"
+    },
+    {
+      "name": "toAdminData not referenced in codec code",
+      "pass": true,
+      "detail": "comment-stripped source scan"
+    }
+  ],
+  "verdict": "DECODER PROOF PASSED — every value in the 2026-09-26 dump round-trips exactly",
+  "failedGroups": 0
+}

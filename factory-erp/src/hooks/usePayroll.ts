@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { payrollService } from '../services/PayrollService';
 import { accountingSettingsService } from '../services/AccountingService';
-import type { PayrollRun } from '../types/firebase/payroll_runs';
+import type { PayrollPaymentMethod, PayrollRun } from '../types/firebase/payroll_runs';
 
 /** Runs, newest period first. */
 export function usePayrollRuns() {
@@ -64,8 +64,35 @@ export function useApprovePayrollRun() {
   });
 }
 
-export function useUpdatePayslip() {
+/**
+ * Settle the payroll payable after approval. Posts the disbursement journal, so
+ * the GL views are invalidated together with the run.
+ */
+export function useSettlePayrollRun() {
   const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      runId: string;
+      paymentMethod: PayrollPaymentMethod;
+      paymentDate: Date;
+      userId: string;
+      userEmail: string;
+    }) => payrollService.settleRun(
+      input.runId,
+      input.paymentMethod,
+      input.paymentDate,
+      input.userId,
+      input.userEmail,
+    ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['payroll'] });
+      qc.invalidateQueries({ queryKey: ['accounting'] });
+      qc.invalidateQueries({ queryKey: ['journal'] });
+    },
+  });
+}
+
+export function useUpdatePayslip() {  const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: {
       runId: string;

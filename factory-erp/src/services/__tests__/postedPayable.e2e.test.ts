@@ -294,12 +294,30 @@ describe('GO FIX B1 - posted supplier invoice cannot be restated', () => {
   });
 
   it('STILL WORKS: paying in full moves posted -> paid', async () => {
-    await assertSucceeds(updateDoc(doc(BUYER_DB(), 'supplier_invoices', INV_ID), {
+    // Settling a payable in full EXTINGUISHES the liability, so it is an
+    // accounting operation and needs `accounting:post` - the same reasoning the
+    // `reversePayment` case below already uses. The sanctioned path is
+    // `PaymentService.postPayment`, which requires [ACCOUNTING_WRITE,
+    // ACCOUNTING_POST] and writes the invoice inside its own transaction, so the
+    // actor here is the poster. (A procurement writer settling an invoice
+    // directly never happens in the domain; that is precisely the hole the
+    // `invoicePaidRequiresPostPerm` gate closes.)
+    await assertSucceeds(updateDoc(doc(POSTER_DB(), 'supplier_invoices', INV_ID), {
       status: 'paid', paidAmount: ORIGINAL_TOTAL, balance: 0, updatedAt: serverTimestamp(),
     }));
     const inv = await getDoc(doc(AUDITOR_DB(), 'supplier_invoices', INV_ID));
     expect(inv.data()?.status).toBe('paid');
     expect(inv.data()?.balance).toBe(0);
+  });
+
+  it('MUST FAIL: a procurement writer cannot clear a payable to paid with no payment or journal', async () => {
+    // Same one-write exploit as B1 but on the `paid` transition: status:'paid',
+    // paidAmount:total, balance:0 with no payment document, no cash and no
+    // journal entry - while the frozen `total` keeps the GL side of it, so AP
+    // aging (which reads `balance`) drops the liability to zero. Needs post.
+    await assertFails(updateDoc(doc(BUYER_DB(), 'supplier_invoices', INV_ID), {
+      status: 'paid', paidAmount: ORIGINAL_TOTAL, balance: 0, updatedAt: serverTimestamp(),
+    }));
   });
 
   it('STILL WORKS: reversing a payment back to posted and raising the balance', async () => {
@@ -368,8 +386,10 @@ describe('GO FIX B1 - posted supplier invoice cannot be restated', () => {
     const block = rules.slice(rules.indexOf('match /supplier_invoices/'), rules.indexOf('match /supplier_invoices/') + 700);
     expect(block).toContain('supplierInvoiceBilledAmountImmutable()');
     expect(block).toContain('supplierInvoiceStaysRecognised()');
-    // create authorization, delete denial and the customer controls are untouched
-    expect(block).toContain('allow create: if (hasPerm(\'accounting:write\') || hasPerm(\'procurement:write\')) && postedRequiresPostPerm();');
+    // create authorization, delete denial and the customer controls are untouched;
+    // the create path additionally gates the `paid` transition (invoicePaidRequiresPostPerm)
+    expect(block).toContain('allow create: if (hasPerm(\'accounting:write\') || hasPerm(\'procurement:write\'))');
+    expect(block).toContain('invoicePaidRequiresPostPerm()');
     expect(block).toContain('allow delete: if false;');
     expect(rules).toContain('function customerInvoiceBilledAmountImmutable()');
     expect(rules).toContain('function customerInvoiceStaysRecognised()');

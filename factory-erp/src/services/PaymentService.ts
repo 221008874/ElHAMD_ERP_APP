@@ -21,6 +21,18 @@ import type { SupplierInvoiceStatus } from '../types/firebase/supplier_invoices'
 import type { CustomerInvoiceStatus } from '../types/firebase/customer_invoices';
 import type { JournalLine } from '../types/firebase/journal_entries';
 import { accountingService, accountingSettingsService } from './AccountingService';
+import {
+  assertDateWindowSelfConsistent,
+  assertNotInFuture,
+  assertOnOrAfter,
+  assertOnOrAfterLatest,
+  type DateLike,
+  type DatedParent,
+} from './dateCompatibility';
+import { resolvePostingAccounts, assertPostingAccounts } from './postingAccounts';
+import { assertValidJournalLines } from './journalValidation';
+import { assertDocumentCurrency, normalizeCurrencyCode, resolveConfiguredBaseCurrency } from '../lib/currency';
+import type { Account } from '../types/firebase/accounts';
 
 export class PaymentService extends BaseEntityService<Payment> {
   private static instance: PaymentService;
@@ -72,6 +84,12 @@ export class PaymentService extends BaseEntityService<Payment> {
     void _userEmail;
     const perm = data.direction === 'payable' ? Permissions.PROCUREMENT_WRITE : Permissions.SALES_WRITE;
     await AuthorizationService.requirePermission(perm);
+    if (!(data.amount > 0)) throw new Error('Payment amount must be positive');
+    // Currency and rate are one validated PAIR (same rule the invoices use):
+    // a foreign payment without a usable rate would otherwise post its face
+    // value into a base-currency ledger.
+    const baseCurrency = resolveConfiguredBaseCurrency(await accountingSettingsService.getSettings()) ?? '';
+    const { currency, exchangeRate } = assertDocumentCurrency(data.currency, data.exchangeRate, baseCurrency);
     const paymentNumber = await documentNumberService.next('PY');
 
     const totalAllocated = data.allocations.reduce((sum, a) => sum + a.amountAllocated, 0);
@@ -91,15 +109,58 @@ export class PaymentService extends BaseEntityService<Payment> {
       throw new Error('Selected account is not a posting account');
     }
 
+    // The payment's own dates must be coherent with today and with each other.
+    assertNotInFuture(data.paymentDate, 'Payment date');
+    assertDateWindowSelfConsistent(data.paymentDate, data.valueDate, 'Payment date', 'Value date');
+
     for (const alloc of data.allocations) {
       const collectionName = data.direction === 'payable' ? COLLECTIONS.SUPPLIER_INVOICES : COLLECTIONS.CUSTOMER_INVOICES;
       const { getDoc } = await import('firebase/firestore');
       const snap = await getDoc(doc(db, collectionName, alloc.invoiceId));
       if (!snap.exists()) throw new Error('Invoice not found: ' + alloc.invoiceId);
-      const inv = snap.data() as { balance: number; invoiceNumber: string; status: string };
+      const inv = snap.data() as {
+        balance: number;
+        total: number;
+        paidAmount: number;
+        invoiceNumber: string;
+        status: string;
+        invoiceDate: DateLike;
+        dueDate: DateLike;
+        currency?: string;
+        supplierId?: string;
+        customerId?: string;
+      };
       PaymentService.assertInvoiceSettleable(inv.status, inv.invoiceNumber);
       if (inv.balance < alloc.amountAllocated - 0.005) {
         throw new Error('Invoice ' + inv.invoiceNumber + ' has insufficient balance');
+      }
+      // A payment settles an invoice, so it cannot pre-date it. Before this the
+      // relation was unchecked anywhere: a payment dated 2019 settled a 2026
+      // invoice and the two dates never met.
+      assertOnOrAfter(
+        data.paymentDate,
+        inv.invoiceDate,
+        'Payment date',
+        `the invoice date of ${inv.invoiceNumber}`,
+      );
+      // An allocation may only target an invoice belonging to the payment's own
+      // counterparty. Absent on the invoice means a legacy document with no
+      // counterparty recorded - there is nothing to contradict, so it passes.
+      const invCounterpartyId = data.direction === 'payable' ? inv.supplierId : inv.customerId;
+      if (invCounterpartyId && invCounterpartyId !== data.counterpartyId) {
+        throw new Error(
+          `Payment is booked to a different counterparty than invoice ${inv.invoiceNumber}`,
+        );
+      }
+      // Currency reconciliation. An allocation's amount is in the ONE currency
+      // shared by the payment and the invoice it settles (see
+      // `PaymentAllocation.amountAllocated`), so a mismatch is refused here.
+      // Compared through `normalizeCurrencyCode`: the stored code may be
+      // 'EGP' while the form submitted 'egp'.
+      if (inv.currency && normalizeCurrencyCode(inv.currency) !== normalizeCurrencyCode(currency)) {
+        throw new Error(
+          `Payment currency ${currency} does not match invoice ${inv.invoiceNumber} currency ${inv.currency}`,
+        );
       }
     }
 
@@ -118,14 +179,30 @@ export class PaymentService extends BaseEntityService<Payment> {
             const invCollection = data.direction === 'payable' ? COLLECTIONS.SUPPLIER_INVOICES : COLLECTIONS.CUSTOMER_INVOICES;
             const invSnap = await getDocFn(doc(db, invCollection, alloc.invoiceId));
             if (!invSnap.exists()) throw new Error('Invoice not found');
-            const inv = invSnap.data() as Record<string, unknown>;
+            const inv = invSnap.data() as {
+              invoiceNumber: string;
+              currency: string;
+              status: string;
+              balance: number;
+              total: number;
+              paidAmount: number;
+            };
+            // B-24: this re-read asserted EXISTENCE only, so the status and
+            // balance gates of the pre-flight loop above could be bypassed -
+            // an invoice cancelled or overdrawn in between was still written
+            // onto the payment. Re-run both against the FRESH read.
+            PaymentService.assertInvoiceSettleable(inv.status, inv.invoiceNumber);
+            const freshBalance = PaymentService.invoiceAvailableBalance(inv);
+            if (freshBalance < alloc.amountAllocated - 0.005) {
+              throw new Error('Invoice ' + inv.invoiceNumber + ' has insufficient balance');
+            }
             return {
               ...alloc,
-              invoiceNumber: inv.invoiceNumber as string,
+              invoiceNumber: inv.invoiceNumber,
               // See the note in the non-transactional path above: these two keys
               // are not part of `PaymentAllocation`, have no reader, and put the
               // customer's name under a supplier-named key for receivables.
-              invoiceCurrency: inv.currency as string,
+              invoiceCurrency: inv.currency,
             };
           })
         );
@@ -145,10 +222,10 @@ export class PaymentService extends BaseEntityService<Payment> {
           accountId: data.accountId,
           accountCode: accData.code,
           accountName: accData.name,
-          currency: data.currency,
-          exchangeRate: data.exchangeRate ?? 1,
+          currency,
+          exchangeRate,
           amount: data.amount,
-          baseAmount: data.exchangeRate ? data.amount * data.exchangeRate : data.amount,
+          baseAmount: data.amount * exchangeRate,
           reference: data.reference,
           description: data.description,
           allocations: enrichedAllocations,
@@ -200,6 +277,27 @@ export class PaymentService extends BaseEntityService<Payment> {
       }
     }
 
+    // An edit that lowers `amount` below what is already allocated would be
+    // refused at posting (`assertAllocationsValid`), so refuse it here while the
+    // user can still see the field they just changed.
+    if (data.amount !== undefined && data.allocations === undefined) {
+      const allocated = existing.totalAllocated ?? existing.allocations
+        .reduce((sum, a) => sum + a.amountAllocated, 0);
+      if (allocated > data.amount + 0.005) {
+        throw new Error('Payment amount cannot be lower than the total already allocated to invoices');
+      }
+    }
+
+    if (data.paymentDate) {
+      assertNotInFuture(data.paymentDate, 'Payment date');
+      assertDateWindowSelfConsistent(
+        data.paymentDate,
+        data.valueDate ?? existing.valueDate,
+        'Payment date',
+        'Value date',
+      );
+    }
+
     const payload: Record<string, unknown> = { updatedAt: Timestamp.now() };
     if (data.paymentDate) payload.paymentDate = Timestamp.fromDate(data.paymentDate);
     if (data.valueDate) payload.valueDate = Timestamp.fromDate(data.valueDate);
@@ -214,11 +312,39 @@ export class PaymentService extends BaseEntityService<Payment> {
       payload.accountCode = account.code;
       payload.accountName = account.name;
     }
-    if (data.currency) payload.currency = data.currency;
-    if (data.exchangeRate) payload.exchangeRate = data.exchangeRate;
+    // Currency and rate are validated as a PAIR, exactly as on create. The
+    // stored pair is used for whichever half the caller did not send.
+    let validatedRate = existing.exchangeRate ?? 1;
+    if (data.currency !== undefined || data.exchangeRate !== undefined) {
+      const baseCurrency = resolveConfiguredBaseCurrency(await accountingSettingsService.getSettings()) ?? '';
+      const validated = assertDocumentCurrency(
+        data.currency ?? existing.currency,
+        data.exchangeRate ?? existing.exchangeRate,
+        baseCurrency,
+      );
+      payload.currency = validated.currency;
+      payload.exchangeRate = validated.exchangeRate;
+      validatedRate = validated.exchangeRate;
+    }
     if (data.amount) payload.amount = data.amount;
     if (data.reference !== undefined) payload.reference = data.reference;
     if (data.description !== undefined) payload.description = data.description;
+
+    // `baseAmount` is what `postPayment` posts to the ledger, and
+    // `unallocatedAmount` is what `applyAdvanceToInvoice` spends. Both are
+    // DERIVED from amount x rate and amount - allocated, so an edit that changes
+    // either input must recompute them -- otherwise a draft edited from 100 to
+    // 500 still posts (and advances) the original 100.
+    const nextAmount = data.amount ?? existing.amount;
+    if (data.amount !== undefined || data.exchangeRate !== undefined || data.currency !== undefined) {
+      payload.baseAmount = nextAmount * validatedRate;
+    }
+    if (data.amount !== undefined || data.allocations !== undefined) {
+      const allocatedForUnallocated = data.allocations
+        ? data.allocations.reduce((sum, a) => sum + a.amountAllocated, 0)
+        : (existing.totalAllocated ?? existing.allocations.reduce((sum, a) => sum + a.amountAllocated, 0));
+      payload.unallocatedAmount = nextAmount - allocatedForUnallocated;
+    }
 
     if (data.allocations) {
       const { getDoc: getDocFn } = await import('firebase/firestore');
@@ -227,17 +353,55 @@ export class PaymentService extends BaseEntityService<Payment> {
           const invCollection = existing.direction === 'payable' ? COLLECTIONS.SUPPLIER_INVOICES : COLLECTIONS.CUSTOMER_INVOICES;
           const invSnap = await getDocFn(doc(db, invCollection, alloc.invoiceId));
           if (!invSnap.exists()) throw new Error('Invoice not found');
-          const inv = invSnap.data() as Record<string, unknown>;
+          const inv = invSnap.data() as {
+            invoiceNumber: string;
+            currency: string;
+            status: string;
+            balance: number;
+            total: number;
+            paidAmount: number;
+            invoiceDate: DateLike;
+            supplierId?: string;
+            customerId?: string;
+          };
+          // `updatePayment` used to assert existence only, so re-pointing a draft
+          // payment at a draft / cancelled / fully-paid invoice succeeded even
+          // though `createPayment` refused the identical allocation.
+          PaymentService.assertInvoiceSettleable(inv.status, inv.invoiceNumber);
+          const freshBalance = PaymentService.invoiceAvailableBalance(inv);
+          if (freshBalance < alloc.amountAllocated - 0.005) {
+            throw new Error('Invoice ' + inv.invoiceNumber + ' has insufficient balance');
+          }
+          assertOnOrAfter(
+            data.paymentDate ?? existing.paymentDate,
+            inv.invoiceDate,
+            'Payment date',
+            `the invoice date of ${inv.invoiceNumber}`,
+          );
+          // `PaymentUpdate` carries no `counterpartyId`, so the payment's own
+          // counterparty is the only one an allocation can be booked to.
+          const invCounterpartyId = existing.direction === 'payable' ? inv.supplierId : inv.customerId;
+          if (invCounterpartyId && invCounterpartyId !== existing.counterpartyId) {
+            throw new Error(
+              `Payment is booked to a different counterparty than invoice ${inv.invoiceNumber}`,
+            );
+          }
+          const paymentCurrency = data.currency ?? existing.currency;
+          if (inv.currency && inv.currency !== paymentCurrency) {
+            throw new Error(
+              `Payment currency ${paymentCurrency} does not match invoice ${inv.invoiceNumber} currency ${inv.currency}`,
+            );
+          }
           return {
             ...alloc,
-            invoiceNumber: inv.invoiceNumber as string,
+            invoiceNumber: inv.invoiceNumber,
             // `supplierId`/`supplierName` used to be derived here and are NOT
             // part of `PaymentAllocation`, and nothing in the app ever read them.
             // For a `receivable` payment they also stored the CUSTOMER's id and
             // name under supplier-named keys, which is actively misleading data
             // on an accounting document. The counterparty identity the app does
             // use is `counterpartyId`/`counterpartyName`, supplied by the form.
-            invoiceCurrency: inv.currency as string,
+            invoiceCurrency: inv.currency,
           };
         })
       );
@@ -264,6 +428,9 @@ export class PaymentService extends BaseEntityService<Payment> {
     await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
 
     PaymentService.assertAllocationsValid(payment.allocations ?? [], payment.amount);
+
+    assertNotInFuture(payment.paymentDate, 'Payment date');
+    assertDateWindowSelfConsistent(payment.paymentDate, payment.valueDate, 'Payment date', 'Value date');
 
     const settings = await accountingSettingsService.getSettings();
     if (!settings?.autoPostEnabled) {
@@ -371,14 +538,19 @@ export class PaymentService extends BaseEntityService<Payment> {
     const period = await fiscalPeriodService.requireOpenPeriod(payment.paymentDate.toDate());
 
     // Resolve the accounts backing the journal lines for the balance upsert.
+// These used to be fetched with no validation, so a `null` account (missing,
+// a group, non-postable, inactive or deleted) wrote a balance row for an
+// account that cannot legally carry one.
     const accountIds = [...new Set(linesWithId.map((l) => l.accountId))];
-    const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
+    const accounts = await resolvePostingAccounts(
+      accountIds,
+      (aId) => accountingService.getById(aId),
+      'payment posting',
+    );
 
     const invCollection = payment.direction === 'payable' ? COLLECTIONS.SUPPLIER_INVOICES : COLLECTIONS.CUSTOMER_INVOICES;
     const sourceModule = payment.direction === 'payable' ? 'procurement' : 'sales';
     const sourceDocumentType = payment.direction === 'payable' ? 'payment_payable' : 'payment_receivable';
-    const totalDebit = linesWithId.reduce((s, l) => s + l.debit, 0);
-    const totalCredit = linesWithId.reduce((s, l) => s + l.credit, 0);
 
     await runBusinessTransaction({
       operation: async (ctx) => {
@@ -412,21 +584,107 @@ export class PaymentService extends BaseEntityService<Payment> {
             return { invRef, invSnap, amountAllocated };
           }),
         );
+        // A payment settles invoices that already exist, so it cannot pre-date
+        // them. One payment may cover several invoices, so the binding
+        // constraint is the LATEST invoice date - collected here in the READ
+        // phase (before the first write, as the real SDK forbids reads after
+        // writes) and asserted from the fresh in-transaction reads.
+        const datedParents: DatedParent[] = [];
         for (const { invRef, invSnap, amountAllocated } of invReads) {
           if (!invSnap.exists()) throw new Error('Invoice not found: ' + invRef.id);
-          const inv = invSnap.data() as { paidAmount: number; total: number; balance: number; status: string };
-          PaymentService.assertInvoiceSettleable(inv.status, (inv as { invoiceNumber?: string }).invoiceNumber);
+          const inv = invSnap.data() as {
+            paidAmount: number;
+            total: number;
+            balance: number;
+            status: string;
+            invoiceNumber?: string;
+            invoiceDate?: DateLike;
+            currency?: string;
+          };
+          PaymentService.assertInvoiceSettleable(inv.status, inv.invoiceNumber);
+          // Defence in depth: the create-time guard already refused a mixed
+          // currency, but a direct write or a legacy document could still hold
+          // one, and posting would apply the amount at face value.
+          if (inv.currency && normalizeCurrencyCode(inv.currency) !== normalizeCurrencyCode(freshPayment.currency)) {
+            throw new Error(
+              `Payment currency ${freshPayment.currency} does not match invoice ${inv.invoiceNumber ?? invRef.id} currency ${inv.currency}`,
+            );
+          }
           const availableBalance = PaymentService.invoiceAvailableBalance(inv);
           if (amountAllocated > availableBalance + 0.005) {
             throw new Error(
               `Invoice ${invRef.id} has insufficient balance at posting: have ${availableBalance}, need ${amountAllocated}`,
             );
           }
+          datedParents.push({
+            value: inv.invoiceDate,
+            label: `the invoice date of ${inv.invoiceNumber ?? invRef.id}`,
+          });
+        }
+        assertOnOrAfterLatest(freshPayment.paymentDate, datedParents, 'Payment date');
+
+        // ── Realized FX on settlement ──────────────────────────────────────────
+        // The ledger carries each invoice at its TRANSACTION-time rate, but the
+        // payment posts its own base amount at the PAYMENT-time rate. Settling a
+        // foreign invoice at a different rate without booking the difference
+        // leaves AP/AR control permanently disagreeing with the subledger (and
+        // no gain/loss is ever recognised). The difference is exactly
+        //   Σ allocation × (invoice rate − payment rate)
+        // and it is added to the counterparty leg, with the opposite leg on the
+        // exchange gain/loss account -- so the entry still balances.
+        const paymentRate = payment.exchangeRate ?? 1;
+        let fxAdjustment = 0;
+        for (const { invSnap, amountAllocated } of invReads) {
+          const invRate = (invSnap.data() as { exchangeRate?: number }).exchangeRate ?? 1;
+          fxAdjustment += amountAllocated * (invRate - paymentRate);
+        }
+        fxAdjustment = Math.round(fxAdjustment * 100) / 100;
+
+        let finalLines: JournalLine[] = linesWithId;
+        const extraBalanceAccounts: Account[] = [];
+        if (Math.abs(fxAdjustment) > 0.005) {
+          if (!settings?.defaultExchangeGainLossAccountId) {
+            throw new Error(
+              'Exchange gain/loss account is not configured in Accounting Settings; '
+              + 'cannot settle a foreign-currency invoice at a different exchange rate.',
+            );
+          }
+          const fxAccountId = settings.defaultExchangeGainLossAccountId;
+          const fxSnap = await ctx.get(ctx.docRef(COLLECTIONS.ACCOUNTS, fxAccountId));
+          const fxAcc = fxSnap.exists()
+            ? ({ id: fxSnap.id, ...fxSnap.data() } as Account)
+            : null;
+          assertPostingAccounts([fxAcc], [fxAccountId], 'payment posting (exchange gain/loss)');
+          const payable = freshPayment.direction === 'payable';
+          finalLines = linesWithId.map((l) => (l.accountId !== counterpartyAccountId ? l : {
+            ...l,
+            ...(payable
+              ? { debit: Math.round((l.debit + fxAdjustment) * 100) / 100 }
+              : { credit: Math.round((l.credit + fxAdjustment) * 100) / 100 }),
+          }));
+          finalLines.push({
+            id: `line-${finalLines.length + 1}`,
+            accountId: fxAcc!.id,
+            accountCode: fxAcc!.code,
+            accountName: fxAcc!.name,
+            debit: payable ? Math.max(0, -fxAdjustment) : Math.max(0, fxAdjustment),
+            credit: payable ? Math.max(0, fxAdjustment) : Math.max(0, -fxAdjustment),
+            description: 'فروق صرف عند تسوية الفاتورة',
+          });
+          // The base entry was validated by resolveEntry; the FX-adjusted one
+          // must be validated again (same authoritative validator).
+          assertValidJournalLines(finalLines, 'payment posting (FX settlement)');
+          extraBalanceAccounts.push(fxAcc!);
         }
 
         // Upsert balances (reads balance docs, then writes them) — every
         // transaction read now precedes the first transaction write.
-        await accountBalanceService.upsertBalances(period.id, linesWithId, accounts, ctx);
+        await accountBalanceService.upsertBalances(
+          period.id,
+          finalLines,
+          [...accounts, ...extraBalanceAccounts],
+          ctx,
+        );
 
         // Post the payment journal entry inline (Dr AP / Cr Cash-Bank or
         // Dr Cash-Bank / Cr AR).
@@ -447,9 +705,9 @@ export class PaymentService extends BaseEntityService<Payment> {
           // would leave the ledger description naming the old one.
           description: 'Payment - ' + freshPayment.counterpartyName,
           currency: resolved.currency,
-          lines: linesWithId,
-          totalDebit,
-          totalCredit,
+          lines: finalLines,
+          totalDebit: finalLines.reduce((s, l) => s + l.debit, 0),
+          totalCredit: finalLines.reduce((s, l) => s + l.credit, 0),
           createdAt: Timestamp.now(),
           updatedAt: Timestamp.now(),
           deletedAt: undefined,
@@ -599,9 +857,29 @@ export class PaymentService extends BaseEntityService<Payment> {
         const invRef = ctx.docRef(invCollection, invoiceId);
         const iSnap = await ctx.get(invRef);
         if (!iSnap.exists()) throw new Error('Invoice not found: ' + invoiceId);
-        const freshInv = iSnap.data() as { paidAmount: number; total: number; status: string; balance: number; invoiceNumber: string; currency: string };
+        const freshInv = iSnap.data() as { paidAmount: number; total: number; status: string; balance: number; invoiceNumber: string; currency: string; invoiceDate: DateLike; supplierId?: string; customerId?: string };
         if (freshInv.balance + 1e-9 < amount) throw new Error(`Invoice ${freshInv.invoiceNumber} has insufficient balance at commit`);
         PaymentService.assertInvoiceSettleable(freshInv.status, freshInv.invoiceNumber);
+        // The advance belongs to ONE counterparty in ONE currency. The invoice
+        // is read from the direction's collection, but nothing tied it to this
+        // payment: an advance from supplier A could be applied to supplier B's
+        // invoice, or a USD advance to an EGP invoice.
+        const invoiceOwnerId = fresh.direction === 'payable' ? freshInv.supplierId : freshInv.customerId;
+        if (invoiceOwnerId && invoiceOwnerId !== fresh.counterpartyId) {
+          throw new Error(`Invoice ${freshInv.invoiceNumber} belongs to a different counterparty than the advance ${fresh.paymentNumber}`);
+        }
+        if (freshInv.currency && fresh.currency
+          && normalizeCurrencyCode(freshInv.currency) !== normalizeCurrencyCode(fresh.currency)) {
+          throw new Error(`Invoice ${freshInv.invoiceNumber} currency ${freshInv.currency} does not match the advance currency ${fresh.currency}`);
+        }
+        // An advance is a payment: it cannot be applied to an invoice dated
+        // after the payment it comes from.
+        assertOnOrAfter(
+          fresh.paymentDate,
+          freshInv.invoiceDate,
+          'Payment date',
+          `the invoice date of ${freshInv.invoiceNumber}`,
+        );
 
         const newPaidAmount = freshInv.paidAmount + amount;
         const newBalance = freshInv.total - newPaidAmount;
@@ -679,6 +957,9 @@ export class PaymentService extends BaseEntityService<Payment> {
     if (!payment) throw new Error('Payment not found');
     if (payment.status !== 'posted') throw new Error('Only posted payments can be cleared');
     await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
+    // Funds cannot clear before the payment was made, nor in the future.
+    assertOnOrAfter(clearedAt, payment.paymentDate, 'Cleared date', 'Payment date');
+    assertNotInFuture(clearedAt, 'Cleared date');
     await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.PAYMENTS, id);
@@ -706,14 +987,29 @@ export class PaymentService extends BaseEntityService<Payment> {
     const payment = await this.getById(id);
     if (!payment) throw new Error('Payment not found');
     if (payment.status !== 'posted' && payment.status !== 'cleared') throw new Error('Only posted or cleared payments can be marked bounced');
+    if (!payment.postedEntryId) throw new Error('Posted payment has no journal entry to reverse');
     await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
+
+    // A bounced payment never happened: the money did not leave (or arrive),
+    // so the invoice allocations AND the journal entry that recognised the
+    // cash movement must both be unwound. Leaving the entry posted used to
+    // desynchronise the GL from the AP/AR subledger permanently -- the invoice
+    // was restored to payable while AP stayed debited and cash stayed credited.
+    //
+    // The reversal number is allocated OUTSIDE the transaction below
+    // (documentNumberService runs its own transaction).
+    const reversalDate = new Date();
+    const reversalNumber = await documentNumberService.next('JE');
+
     await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.PAYMENTS, id);
         const snap = await ctx.get(ref);
         const data = snap.data() as Payment | undefined;
         if (!data || (data.status !== 'posted' && data.status !== 'cleared')) throw new Error('Only posted or cleared payments can be marked bounced');
-        // Reverse the invoice allocations (same as reversePayment but without JE reversal — bounced is a status, JE stays for audit).
+
+        // READ phase: every allocation invoice BEFORE the journal reversal
+        // (which itself performs transaction reads before its writes).
         const invCollection = data.direction === 'payable' ? COLLECTIONS.SUPPLIER_INVOICES : COLLECTIONS.CUSTOMER_INVOICES;
         const invReads = await Promise.all(
           data.allocations.map(async (alloc) => {
@@ -725,7 +1021,30 @@ export class PaymentService extends BaseEntityService<Payment> {
         // G10: per-invoice unwind snapshots (no new audited actions).
         const invoiceChanges: Record<string, { before: Record<string, unknown>; after: Record<string, unknown> }> = {};
         for (const { invRef, invSnap, alloc } of invReads) {
-          if (!invSnap.exists()) continue;
+          // A vanished invoice used to be skipped silently, so the bounce
+          // committed with the payment marked bounced while its allocation was
+          // left applied to an invoice nobody could unwind.
+          if (!invSnap.exists()) throw new Error('Invoice not found: ' + invRef.id);
+          const inv = invSnap.data() as { paidAmount: number; total: number; balance: number; status: string };
+          if (alloc.amountAllocated > inv.paidAmount + 0.005) {
+            throw new Error(`Payment allocation exceeds invoice paid amount for ${invRef.id}`);
+          }
+        }
+
+        // Reverse the payment's journal entry inside THIS transaction, so the
+        // ledger and the subledger unwind together or not at all.
+        const reversals = await journalService.reverseEntries(
+          [{
+            id: data.postedEntryId as string,
+            reversalDate,
+            reversalNumber,
+            reason: reason?.trim() ? `Bounced payment: ${reason}` : 'Bounced payment',
+          }],
+          ctx,
+        );
+
+        // WRITE phase: recalculate each invoice's paid amount, balance, status.
+        for (const { invRef, invSnap, alloc } of invReads) {
           const inv = invSnap.data() as { paidAmount: number; total: number; balance: number; status: string };
           const newPaidAmount = Math.max(0, inv.paidAmount - alloc.amountAllocated);
           const newBalance = inv.total - newPaidAmount;
@@ -751,11 +1070,12 @@ export class PaymentService extends BaseEntityService<Payment> {
         });
         ctx.addAuditEntry('PAYMENT_BOUNCED', COLLECTIONS.PAYMENTS, id, {
           reason,
+          reversalEntryId: reversals[0]?.id,
           before: { status: data.status },
           after: { status: 'bounced' },
           invoices: invoiceChanges,
         });
-        return { prevStatus: data.status, invoiceChanges };
+        return { prevStatus: data.status, invoiceChanges, reversalEntryId: reversals[0]?.id };
       },
       audit: {
         action: 'PAYMENT_BOUNCED',
@@ -763,6 +1083,7 @@ export class PaymentService extends BaseEntityService<Payment> {
         resourceId: id,
         metadata: (r) => ({
           reason,
+          reversalEntryId: r.reversalEntryId,
           before: { status: r.prevStatus },
           after: { status: 'bounced' },
           invoices: r.invoiceChanges,

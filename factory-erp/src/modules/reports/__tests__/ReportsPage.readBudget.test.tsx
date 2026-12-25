@@ -40,7 +40,7 @@ vi.mock('../../../stores/authStore', () => ({
 }));
 vi.mock('../../../components/layout/CompanyIdentityHeader', () => ({ CompanyIdentityHeader: () => null }));
 vi.mock('../components/AccountingReportComponents', () => ({
-  ExportCsvButton: () => null,
+  ReportExportButton: () => null,
   AccountingReportsTab: () => createElement('div', { 'data-testid': 'accounting-tab' }),
 }));
 

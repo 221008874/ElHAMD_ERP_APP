@@ -234,3 +234,109 @@ describe('F4-02 regression: createMovement derives the sign from the movement ty
     expect(l.availableQuantity).toBe(30 - 10 - 5 - 5);
   });
 });
+
+/**
+ * REGRESSION for the audit's P0-1 — the LEDGER-ONLY movement writer.
+ *
+ * `InventoryService.createMovement` (covered above) derives its sign, but the
+ * ~13 production callers that only record ledger activity go through
+ * `InventoryTransactionService.createMovement`, which persisted the caller's raw
+ * `quantity` verbatim. Every one of them passes the natural positive magnitude
+ * alongside movementType 'out':
+ *
+ *   SalesService:1901        delivery            'out', +qty
+ *   ProcurementService:2139  purchase return     'out', +qty
+ *   ProductionService:793    production issue    'out', +requiredQty
+ *   InventoryService:1995    FEFO consumption    'out', +pick.take
+ *   InventoryService:1742    lot consume         'out', +abs(quantity)
+ *   InventoryService:700     transfer source     'transfer_out', +qty
+ *
+ * so `stock_movements.quantity` stored +5 for rows that moved stock by -5, and
+ * both movement readers render a positive quantity green — a green "+5" under a
+ * "صادر" (outbound) label. The ledger no longer reconciled to the balance.
+ */
+describe('P0-01 regression: the ledger writer derives the sign from the movement type', () => {
+  /** Capture what `ctx.set` was handed, without needing a real transaction. */
+  function captureCtx() {
+    const written: Record<string, unknown>[] = [];
+    const ctx = {
+      userId: 'user-1',
+      collectionRef: (col: string) => ({ path: col }),
+      set: (_ref: unknown, data: Record<string, unknown>) => { written.push(data); },
+    };
+    return { ctx, written };
+  }
+
+  const move = (movementType: string, quantity: number) => ({
+    productId: PRODUCT, warehouseId: WH, movementType,
+    quantity, referenceType: 'delivery', referenceId: 'D-1', notes: '',
+  });
+
+  it("persists 'out' as NEGATIVE even when the caller sends the natural positive magnitude", async () => {
+    const { InventoryTransactionService } = await import('../InventoryTransactionService');
+    const { ctx, written } = captureCtx();
+    InventoryTransactionService.createMovement(ctx as never, move('out', 5) as never);
+    expect(written[0]!.quantity).toBe(-5);
+  });
+
+  it("persists 'transfer_out' as NEGATIVE — it moves stock out of the source warehouse too", async () => {
+    const { InventoryTransactionService } = await import('../InventoryTransactionService');
+    const { ctx, written } = captureCtx();
+    InventoryTransactionService.createMovement(ctx as never, move('transfer_out', 12) as never);
+    expect(written[0]!.quantity).toBe(-12);
+  });
+
+  it("persists 'in' and 'transfer_in' as POSITIVE", async () => {
+    const { InventoryTransactionService } = await import('../InventoryTransactionService');
+    const inCtx = captureCtx();
+    InventoryTransactionService.createMovement(inCtx.ctx as never, move('in', 5) as never);
+    expect(inCtx.written[0]!.quantity).toBe(5);
+
+    const transferCtx = captureCtx();
+    InventoryTransactionService.createMovement(transferCtx.ctx as never, move('transfer_in', 12) as never);
+    expect(transferCtx.written[0]!.quantity).toBe(12);
+  });
+
+  it("normalises an already-negative 'in' to positive, so the type always wins", async () => {
+    const { InventoryTransactionService } = await import('../InventoryTransactionService');
+    const { ctx, written } = captureCtx();
+    InventoryTransactionService.createMovement(ctx as never, move('in', -7) as never);
+    expect(written[0]!.quantity).toBe(7);
+  });
+
+  it("preserves the caller's sign on 'adjustment' — there the sign IS the correction direction", async () => {
+    const { InventoryTransactionService } = await import('../InventoryTransactionService');
+    // A stocktake variance found MORE stock, and a write-off that removed some.
+    const up = captureCtx();
+    InventoryTransactionService.createMovement(up.ctx as never, move('adjustment', 4) as never);
+    expect(up.written[0]!.quantity).toBe(4);
+
+    const down = captureCtx();
+    InventoryTransactionService.createMovement(down.ctx as never, move('adjustment', -9) as never);
+    expect(down.written[0]!.quantity).toBe(-9);
+  });
+
+  it('a transfer pairs to zero across the two ledgers, which is the reconciliation property', async () => {
+    const { InventoryTransactionService } = await import('../InventoryTransactionService');
+    const { ctx, written } = captureCtx();
+    InventoryTransactionService.createMovement(ctx as never, move('transfer_out', 30) as never);
+    InventoryTransactionService.createMovement(ctx as never, move('transfer_in', 30) as never);
+    // Source -30, destination +30 => the movement ledger nets to the same
+    // total on-hand the stock levels now hold.
+    expect(written[0]!.quantity + (written[1]!.quantity as number)).toBe(0);
+  });
+
+  it('the static derivation is the SAME one the manual path uses (single source of truth)', async () => {
+    const { InventoryTransactionService } = await import('../InventoryTransactionService');
+    const { inventoryService } = await import('../InventoryService');
+    seedLevel(100);
+    const manual = await inventoryService.createMovement({
+      productId: PRODUCT, warehouseId: WH, movementType: 'out', quantity: 5,
+      referenceType: 'audit', referenceId: 'SSOT', notes: '',
+    } as never);
+    const { ctx, written } = captureCtx();
+    InventoryTransactionService.createMovement(ctx as never, move('out', 5) as never);
+    expect(written[0]!.quantity).toBe(manual.quantity);
+    expect(level().quantity).toBe(95);
+  });
+});

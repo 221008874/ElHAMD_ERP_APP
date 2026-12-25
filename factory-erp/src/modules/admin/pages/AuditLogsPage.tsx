@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../../../stores/authStore';
 import { AuditService } from '../../../services/AuditService';
 import { useToast } from '../../../components/feedback/toast/Toast';
-import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import type { AuditLog } from '../../../types/firebase/audit_logs';
@@ -32,20 +31,24 @@ const ACTION_LABELS: Record<string, string> = {
   GOODS_RECEIPT_CREATED: '\u0625\u0646\u0634\u0627\u0621 \u0627\u0633\u062A\u0644\u0627\u0645',
 };
 
-const ACTION_COLORS: Record<string, string> = {
-  create: 'bg-blue-500',
-  update: 'bg-amber-500',
-  delete: 'bg-red-500',
-  APPROVED: 'bg-emerald-500',
-  REJECTED: 'bg-red-500',
-  COMPLETED: 'bg-purple-500',
-  STARTED: 'bg-cyan-500',
-  GOODS_RECEIPT_CREATED: 'bg-teal-500',
+/**
+ * Warm status tones. The action's Arabic label is always rendered inside the
+ * pill, so the tone is decoration - status is never conveyed by colour alone.
+ */
+const ACTION_TONES: Record<string, string> = {
+  create: 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container',
+  update: 'bg-light-info-container text-light-on-info-container dark:bg-dark-info-container dark:text-dark-on-info-container',
+  delete: 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container',
+  APPROVED: 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container',
+  REJECTED: 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container',
+  COMPLETED: 'bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container',
+  STARTED: 'bg-light-info-container text-light-on-info-container dark:bg-dark-info-container dark:text-dark-on-info-container',
+  GOODS_RECEIPT_CREATED: 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container',
 };
 
-const getActionBadgeClass = (action: string) => {
-  return 'inline-block rounded-full px-2 py-0.5 text-xs font-medium text-white ' + (ACTION_COLORS[action] ?? 'bg-gray-500');
-};
+const getActionBadgeClass = (action: string) =>
+  'inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 font-warm-label text-warm-label-sm '
+  + (ACTION_TONES[action] ?? 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant');
 
 // Display-only: AuditService keeps the stored Firestore Timestamp (see
 // AuditService.queryPage), but be tolerant of Date/number shapes too.
@@ -76,10 +79,41 @@ const endOfDay = (value: string): Date | undefined =>
  * ≈170px wide), while the picker sat at the `SelectField` height and the
  * refresh button at yet another. `h-10` matches the shared form-control height
  * everywhere else in the app, and `w-full sm:w-44` lets each control take a
- * whole row below `sm` instead of squeezing five of them into 272px.
+ * whole row below `sm` instead of squeezing five of them into 272px. The warm
+ * palette is applied on top; the height/width contract is unchanged.
  */
 const filterControl =
-  'h-10 w-full rounded-md border border-input bg-background px-3 text-sm ring-offset-background shadow-xs transition-colors hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:w-44';
+  'h-10 w-full rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-3 font-warm-body text-warm-body-sm text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:border-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary sm:w-44 dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface dark:hover:bg-dark-surface-container dark:focus-visible:border-dark-primary dark:focus-visible:ring-dark-primary';
+
+const refreshButton =
+  'inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md font-warm-label text-warm-label-md text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface dark:hover:bg-dark-surface-container dark:focus-visible:ring-dark-primary';
+
+const pagerButton =
+  'inline-flex h-10 items-center justify-center whitespace-nowrap rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-3 font-warm-label text-warm-label-md text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface dark:hover:bg-dark-surface-container dark:focus-visible:ring-dark-primary';
+
+const headCell =
+  'whitespace-nowrap px-gutter-md py-gutter-md text-start font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant';
+
+/**
+ * Before → after value pair for the details drawer.
+ *
+ * The drawer field list only carries a label + a ReactNode value, so the
+ * mockup's diff treatment is expressed here: the previous value on an error
+ * container with a strikethrough, an arrow, and the new value on a success
+ * container. The arrow is decorative (the strikethrough and the two distinct
+ * containers already convey the direction), so it is hidden from AT.
+ */
+const diffValue = (before: string, after: string) => (
+  <span className="flex flex-wrap items-center gap-gutter-sm font-warm-body text-warm-body-md">
+    <span className="rounded-warm-sm bg-light-error-container px-2 py-0.5 text-light-on-error-container line-through dark:bg-dark-error-container dark:text-dark-on-error-container">
+      {before || '—'}
+    </span>
+    <span aria-hidden="true" className="text-light-on-surface-variant dark:text-dark-on-surface-variant">←</span>
+    <span className="rounded-warm-sm bg-light-success-container px-2 py-0.5 text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container">
+      {after || '—'}
+    </span>
+  </span>
+);
 
 export default function AuditLogsPage() {
   const { t } = useTranslation();
@@ -99,11 +133,15 @@ export default function AuditLogsPage() {
   // `audit:read`-only account (which this route admits) used to fire a
   // guaranteed-to-be-refused 200-document read on every load and then render an
   // empty user picker, indistinguishable from "no users exist". Gated, and the
-  // picker states the reason — the same treatment RolesPage gives the same read.
+  // picker states the reason - the same treatment RolesPage gives the same read.
   const canReadUsers = hasPermission('users:read');
+  // `includeInactive`: audit entries are historical, so an actor who has since
+  // been deactivated is still a valid filter - dropping them made their entries
+  // unreachable by name. Soft-deleted accounts stay excluded.
   const { data: userList, isError: userListFailed } = useUserList({
     pageSize: 200,
     enabled: canReadUsers,
+    includeInactive: true,
   });
   // Unknown, not zero: the list is only meaningful when the caller may read
   // users AND the query actually succeeded.
@@ -141,7 +179,7 @@ export default function AuditLogsPage() {
   const totalCount = data?.totalCount ?? 0;
 
   // A FAILED read is not an empty result. `data` is undefined on rejection, so
-  // `logs` is `[]` and the page used to render "لا توجد سجلات تدقيق" — a false
+  // `logs` is `[]` and the page used to render "لا توجد سجلات تدقيق" - a false
   // negative on a compliance surface, telling an auditor there is no activity
   // when in fact the activity could not be loaded. The error branch below is
   // checked FIRST for that reason.
@@ -204,218 +242,316 @@ export default function AuditLogsPage() {
     { label: 'المستخدم', value: <span dir="ltr" className="break-all">{detailsLog.userEmail || '—'}</span> },
     { label: 'الوقت', value: formatLogDate(detailsLog) },
     { label: 'عنوان IP', value: detailsLog.ipAddress || '—' },
-    ...primaryDiff.map((r) => ({ label: r.label, value: `${r.before} → ${r.after}` })),
+    ...primaryDiff.map((r) => ({ label: r.label, value: diffValue(r.before, r.after) })),
     ...relatedDiffs.flatMap((g) =>
-      g.rows.map((r) => ({ label: `فاتورة ${g.resourceId} · ${r.label}`, value: `${r.before} → ${r.after}` })),
+      g.rows.map((r) => ({ label: `فاتورة ${g.resourceId} · ${r.label}`, value: diffValue(r.before, r.after) })),
     ),
     ...extraEntries,
   ] : [];
 
   if (!canRead) {
     return (
-      <EntityPageLayout title={t('settings.auditLogs.title')} description={t('settings.auditLogs.description')}>
-        <div className="rounded-md bg-destructive/15 p-4 text-sm text-destructive">
+      <div className="stitch-warm flex flex-col gap-gutter-lg bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+        <div className="min-w-0">
+          <h1 className="font-warm-headline text-warm-headline-lg">{t('settings.auditLogs.title')}</h1>
+          <p className="font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            {t('settings.auditLogs.description')}
+          </p>
+        </div>
+        <div role="alert" className="rounded-warm-md border border-light-error/40 bg-light-error-container/40 p-gutter-lg font-warm-body text-warm-body-md text-light-on-error-container dark:border-dark-error/40 dark:bg-dark-error-container/30 dark:text-dark-on-error-container">
           {t('settings.auditLogs.noPermission')}
         </div>
-      </EntityPageLayout>
+      </div>
     );
   }
 
   return (
-    <EntityPageLayout title={t('settings.auditLogs.title')} description={t('settings.auditLogs.description')}>
-      <div className="flex flex-wrap items-center gap-3">
-        {/* C22: `className` now lands on the SelectField CONTAINER, so the
-            native-input classes that used to sit here must move to
-            `triggerClassName` — otherwise the button gets a second
-            border/padding while the wrapper is styled as if it were one.
-            F5: both pickers also get an explicit `ariaLabel`; without one the
-            control is named only by its placeholder, which the selection
-            REPLACES, so it silently loses its accessible name. */}
-        <SelectField
-          value={userFilter}
-          onChange={(e) => { setUserFilter(e.target.value); resetPaging(); }}
-          options={userOptions}
-          // An empty picker is indistinguishable from "no users exist", so a
-          // caller who cannot read users is told that instead.
-          placeholder={userListKnown ? t('settings.auditLogs.filterByUser') : 'يتطلب صلاحية عرض المستخدمين (users:read)'}
-          ariaLabel={t('settings.auditLogs.filterByUser')}
-          className="w-full sm:w-44"
-          triggerClassName={filterControl}
-          disabled={!userListKnown}
-        />
-        <input
-          type="text"
-          placeholder={t('settings.auditLogs.filterByResource')}
-          aria-label={t('settings.auditLogs.filterByResource')}
-          title={t('settings.auditLogs.filterByResource')}
-          value={resourceFilter}
-          onChange={(e) => { setResourceFilter(e.target.value); resetPaging(); }}
-          className={filterControl}
-        />
-        <SelectField
-          value={actionFilter}
-          onChange={(e) => { setActionFilter(e.target.value); resetPaging(); }}
-          options={actionOptions}
-          placeholder={t('settings.auditLogs.filterByAction')}
-          ariaLabel={t('settings.auditLogs.filterByAction')}
-          className="w-full sm:w-44"
-          triggerClassName={filterControl}
-        />
-        <input
-          type="date"
-          aria-label="من تاريخ"
-          title="من تاريخ"
-          value={fromDate}
-          onChange={(e) => { setFromDate(e.target.value); resetPaging(); }}
-          className={filterControl}
-        />
-        <input
-          type="date"
-          aria-label="إلى تاريخ"
-          title="إلى تاريخ"
-          value={toDate}
-          onChange={(e) => { setToDate(e.target.value); resetPaging(); }}
-          className={filterControl}
-        />
-        <button
-          type="button"
-          onClick={handleRefetch}
-          className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-md border border-input bg-background px-4 text-sm font-medium shadow-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {t('settings.auditLogs.refresh')}
-        </button>
+    <div className="stitch-warm flex flex-col gap-gutter-lg bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+      {/* Page header */}
+      <div className="min-w-0">
+        <h1 className="font-warm-headline text-warm-headline-lg text-light-on-surface dark:text-dark-on-surface">
+          {t('settings.auditLogs.title')}
+        </h1>
+        <p className="font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          تتبع جميع التغييرات والعمليات الحساسة عبر وحدات النظام مع مقارنة القيم قبل وبعد التعديل
+        </p>
       </div>
 
+      {/* Filter bar */}
+      <section
+        aria-label="تصفية سجل التدقيق"
+        className="grid grid-cols-1 items-end gap-gutter-md rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container-low sm:grid-cols-2 lg:grid-cols-6"
+      >
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="font-warm-label text-warm-label-sm text-light-on-surface dark:text-dark-on-surface">المستخدم</span>
+          {/* C22: `className` now lands on the SelectField CONTAINER, so the
+              native-input classes that used to sit here must move to
+              `triggerClassName` - otherwise the button gets a second
+              border/padding while the wrapper is styled as if it were one.
+              F5: both pickers also get an explicit `ariaLabel`; without one the
+              control is named only by its placeholder, which the selection
+              REPLACES, so it silently loses its accessible name. */}
+          <SelectField
+            value={userFilter}
+            onChange={(e) => { setUserFilter(e.target.value); resetPaging(); }}
+            options={userOptions}
+            // An empty picker is indistinguishable from "no users exist", so a
+            // caller who cannot read users is told that instead.
+            placeholder={userListKnown ? t('settings.auditLogs.filterByUser') : 'يتطلب صلاحية عرض المستخدمين (users:read)'}
+            ariaLabel={t('settings.auditLogs.filterByUser')}
+            className="w-full"
+            triggerClassName={filterControl}
+            disabled={!userListKnown}
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-1">
+          <label htmlFor="audit-resource-filter" className="font-warm-label text-warm-label-sm text-light-on-surface dark:text-dark-on-surface">
+            المصدر
+          </label>
+          <input
+            id="audit-resource-filter"
+            type="text"
+            placeholder={t('settings.auditLogs.filterByResource')}
+            aria-label={t('settings.auditLogs.filterByResource')}
+            title={t('settings.auditLogs.filterByResource')}
+            value={resourceFilter}
+            onChange={(e) => { setResourceFilter(e.target.value); resetPaging(); }}
+            className={filterControl}
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="font-warm-label text-warm-label-sm text-light-on-surface dark:text-dark-on-surface">الإجراء</span>
+          <SelectField
+            value={actionFilter}
+            onChange={(e) => { setActionFilter(e.target.value); resetPaging(); }}
+            options={actionOptions}
+            placeholder={t('settings.auditLogs.filterByAction')}
+            ariaLabel={t('settings.auditLogs.filterByAction')}
+            className="w-full"
+            triggerClassName={filterControl}
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-1">
+          <label htmlFor="audit-from-date" className="font-warm-label text-warm-label-sm text-light-on-surface dark:text-dark-on-surface">
+            من تاريخ
+          </label>
+          <input
+            id="audit-from-date"
+            type="date"
+            aria-label="من تاريخ"
+            title="من تاريخ"
+            value={fromDate}
+            onChange={(e) => { setFromDate(e.target.value); resetPaging(); }}
+            className={filterControl}
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-1">
+          <label htmlFor="audit-to-date" className="font-warm-label text-warm-label-sm text-light-on-surface dark:text-dark-on-surface">
+            إلى تاريخ
+          </label>
+          <input
+            id="audit-to-date"
+            type="date"
+            aria-label="إلى تاريخ"
+            title="إلى تاريخ"
+            value={toDate}
+            onChange={(e) => { setToDate(e.target.value); resetPaging(); }}
+            className={filterControl}
+          />
+        </div>
+        <button type="button" onClick={handleRefetch} className={refreshButton}>
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+            <path d="M21 3v5h-5" />
+            <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+            <path d="M8 16H3v5" />
+          </svg>
+          {t('settings.auditLogs.refresh')}
+        </button>
+      </section>
+
       {isLoading ? (
-        <div className="flex items-center justify-center py-12">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+        <div
+          aria-busy="true"
+          aria-label="جارٍ تحميل سجلات التدقيق"
+          className="rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg dark:border-dark-outline-variant dark:bg-dark-surface-container-low"
+        >
+          <div className="flex flex-col gap-gutter-md">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-gutter-md">
+                <div className="h-6 w-20 animate-pulse rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+                <div className="h-4 flex-1 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+                <div className="hidden h-4 w-32 animate-pulse rounded-warm-sm bg-light-surface-container-high sm:block dark:bg-dark-surface-container-high" />
+                <div className="h-4 w-24 animate-pulse rounded-warm-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+              </div>
+            ))}
+          </div>
         </div>
       ) : loadFailed ? (
         // Must precede the empty state: on rejection `logs` is `[]`, and
         // "لا توجد سجلات تدقيق" is the one answer an auditor must never see in
         // place of "I could not load the log".
-        <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-8 text-center text-sm">
-          <p className="font-medium text-destructive">تعذّر تحميل سجلات التدقيق</p>
-          <p className="mt-1 text-muted-foreground">{toUserMessage(error, { context: 'auditLogs' })}</p>
-          <p className="mt-1 text-muted-foreground">
-            لم يُعرض أي سجل. هذا يعني أن التحميل فشل، لا أنه لا توجد عمليات مسجّلة.
-          </p>
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-gutter-md rounded-warm-md border border-light-error/40 bg-light-error-container/40 p-gutter-lg dark:border-dark-error/40 dark:bg-dark-error-container/25"
+        >
+          <div className="flex items-start gap-gutter-sm">
+            <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-light-error dark:text-dark-error">
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" x2="12" y1="8" y2="12" />
+              <line x1="12" x2="12.01" y1="16" y2="16" />
+            </svg>
+            <div className="flex min-w-0 flex-col gap-1">
+              <h2 className="font-warm-headline text-warm-title-md text-light-on-error-container dark:text-dark-on-error-container">
+                تعذّر تحميل سجلات التدقيق
+              </h2>
+              <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {toUserMessage(error, { context: 'auditLogs' })}
+              </p>
+              <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                لم يُعرض أي سجل. هذا يعني أن التحميل فشل، لا أنه لا توجد عمليات مسجّلة.
+              </p>
+            </div>
+          </div>
           <button
             type="button"
             onClick={() => void refetch()}
             disabled={isFetching}
-            className="mt-4 rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent disabled:opacity-50"
+            className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm bg-light-error px-gutter-lg font-warm-label text-warm-label-md text-light-on-error transition-colors hover:bg-light-error/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error disabled:cursor-not-allowed disabled:opacity-50 dark:bg-dark-error dark:text-dark-on-error dark:hover:bg-dark-error/90 dark:focus-visible:ring-dark-error"
           >
             {isFetching ? 'جارٍ إعادة المحاولة…' : 'حاول مرة أخرى'}
           </button>
         </div>
       ) : logs.length === 0 ? (
-        <div className="rounded-md bg-muted/50 p-8 text-center text-sm text-muted-foreground">
-          {t('settings.auditLogs.noLogs')}
+        <div className="flex flex-col items-center justify-center gap-gutter-sm rounded-warm-md border border-dashed border-light-outline-variant bg-light-surface-container-lowest p-section text-center dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+          <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M12 7v5l4 2" />
+          </svg>
+          <div className="font-warm-headline text-warm-title-md text-light-on-surface dark:text-dark-on-surface">
+            {t('settings.auditLogs.noLogs')}
+          </div>
+          <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            جرّب توسيع نطاق التاريخ أو إزالة أحد فلاتر المصدر والإجراء.
+          </p>
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          {/* `min-w-[760px]`: with only `w-full` the browser COMPRESSES the
-              columns to fit the viewport instead of engaging the horizontal
-              scroller, so at 320px a 6-column table gives ~45px per column and
-              every id wraps. The minimum is what makes the wrapper scroll. */}
-          <table className="w-full min-w-[760px] text-sm">
-            <thead>
-              {/* D3: `whitespace-nowrap` so Arabic headers stay one line and the
-                  header band keeps the same height as the rows beneath it. */}
-              <tr className="border-b text-start text-muted-foreground">
-                <th className="whitespace-nowrap px-4 py-2 font-medium">{t('settings.auditLogs.action')}</th>
-                <th className="whitespace-nowrap px-4 py-2 font-medium">{t('settings.auditLogs.resource')}</th>
-                <th className="whitespace-nowrap px-4 py-2 font-medium">معرّف السجل</th>
-                <th className="whitespace-nowrap px-4 py-2 font-medium">{t('settings.auditLogs.user')}</th>
-                <th className="whitespace-nowrap px-4 py-2 font-medium">{t('settings.auditLogs.timestamp')}</th>
-                <th className="whitespace-nowrap px-4 py-2 font-medium">التفاصيل</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.map((log) => (
-                <tr key={log.id} className="border-b hover:bg-muted/30">
-                  <td className="px-4 py-2">
-                    <span className={getActionBadgeClass(log.action)}>
-                      {ACTION_LABELS[log.action] ?? log.action}
-                    </span>
-                  </td>
-                  {/* C14: a Latin module code (`purchase_orders`) was rendered
-                      verbatim inside an Arabic cell. The human-readable value is
-                      only available in the details drawer, so the cell shows an
-                      em dash and keeps the raw code recoverable in `title`. */}
-                  <td className="px-4 py-2 text-muted-foreground">
-                    <span title={log.resource}>—</span>
-                  </td>
-                  {/* C13/E7: the resource id is a 20-character Firestore id. The
-                      cell had a `title` but NO `truncate`/`max-w`, so it GREW to
-                      fit the id instead of ellipsising and the tooltip never had
-                      to appear. `block max-w-[160px] truncate` is what makes the
-                      truncation (and therefore the tooltip) real. */}
-                  <td className="px-4 py-2 text-muted-foreground">
-                    <span dir="ltr" title={log.resourceId} className="block max-w-[160px] truncate font-mono">
-                      {log.resourceId || '—'}
-                    </span>
-                  </td>
-                  {/* C13: the worst bidi case in the module — an email address
-                      rendered with the default cell renderer in an RTL row. */}
-                  <td className="px-4 py-2">
-                    <span dir="ltr" title={log.userEmail} className="block max-w-[160px] truncate">
-                      {log.userEmail || '—'}
-                    </span>
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-2 text-muted-foreground">
-                    {formatLogDate(log)}
-                  </td>
-                  <td className="px-4 py-2">
-                    <button
-                      type="button"
-                      onClick={() => setDetailsLog(log)}
-                      className="inline-flex min-h-[44px] items-center justify-center rounded-md px-2 text-sm font-medium text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
-                    >
-                      عرض
-                    </button>
-                  </td>
+        <section className="overflow-hidden rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+          <div className="overflow-x-auto">
+            {/* `min-w-[760px]`: with only `w-full` the browser COMPRESSES the
+                columns to fit the viewport instead of engaging the horizontal
+                scroller, so at 320px a 6-column table gives ~45px per column and
+                every id wraps. The minimum is what makes the wrapper scroll. */}
+            <table className="w-full min-w-[760px] border-collapse text-start">
+              <caption className="sr-only">سجلات التدقيق</caption>
+              <thead className="border-b border-light-outline-variant bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container">
+                {/* D3: `whitespace-nowrap` so Arabic headers stay one line and the
+                    header band keeps the same height as the rows beneath it. */}
+                <tr>
+                  <th scope="col" className={headCell}>{t('settings.auditLogs.action')}</th>
+                  <th scope="col" className={headCell}>{t('settings.auditLogs.resource')}</th>
+                  <th scope="col" className={headCell}>معرّف السجل</th>
+                  <th scope="col" className={headCell}>{t('settings.auditLogs.user')}</th>
+                  <th scope="col" className={headCell}>{t('settings.auditLogs.timestamp')}</th>
+                  <th scope="col" className={headCell}>التفاصيل</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                {logs.map((log) => (
+                  <tr
+                    key={log.id}
+                    className="bg-light-surface-container-lowest transition-colors hover:bg-light-surface-container-low dark:bg-dark-surface-container-lowest dark:hover:bg-dark-surface-container"
+                  >
+                    <td className="whitespace-nowrap px-gutter-md py-gutter-md">
+                      <span className={getActionBadgeClass(log.action)}>
+                        {ACTION_LABELS[log.action] ?? log.action}
+                      </span>
+                    </td>
+                    {/* C14: a Latin module code (`purchase_orders`) was rendered
+                        verbatim inside an Arabic cell. The human-readable value is
+                        only available in the details drawer, so the cell shows an
+                        em dash and keeps the raw code recoverable in `title`. */}
+                    <td className="px-gutter-md py-gutter-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      <span title={log.resource}>—</span>
+                    </td>
+                    {/* C13/E7: the resource id is a 20-character Firestore id. The
+                        cell had a `title` but NO `truncate`/`max-w`, so it GREW to
+                        fit the id instead of ellipsising and the tooltip never had
+                        to appear. `block max-w-[160px] truncate` is what makes the
+                        truncation (and therefore the tooltip) real. */}
+                    <td className="px-gutter-md py-gutter-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      <span dir="ltr" title={log.resourceId} className="block max-w-[160px] truncate font-warm-mono">
+                        {log.resourceId || '—'}
+                      </span>
+                    </td>
+                    {/* C13: the worst bidi case in the module - an email address
+                        rendered with the default cell renderer in an RTL row. */}
+                    <td className="px-gutter-md py-gutter-md">
+                      <span dir="ltr" title={log.userEmail} className="block max-w-[160px] truncate">
+                        {log.userEmail || '—'}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-md py-gutter-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      {formatLogDate(log)}
+                    </td>
+                    <td className="px-gutter-md py-gutter-md">
+                      <button
+                        type="button"
+                        onClick={() => setDetailsLog(log)}
+                        className="inline-flex min-h-[44px] items-center justify-center rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-3 font-warm-label text-warm-label-sm text-light-primary transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:text-dark-primary dark:hover:bg-dark-surface-container dark:focus-visible:ring-dark-primary"
+                      >
+                        عرض
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
 
-      {/* Paging over a dataset that failed to load is meaningless — the
+      {/* Paging over a dataset that failed to load is meaningless - the
           "next page" button would page through an empty result set. */}
       {!loadFailed && (
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
-        <span>
-          {logs.length === 0
-            ? '—'
-            : (
-              <>
-                <bdi dir="ltr">{`${(page * PAGE_SIZE) + 1}–${(page * PAGE_SIZE) + logs.length}`}</bdi>
-                {` من ${totalCount}`}
-              </>
-            )}
-        </span>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => goToPage(page - 1)}
-            disabled={page === 0 || isFetching}
-            className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-md border bg-background px-3 font-medium shadow-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-          >
-            السابق
-          </button>
-          <button
-            type="button"
-            onClick={() => goToPage(page + 1)}
-            disabled={!data?.hasMore || isFetching}
-            className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-md border bg-background px-3 font-medium shadow-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-          >
-            التالي
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-gutter-sm rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface-variant">
+          <span>
+            {logs.length === 0
+              ? '—'
+              : (
+                <>
+                  <bdi dir="ltr">{`${(page * PAGE_SIZE) + 1}–${(page * PAGE_SIZE) + logs.length}`}</bdi>
+                  {` من ${totalCount}`}
+                </>
+              )}
+          </span>
+          <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              onClick={() => goToPage(page - 1)}
+              disabled={page === 0 || isFetching}
+              className={pagerButton}
+            >
+              السابق
+            </button>
+            <span
+              aria-current="page"
+              dir="ltr"
+              className="inline-flex h-10 min-w-10 items-center justify-center rounded-warm bg-light-primary px-3 font-warm-mono text-warm-mono-md text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary"
+            >
+              {page + 1}
+            </span>
+            <button
+              type="button"
+              onClick={() => goToPage(page + 1)}
+              disabled={!data?.hasMore || isFetching}
+              className={pagerButton}
+            >
+              التالي
+            </button>
+          </div>
         </div>
-      </div>
       )}
 
       <DetailsDrawer
@@ -424,6 +560,6 @@ export default function AuditLogsPage() {
         title="تفاصيل سجل التدقيق"
         fields={detailsFields}
       />
-    </EntityPageLayout>
+    </div>
   );
 }

@@ -39,17 +39,31 @@ export class ProductionVarianceService {
   }
 
   /**
-   * Compute production variance for a completed order.
+   * Compute production variance for a (possibly partially completed) order.
    *
    * Reads actual costs (totalMaterialCost, totalLaborCost, totalOverheadCost)
    * and expected costs (expectedMaterialCost, expectedLaborCost, expectedOverheadCost)
    * from the production order document.
    *
+   * `cumulativeActuals` carries the costs as they stand AFTER the current
+   * completion. `progressRatio` is the matching cumulative produced/ordered
+   * ratio, and it is what keeps the two sides comparable on a partial
+   * completion: `expectedProductionCost` is snapshotted for the WHOLE ordered
+   * quantity, so comparing a half-built order's cumulative actual against it
+   * would report roughly -50% of the standard cost as a favourable variance and
+   * post that to the ledger before the order is half finished. Rating the
+   * expected side to the same progress makes the result the order's true
+   * running variance, so each completion posts exactly its own share and the
+   * parts sum to the whole.
+   *
+   * `progressRatio` is optional and defaults to 1 (no pro-rating), so a caller
+   * that only wants the whole-order comparison keeps the plain arithmetic.
+   *
    * Returns null if expected costs are not set (no routing with standard costs).
    */
   async computeProductionVariance(
     productionOrderId: string,
-    cumulativeActuals?: { materialCost: number; laborCost: number; overheadCost: number },
+    cumulativeActuals?: { materialCost: number; laborCost: number; overheadCost: number; progressRatio?: number },
   ): Promise<ProductionVarianceResult | null> {
     const order = await this.productionOrders.getById(productionOrderId);
     if (!order) throw new Error('Production order not found');
@@ -62,10 +76,12 @@ export class ProductionVarianceService {
     const actualOverheadCost = cumulativeActuals?.overheadCost ?? order.totalOverheadCost ?? 0;
     const actualTotalCost = actualMaterialCost + actualLaborCost + actualOverheadCost;
 
-    const expectedMaterialCost = order.expectedMaterialCost ?? 0;
-    const expectedLaborCost = order.expectedLaborCost ?? 0;
-    const expectedOverheadCost = order.expectedOverheadCost ?? 0;
-    const expectedTotalCost = order.expectedProductionCost;
+    const ratio = Math.min(1, Math.max(0, cumulativeActuals?.progressRatio ?? 1));
+    const rate = (full: number | undefined): number => Math.round((full ?? 0) * ratio * 100) / 100;
+    const expectedMaterialCost = rate(order.expectedMaterialCost);
+    const expectedLaborCost = rate(order.expectedLaborCost);
+    const expectedOverheadCost = rate(order.expectedOverheadCost);
+    const expectedTotalCost = Math.round(order.expectedProductionCost * ratio * 100) / 100;
 
     const variance = Math.round((actualTotalCost - expectedTotalCost) * 100) / 100;
 

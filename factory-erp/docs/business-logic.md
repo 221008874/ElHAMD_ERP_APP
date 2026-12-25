@@ -157,11 +157,38 @@ Thin CRUD services (`CategoriesService`, `ProductsService`, `SuppliersService`, 
 - `activateBom` enforces one active BOM per product — checks for an existing active BOM and blocks with a message to archive it first (`:282-293`).
 - Items carry `quantity`, `unit`, `unitCost`, `wastePercentage`.
 
+### Cost authority — `BomItem.unitCost` is the formula's cost, full stop
+
+**The rule:** `unitCost` is the approved formula cost. It is the SINGLE source for the BOM total, the BOM cost sheet, and production material issue. `Product.costPrice` **never** re-prices a BOM or a production order. An explicit `unitCost: 0` is a real declared cost (a free or internally-supplied component) and is never replaced.
+
+`Product.costPrice` may *assist* when authoring a BOM — `BomForm` pre-fills a new line's cost from it — but that is only a starting suggestion. Nothing re-reads it at costing time.
+
+**Why this matters.** The previous policy preferred `Product.costPrice` and fell back to the BOM snapshot, so a later edit to any component's product master silently re-priced production whose formula had not changed. Real cases from the factory's own data:
+
+| Component | BOM (`unitCost`) | Product master | Booked (before) | Booked (now) |
+|---|---|---|---|---|
+| PGPR | 550 | 250 | 250 | **550** |
+| Cocoa | 490 | 510 | 510 | **490** |
+| Glycerin | 0 (declared free) | 250 | 250 | **0** |
+
+None of those were BOM edits, so none appeared anywhere a user could see or approve — the cost simply moved under an unchanged formula. The display side was always correct; the divergence was at ledger posting.
+
+**Enforcement points:**
+- `MaterialCostingService.computeMaterialCost` — unit cost is `item.unitCost`; it reads no product documents at all. `costSource` is always `'bom_snapshot'` (`'product'` remains in the union only so historical breakdowns still deserialize truthfully).
+- `MrpService.runMrp` — shortage cost from the same BOM snapshot.
+- `bomCostSheet` / `BomCostSheetDialog` — the sheet the factory reads; already snapshot-based, and now provably agrees with the ledger.
+
+**Production orders freeze their own basis.** A `ProductionOrder` carries `bomSnapshot` (BOM identity, version, full items incl. each `unitCost`, total, timestamp), written in `createProductionOrder` alongside the existing routing snapshot — one write site, not a second one at approval. `bomId` alone was never sufficient: the BOM document is mutable in place (`BomRevisionService.approveRevision` overwrites `items`/`totalCost`), so an order storing only the id was re-priced by any later revision.
+
+`firestore.rules` makes the snapshot write-once: an existing snapshot is never overwritten, terminal orders cannot acquire one, and the one-time migration branch is restricted to `hasOnly(['bomSnapshot','updatedAt'])` so it cannot smuggle other changes.
+
+**Migration, not reconstruction.** `scripts/backfill-production-order-bom-snapshots.ts` attaches a snapshot to `pending`/`approved`/`processing`/`partially_completed` orders only, copying the CURRENT BOM. Completed and cancelled orders are untouched — their material issue is already posted. The true historical figures are unrecoverable (no order ever recorded them), so this establishes a stable basis once rather than restoring what was true at raise time.
+
 **Production Orders:** `pending` → `approved` → `processing` → `completed` (or `cancelled`)
-- `createProductionOrder` (auto `PO-<ts>` number, `pending`), `approveProductionOrder` (`production:approve`, cannot approve own order, pending only), `startProduction` (approved only → `processing`), `cancelProductionOrder` (blocks completed/cancelled).
+- `createProductionOrder` (auto `PO-<ts>` number, `pending`, **writes `bomSnapshot`**), `approveProductionOrder` (`production:approve`, cannot approve own order, pending only), `startProduction` (approved only → `processing`), `cancelProductionOrder` (blocks completed/cancelled).
 
 **Completion** — the most sophisticated business operation (`completeProduction`, `:162-266`):
-1. Loads the order's BOM and computes material consumption per line, including waste: `requiredQty = bomItem.quantity × producedQty × (1 + waste%)`.
+1. Resolves the BOM ONCE via `resolveOrderCostBasis` — the order's frozen `bomSnapshot`, falling back to the live BOM only for pre-migration orders — and uses that same basis for BOTH the quantities consumed here and the cost booked by `MaterialCostingService`. They must agree: consuming stock per one recipe while charging another would look like a real production loss and would be invisible without a line-by-line diff.
 2. Pre-fetches stock-level IDs for every consumed component plus the finished product.
 3. Inside one transaction: validates each component has sufficient stock, decrements component stock levels, writes `out` movements (`referenceType: production_order`), increments the finished-product level (`ensureAndUpdateStock`), writes an `in` movement, and completes the order — all-or-nothing, with rich audit metadata including the material consumption breakdown.
 
@@ -270,9 +297,11 @@ releases the money. `admin-role` and `manager-role` hold all three,
 
 ### Payroll runs (`/hr/payroll`, `PayrollService`)
 
-- **Lifecycle:** `draft` → `approved`, terminal. A correction is a new run, not an
-  edit; once approved, `payslips`/`totals`/`payDate` are frozen in the rules so the
-  detail cannot drift from the posted entry.
+- **Lifecycle:** `draft` → `approved`, terminal. A correction is not an edit:
+  once approved, `payslips`/`totals`/`payDate` are frozen in the rules so the
+  detail cannot drift from the posted entry. The posted entry must be reversed in
+  accounting and an adjustment prepared; approval also takes a transactional
+  period claim, so a second approved run for the same period is refused.
 - **Payslips are embedded in the run document** (the opposite of attendance's
   chunking) because a run is one indivisible accounting fact. `assertPayslipsFit`
   refuses near Firestore's 1 MiB limit rather than silently truncating.
@@ -301,6 +330,11 @@ was never company cost, it is held for the employee. Only the *employer* share i
 additional cost, so only that line is debited to an expense. Accounts are
 configured in Accounting Settings (`5300` / `2130` are the seeded fits) rather
 than hardcoded, and approval refuses — loudly — when they are unset.
+
+Settlement is a second, explicit entry on the same run: `Dr payroll payable /
+Cr cash (or bank)` for the payable amount approval booked. It is one transaction
+with the run's `paidAt`/`paymentEntryId` and is refused twice, or when the payroll
+entry has been reversed.
 
 ---
 

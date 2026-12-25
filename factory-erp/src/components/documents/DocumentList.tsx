@@ -70,7 +70,7 @@ export function DocumentList({
       // The rejection is rendered through `toUserMessage`, not interpolated:
       // the query error was reaching the user as raw English (or a Firestore
       // code) inside an Arabic-only list.
-      <p className="text-sm text-destructive">
+      <p className="text-sm text-light-error dark:text-dark-error">
         {`فشل في تحميل المستندات: ${toUserMessage(error, { fallback: 'تعذّر تحميل المستندات.' })}`}
       </p>
     );
@@ -78,7 +78,7 @@ export function DocumentList({
 
   if (documents.length === 0) {
     return (
-      <p className="py-8 text-center text-sm text-muted-foreground">
+      <p className="py-8 text-center text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
         لم يتم رفع أي مستندات بعد
       </p>
     );
@@ -95,7 +95,7 @@ export function DocumentList({
             // column collapsed to a sliver and the file name became
             // unreadable. Wrapping lets the action pair drop to a second line
             // instead of squeezing the only identifying text in the row.
-            className="flex flex-wrap items-center gap-3 rounded-md border px-3 py-2.5 text-sm"
+            className="flex flex-wrap items-center gap-3 rounded-warm border px-3 py-2.5 text-sm"
           >
             <span
               className={cn(
@@ -117,7 +117,7 @@ export function DocumentList({
                   permanently unreadable, and the name is the only thing that
                   identifies the document in this list. */}
               <p className="truncate font-medium" title={doc.name}>{doc.name}</p>
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <div className="flex items-center gap-2 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 <span>{formatFileSize(doc.size)}</span>
                 <span aria-hidden="true">&middot;</span>
                 <span className="truncate">{formatDate(doc.createdAt)}</span>

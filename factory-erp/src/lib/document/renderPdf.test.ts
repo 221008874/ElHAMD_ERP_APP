@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { buildCanonicalDocument, type BusinessReportData } from './model';
 import { buildFactoryDocumentIdentity, type FactoryDocumentIdentity } from './identity';
-import { buildPdfDocDefinition, renderPdf, resetPdfFontCache, PDF_FONT_FAMILY } from './renderPdf';
+import { buildPdfDocDefinition, contentWidthFor, renderPdf, resetPdfFontCache, PDF_FONT_FAMILY } from './renderPdf';
+import { prepareRtlText } from './rtlText';
 
 vi.mock('../apiAuth', () => ({ getAuthHeaders: async () => ({}) }));
 vi.mock('../../services/SettingsService', () => ({
@@ -78,7 +79,11 @@ function allText(nodes: PdfContent[]): string {
     if (typeof node === 'object') {
       const rec = node as Record<string, unknown>;
       // A table's `body` is an array of arrays of cells; walk it like anything else.
-      Object.values(rec).forEach(walk);
+      // `qr` is the machine payload of the verification code, not visible text,
+      // so it is excluded (it legitimately carries `export_id=` etc).
+      Object.entries(rec).forEach(([key, value]) => {
+        if (key !== 'qr') walk(value);
+      });
     }
   };
   nodes.forEach(walk);
@@ -144,8 +149,29 @@ describe('PDF document definition', () => {
     expect(typeof doc.footer).toBe('function');
     const footer = (doc.footer as (p: number, n: number) => PdfContent)(3, 11);
     const text = allText(footer.columns ?? []);
-    expect(text).toContain('صفحة 3 من 11');
+    // The footer goes through the RTL run reorder, so the logical
+    // "صفحة 3 من 11" is stored in visual run order. The number and the label are
+    // all still there - that is what this asserts - and rtlText.test.ts owns the
+    // exact ordering.
+    expect(text).toContain(prepareRtlText('صفحة 3 من 11').trim());
     expect(text).toContain(identity.exportId);
+  });
+
+  it('orders the RTL letterhead and footer right-to-left', async () => {
+    // pdfmake lays `columns` out left-to-right (it does no RTL reordering), so
+    // the identity block (right-aligned) must be the LAST column, and the page
+    // number (left-aligned) the FIRST. The order used to be the reverse, which
+    // put the company name on the left of an Arabic page.
+    const { doc, identity } = await build();
+    const letterhead = doc.content.find((c) => Array.isArray(c.columns))!;
+    const headerColumns = letterhead.columns!;
+    expect(allText([headerColumns[0]!])).toContain('0100000000');
+    expect(allText([headerColumns[headerColumns.length - 1]!])).toContain('مصنع الهمد');
+
+    const footer = (doc.footer as (p: number, n: number) => PdfContent)(1, 3);
+    const footerColumns = footer.columns!;
+    expect(allText([footerColumns[0]!])).toContain(prepareRtlText('صفحة 1 من 3').trim());
+    expect(allText([footerColumns[footerColumns.length - 1]!])).toContain(identity.exportId);
   });
 
   it('prints a discreet integrity reference: status, export id, full hash, audit sentence', async () => {
@@ -181,7 +207,17 @@ describe('PDF document definition', () => {
       expect(b, `${hex} must be greyscale`).toBe(r);
     }
     // No saturated colour may appear anywhere in the definition.
-    expect(styles).not.toMatch(/#[0-9a-f]*(?:[0-9a-f])(?:[0-9a-f])(?:[0-9a-f])(?:[0-9a-f])(?:[0-9a-f])(?:[0-9a-f])/i);
+    // No saturated colour may appear anywhere in the definition: every hex
+    // colour it carries must be a grey (R == G == B). Previously the styles
+    // held ARGB strings with no leading '#', so this could only assert their
+    // absence; now that pdfmake gets proper '#RRGGBB' values, the actual
+    // property can be checked.
+    const hexColors = styles.match(/#[0-9a-f]{6}/gi) ?? [];
+    const nonGrey = hexColors.filter((hex) => {
+      const [r, g, b] = [hex.slice(1, 3), hex.slice(3, 5), hex.slice(5, 7)];
+      return g !== r || b !== r;
+    });
+    expect(nonGrey).toEqual([]);
     for (const value of Object.values(doc.styles ?? {})) {
       const colour = value.color as string | undefined;
       if (colour && colour.startsWith('#')) {
@@ -195,6 +231,56 @@ describe('PDF document definition', () => {
   it('never lets a row break across a page', async () => {
     const { doc } = await build();
     expect(tableOf(doc).dontBreakRows).toBe(true);
+  });
+
+  it('draws the letterhead rule across the real content width, in both orientations', async () => {
+    for (const orientation of ['portrait', 'landscape'] as const) {
+      const model = buildCanonicalDocument({ ...data(1), orientation });
+      const identity = await buildFactoryDocumentIdentity(model);
+      const doc = buildPdfDocDefinition(model, identity);
+      const canvas = doc.content.find((c) => c.canvas)!;
+      // A fixed 515 matched neither orientation: portrait content is 533pt and
+      // landscape 780pt, so the rule stopped short (a third short in landscape).
+      expect(canvas.canvas![0]!.x2).toBe(contentWidthFor(orientation));
+    }
+  });
+
+  it('defines the style the page footer references', async () => {
+    const { doc } = await build();
+    expect(doc.styles?.pageFoot).toBeDefined();
+  });
+
+  it('carries a verification QR as its own content node', async () => {
+    const { doc, identity } = await build();
+    // A QR node is only measurable as a standalone content node; it must carry
+    // the export id so a scan can be cross-checked against the audit trail.
+    const qr = doc.content.find((c) => typeof c.qr === 'string');
+    expect(qr?.qr).toContain(identity.exportId);
+    expect(qr?.fit).toBeGreaterThanOrEqual(100);
+  });
+
+  it('renders an explicit empty state instead of a bare header', async () => {
+    const model = buildCanonicalDocument({ ...data(), rows: [] });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const body = tableOf(buildPdfDocDefinition(model, identity)).body;
+    expect(body).toHaveLength(2);
+    expect(body[1]?.[0]).toMatchObject({ colSpan: model.columns.length });
+  });
+
+  it('honours declared column widths proportionally', async () => {
+    const model = buildCanonicalDocument({
+      ...data(1),
+      columns: [
+        { key: 'a', label: 'أ', width: 30 },
+        { key: 'b', label: 'ب', width: 10 },
+      ],
+      rows: [{ a: 'x', b: 'y' }],
+    });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const widths = tableOf(buildPdfDocDefinition(model, identity)).widths as number[];
+    // Reversed for RTL: [b(10), a(30)].
+    expect(Number(widths[0])).toBeGreaterThan(0);
+    expect(Number(widths[1]) / Number(widths[0])).toBeCloseTo(3, 1);
   });
 });
 

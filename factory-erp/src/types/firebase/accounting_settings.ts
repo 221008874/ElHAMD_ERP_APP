@@ -2,7 +2,7 @@ import type { Timestamps } from './common';
 
 /**
  * Accounting configuration stored as a singleton document
- * (`settings/accounting`).
+ * (`accounting_settings/default`).
  *
  * The default account links are what make the Chart of Accounts the
  * financial destination of transactions: as operational modules
@@ -25,6 +25,12 @@ export interface AccountingSettings extends Timestamps {
   defaultPayablesAccountId?: string;
   /** Inventory account (stock in/out). */
   defaultInventoryAccountId?: string;
+  /**
+   * Inventory Adjustment account (expense) — debited when stock is written off
+   * (count shortages, damage) and credited when a count finds stock, so stock
+   * value changes reach the ledger instead of drifting from it.
+   */
+  defaultInventoryAdjustmentAccountId?: string;
   /** Retained earnings account (closing entries). */
   defaultRetainedEarningsAccountId?: string;
   /** Sales Revenue account. */
@@ -103,6 +109,7 @@ export interface AccountingSettingsUpdate {
   defaultReceivablesAccountId?: string;
   defaultPayablesAccountId?: string;
   defaultInventoryAccountId?: string;
+  defaultInventoryAdjustmentAccountId?: string;
   defaultRetainedEarningsAccountId?: string;
   defaultRevenueAccountId?: string;
   defaultCostOfGoodsSoldAccountId?: string;

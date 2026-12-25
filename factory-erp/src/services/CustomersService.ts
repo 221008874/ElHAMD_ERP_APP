@@ -4,6 +4,7 @@ import { CodedMasterDataService } from './MasterDataService';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Customer } from '../types/firebase/customers';
+import { AuthorizationService } from './AuthorizationService';
 
 export class CustomersService extends CodedMasterDataService<Customer> {
   private static instance: CustomersService;
@@ -22,6 +23,7 @@ export class CustomersService extends CodedMasterDataService<Customer> {
   }
 
   override async softDeleteWithAudit(id: string, userId: string, userEmail: string): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.CUSTOMERS_WRITE);
     const customer = await this.getById(id);
     if (!customer) throw new Error('العميل غير موجود');
     const orders = new BaseService(COLLECTIONS.SALES_ORDERS) as unknown as BaseService<{ id: string; customerId: string; status: string }>;

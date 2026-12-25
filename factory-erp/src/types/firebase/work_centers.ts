@@ -65,4 +65,10 @@ export interface WorkCenterListParams {
   isActive?: boolean;
   limit?: number;
   search?: string;
+  /**
+   * Opaque Firestore cursor for the page to start at. Without it the list can
+   * only ever return the FIRST `limit` rows, so a paginator built on these
+   * params would show "page 1 of 2" and hand back the identical rows forever.
+   */
+  cursor?: unknown;
 }

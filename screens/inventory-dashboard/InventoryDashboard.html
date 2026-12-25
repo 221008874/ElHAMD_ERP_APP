@@ -1,0 +1,736 @@
+<!DOCTYPE html><html lang="ar" dir="rtl" class="overflow-x-clip"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>لوحة التحكم - المخزون — ELHAMD ERP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="b17b34dfc7c028c1===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#903F00',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B45309',
+        'light-on-primary-container': '#FFF1EB',
+        'light-secondary': '#006A63',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#99EFE5',
+        'light-on-secondary-container': '#006F67',
+        'light-tertiary': '#56565D',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#6F6E76',
+        'light-on-tertiary-container': '#F4F2FB',
+        'light-error': '#B91C1C',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000B',
+        'light-background': '#FFF8F5',
+        'light-on-background': '#1F1B17',
+        'light-surface': '#FFF8F5',
+        'light-surface-dim': '#E2D8D2',
+        'light-surface-bright': '#FFF8F5',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FCF2EB',
+        'light-surface-container': '#F6ECE6',
+        'light-surface-container-high': '#F0E6E0',
+        'light-surface-container-highest': '#EAE1DA',
+        'light-on-surface': '#1F1B17',
+        'light-surface-variant': '#FADDCE',
+        'light-on-surface-variant': '#564338',
+        'light-outline': '#897267',
+        'light-outline-variant': '#DDC1B3',
+        'light-inverse-surface': '#342F2B',
+        'light-inverse-on-surface': '#F9EFE8',
+        'light-inverse-primary': '#FFB68E',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'light-success': '#006D30',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#95F8A7',
+        'light-on-success-container': '#00210A',
+        'light-warning': '#AC3400',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FFDBD0',
+        'light-on-warning-container': '#390C00',
+        'light-info': '#006399',
+        'light-on-info': '#FFFFFF',
+        'light-info-container': '#CDE5FF',
+        'light-on-info-container': '#001D32',
+        'dark-primary': '#FFB68E',
+        'dark-on-primary': '#532200',
+        'dark-primary-container': '#B45309',
+        'dark-on-primary-container': '#FFF1EB',
+        'dark-secondary': '#80D5CB',
+        'dark-on-secondary': '#003733',
+        'dark-secondary-container': '#007068',
+        'dark-on-secondary-container': '#9AF0E5',
+        'dark-tertiary': '#C7C5CE',
+        'dark-on-tertiary': '#303037',
+        'dark-tertiary-container': '#6F6E76',
+        'dark-on-tertiary-container': '#F4F2FB',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000B',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#17130F',
+        'dark-on-background': '#EAE1DA',
+        'dark-surface': '#17130F',
+        'dark-surface-dim': '#17130F',
+        'dark-surface-bright': '#3E3834',
+        'dark-surface-container-lowest': '#110D0A',
+        'dark-surface-container-low': '#1F1B17',
+        'dark-surface-container': '#231F1B',
+        'dark-surface-container-high': '#2E2925',
+        'dark-surface-container-highest': '#393430',
+        'dark-on-surface': '#EAE1DA',
+        'dark-surface-variant': '#564338',
+        'dark-on-surface-variant': '#DDC1B3',
+        'dark-outline': '#A48C7F',
+        'dark-outline-variant': '#564338',
+        'dark-inverse-surface': '#EAE1DA',
+        'dark-inverse-on-surface': '#342F2B',
+        'dark-inverse-primary': '#9B4500',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+        'dark-success': '#79DB8D',
+        'dark-on-success': '#003916',
+        'dark-success-container': '#005323',
+        'dark-on-success-container': '#95F8A7',
+        'dark-warning': '#FFB59D',
+        'dark-on-warning': '#5D1800',
+        'dark-warning-container': '#832600',
+        'dark-on-warning-container': '#FFDBD0',
+        'dark-info': '#94CCFF',
+        'dark-on-info': '#003352',
+        'dark-info-container': '#004B74',
+        'dark-on-info-container': '#CDE5FF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alexandria"', 'sans-serif'],
+        'headline': ['"Alexandria"', 'sans-serif'],
+        'title': ['"Noto Sans Arabic"', 'sans-serif'],
+        'body': ['"Noto Sans Arabic"', 'sans-serif'],
+        'label': ['"Noto Sans Arabic"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '0px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body min-h-screen flex overflow-x-clip">
+
+  <!-- Canonical App Sidebar -->
+  <aside id="app-sidebar" class="w-[264px] shrink-0 min-h-screen border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low hidden lg:flex flex-col justify-between">
+    <div class="flex flex-col">
+      <div class="h-16 px-gutter-lg flex items-center border-b border-light-outline-variant dark:border-dark-outline-variant">
+        <div class="flex items-center gap-gutter-sm">
+          <div class="w-8 h-8 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center font-headline text-title-md" aria-hidden="true">ح</div>
+          <div>
+            <div class="font-headline text-title-sm text-light-on-surface dark:text-dark-on-surface">ELHAMD ERP</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">v4.2 PLANT</div>
+          </div>
+        </div>
+      </div>
+
+      <nav aria-label="القائمة الرئيسية" class="p-gutter-md flex flex-col gap-gutter-lg">
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الرئيسية</div>
+          <a href="../dashboard/Dashboard.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
+            <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">dashboard</span>
+            <span class="font-body text-body-md">لوحة التحكم</span>
+          </a>
+        </div>
+
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">العمليات التصنيعية</div>
+          <div class="flex flex-col gap-1">
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant" aria-hidden="true">dataset</span><span class="font-body text-body-md">البيانات الأساسية</span></a>
+
+            <!-- Expanded & Active Inventory Group -->
+            <div class="flex flex-col gap-1 rounded-md bg-light-surface-container/60 dark:bg-dark-surface-container/60 p-1">
+              <a href="#" aria-current="page" class="flex items-center justify-between px-gutter-sm py-gutter-sm rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary">
+                <span class="flex items-center gap-gutter-sm">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">inventory_2</span>
+                  <span class="font-label text-label-md">المخزون</span>
+                </span>
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">expand_less</span>
+              </a>
+              <div class="flex flex-col gap-0.5 pr-4 border-r border-light-outline-variant dark:border-dark-outline-variant mr-3">
+                <a href="#" aria-current="page" class="px-gutter-sm py-1.5 rounded font-label text-label-sm text-light-primary dark:text-dark-primary bg-light-primary/10 dark:bg-dark-primary/15">ملخص المخزون</a>
+                <a href="../inventory-stock/InventoryStock.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container">مستويات المخزون</a>
+                <a href="#" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container">الحركات المخزنية</a>
+                <a href="#" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container">التحويلات</a>
+                <a href="#" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container">تتبع الدفعات</a>
+                <a href="#" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container">الأرقام التسلسلية</a>
+                <a href="#" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container">تخطيط المستودع</a>
+              </div>
+            </div>
+
+            <a href="../procurement-list/ProcurementList.html" class="flex items-center justify-between px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
+              <span class="flex items-center gap-gutter-sm"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant" aria-hidden="true">shopping_cart</span><span class="font-body text-body-md">المشتريات</span></span>
+              <span class="px-gutter-xs rounded-full bg-light-warning-container text-light-on-warning-container font-mono text-mono-sm" dir="ltr">5</span>
+            </a>
+            <a href="../create-production-order/CreateProductionOrder.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant" aria-hidden="true">precision_manufacturing</span><span class="font-body text-body-md">الإنتاج</span></a>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant" aria-hidden="true">storefront</span><span class="font-body text-body-md">المبيعات</span></a>
+            <a href="../quality-ncr/QualityNCR.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant" aria-hidden="true">verified</span><span class="font-body text-body-md">الجودة</span></a>
+            <a href="../maintenance-work-orders/MaintenanceWorkOrders.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant" aria-hidden="true">build</span><span class="font-body text-body-md">الأصول والصيانة</span></a>
+          </div>
+        </div>
+
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">المالية والإدارة</div>
+          <div class="flex flex-col gap-1">
+            <a href="../accounting-ledger/AccountingLedger.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant" aria-hidden="true">account_balance</span><span class="font-body text-body-md">المحاسبة</span></a>
+            <a href="../production-inventory-report/ProductionInventoryReport.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant" aria-hidden="true">analytics</span><span class="font-body text-body-md">التقارير</span></a>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant" aria-hidden="true">groups</span><span class="font-body text-body-md">الموارد البشرية</span></a>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant" aria-hidden="true">description</span><span class="font-body text-body-md">المستندات</span></a>
+            <span aria-disabled="true" class="flex items-center justify-between px-gutter-sm py-gutter-sm rounded text-light-on-surface-variant opacity-50 cursor-not-allowed">
+              <span class="flex items-center gap-gutter-sm"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">admin_panel_settings</span><span class="font-body text-body-md">الإدارة</span></span>
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">lock</span>
+            </span>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant" aria-hidden="true">settings</span><span class="font-body text-body-md">الإعدادات</span></a>
+          </div>
+        </div>
+      </nav>
+    </div>
+
+    <div class="p-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="material-symbols-outlined text-[20px] text-light-secondary dark:text-dark-secondary" aria-hidden="true">shield_person</span>
+        <div>
+          <div class="font-label text-label-sm">دور: مدير المصنع</div>
+          <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">13 / 14 وحدة مفعّلة</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex flex-col min-w-0">
+    <!-- 64px Top Bar -->
+    <header class="h-16 px-gutter-xl border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex items-center justify-between gap-gutter-lg sticky top-0 z-20">
+      <nav aria-label="مسار التنقل" class="flex items-center gap-gutter-xs font-label text-label-md flex-wrap">
+        <a href="../dashboard/Dashboard.html" class="text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary">الرئيسية</a>
+        <span class="text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">›</span>
+        <a href="../inventory-stock/InventoryStock.html" class="text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary">المخزون</a>
+        <span class="text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">›</span>
+        <span class="text-light-on-surface dark:text-dark-on-surface">ملخص المخزون</span>
+      </nav>
+      <div class="flex items-center gap-gutter-md shrink-0">
+        <button type="button" aria-label="الإشعارات" class="relative inline-flex items-center justify-center w-10 h-10 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">notifications</span>
+          <span class="absolute top-2 right-2 w-2 h-2 rounded-full bg-light-error dark:bg-dark-error"></span>
+        </button>
+        <button type="button" onclick="document.documentElement.classList.toggle(&#39;dark&#39;)" aria-label="تبديل الوضع" class="inline-flex items-center justify-center w-10 h-10 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">contrast</span>
+        </button>
+        <div class="flex items-center gap-gutter-sm pr-gutter-sm border-r border-light-outline-variant dark:border-dark-outline-variant">
+          <div class="w-8 h-8 rounded-full bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container flex items-center justify-center font-label text-label-md">طم</div>
+          <div class="hidden sm:block">
+            <div class="font-label text-label-sm">م. طارق المنصور</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">EMP-1042</div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="p-gutter-xl flex flex-col gap-gutter-lg">
+      <!-- Page Header + Interactive State Preview Switcher -->
+      <div class="flex flex-wrap items-start justify-between gap-gutter-md">
+        <div>
+          <h1 class="font-headline text-headline-lg">لوحة التحكم - المخزون</h1>
+          <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">نظرة عامة على مستويات المخزون والتحويلات</p>
+        </div>
+
+        <!-- Preview State Switcher for Verification of All Prompt States -->
+        <div class="flex flex-wrap items-center gap-gutter-xs p-1 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low" role="group" aria-label="معاينة حالات الشاشة">
+          <button type="button" onclick="setDashboardState(&#39;data&#39;)" data-state-btn="data" class="min-h-[36px] px-gutter-sm rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm">بيانات</button>
+          <button type="button" onclick="setDashboardState(&#39;loading&#39;)" data-state-btn="loading" class="min-h-[36px] px-gutter-sm rounded font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">تحميل</button>
+          <button type="button" onclick="setDashboardState(&#39;empty&#39;)" data-state-btn="empty" class="min-h-[36px] px-gutter-sm rounded font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">فارغ</button>
+          <button type="button" onclick="setDashboardState(&#39;error&#39;)" data-state-btn="error" class="min-h-[36px] px-gutter-sm rounded font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">تعذّر التحميل</button>
+        </div>
+      </div>
+
+      <!-- 1. Six Headline KPI Cards (2 / 3 / 6 columns) -->
+      <section aria-label="مؤشرات المخزون الرئيسية">
+        <!-- KPI Error Banner (No fake zeros) -->
+        <div id="kpi-error-banner" hidden class="p-gutter-md rounded-md border border-light-error/40 dark:border-dark-error/40 bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container flex flex-wrap items-center justify-between gap-gutter-md" role="alert">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="material-symbols-outlined text-[20px] shrink-0" aria-hidden="true">error</span>
+            <span class="font-label text-label-md">تعذّر تحميل ملخص المخزون — الأرقام الرئيسية غير متاحة.</span>
+          </div>
+          <button type="button" onclick="retryKPIs()" class="inline-flex items-center gap-1 min-h-[40px] px-gutter-md rounded border border-light-error dark:border-dark-error bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-error dark:text-dark-error font-label text-label-sm hover:bg-light-error/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-light-error">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">refresh</span>
+            <span>إعادة المحاولة</span>
+          </button>
+        </div>
+
+        <!-- KPI Skeleton Loading Grid -->
+        <div id="kpi-skeleton-grid" hidden class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-gutter-md" aria-busy="true" aria-label="جاري تحميل المؤشرات">
+          <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low animate-pulse flex flex-col gap-gutter-sm">
+            <div class="h-3.5 w-24 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+            <div class="h-8 w-20 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+          </div>
+          <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low animate-pulse flex flex-col gap-gutter-sm">
+            <div class="h-3.5 w-24 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+            <div class="h-8 w-24 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+          </div>
+          <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low animate-pulse flex flex-col gap-gutter-sm">
+            <div class="h-3.5 w-20 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+            <div class="h-8 w-14 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+          </div>
+          <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low animate-pulse flex flex-col gap-gutter-sm">
+            <div class="h-3.5 w-20 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+            <div class="h-8 w-12 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+          </div>
+          <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low animate-pulse flex flex-col gap-gutter-sm">
+            <div class="h-3.5 w-24 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+            <div class="h-8 w-14 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+          </div>
+          <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low animate-pulse flex flex-col gap-gutter-sm">
+            <div class="h-3.5 w-20 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+            <div class="h-8 w-12 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+          </div>
+        </div>
+
+        <!-- KPI Data Grid -->
+        <div id="kpi-data-grid" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-gutter-md">
+          <!-- KPI 1: إجمالي المنتجات -->
+          <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant border-t-[3px] border-t-light-primary dark:border-t-dark-primary bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col justify-between gap-gutter-sm">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">إجمالي المنتجات</span>
+              <span class="material-symbols-outlined text-[18px] text-light-primary dark:text-dark-primary" aria-hidden="true">category</span>
+            </div>
+            <div class="font-mono text-headline-lg font-bold text-light-on-surface dark:text-dark-on-surface tabular-nums" dir="ltr">1,248</div>
+          </div>
+
+          <!-- KPI 2: إجمالي العناصر -->
+          <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant border-t-[3px] border-t-light-secondary dark:border-t-dark-secondary bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col justify-between gap-gutter-sm">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">إجمالي العناصر</span>
+              <span class="material-symbols-outlined text-[18px] text-light-secondary dark:text-dark-secondary" aria-hidden="true">inventory_2</span>
+            </div>
+            <div class="font-mono text-headline-lg font-bold text-light-on-surface dark:text-dark-on-surface tabular-nums" dir="ltr">42,650</div>
+          </div>
+
+          <!-- KPI 3: مخزون منخفض (Amber) -->
+          <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant border-t-[3px] border-t-light-warning dark:border-t-dark-warning bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col justify-between gap-gutter-sm">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">مخزون منخفض</span>
+              <span class="material-symbols-outlined text-[18px] text-light-warning dark:text-dark-warning" aria-hidden="true">warning</span>
+            </div>
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="font-mono text-headline-lg font-bold text-light-warning dark:text-dark-warning tabular-nums" dir="ltr">14</span>
+              <span class="px-2 py-0.5 rounded-full bg-light-warning-container dark:bg-dark-warning-container text-light-on-warning-container dark:text-dark-on-warning-container font-label text-label-sm">تنبيه</span>
+            </div>
+          </div>
+
+          <!-- KPI 4: مخزون سالب (Red) -->
+          <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant border-t-[3px] border-t-light-error dark:border-t-dark-error bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col justify-between gap-gutter-sm">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">مخزون سالب</span>
+              <span class="material-symbols-outlined text-[18px] text-light-error dark:text-dark-error" aria-hidden="true">report</span>
+            </div>
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="font-mono text-headline-lg font-bold text-light-error dark:text-dark-error tabular-nums" dir="ltr">3</span>
+              <span class="px-2 py-0.5 rounded-full bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container font-label text-label-sm">حرج</span>
+            </div>
+          </div>
+
+          <!-- KPI 5: جرد دوري مستحق -->
+          <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant border-t-[3px] border-t-light-info dark:border-t-dark-info bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col justify-between gap-gutter-sm">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">جرد دوري مستحق</span>
+              <span class="material-symbols-outlined text-[18px] text-light-info dark:text-dark-info" aria-hidden="true">fact_check</span>
+            </div>
+            <div class="font-mono text-headline-lg font-bold text-light-info dark:text-dark-info tabular-nums" dir="ltr">8</div>
+          </div>
+
+          <!-- KPI 6: جرد متأخر -->
+          <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant border-t-[3px] border-t-light-error dark:border-t-dark-error bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col justify-between gap-gutter-sm">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">جرد متأخر</span>
+              <span class="material-symbols-outlined text-[18px] text-light-error dark:text-dark-error" aria-hidden="true">schedule</span>
+            </div>
+            <div class="font-mono text-headline-lg font-bold text-light-error dark:text-dark-error tabular-nums" dir="ltr">2</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Three Side-by-Side Action Panels -->
+      <section aria-label="العناصر التي تتطلب إجراءً فورياً" class="grid grid-cols-1 lg:grid-cols-3 gap-gutter-md">
+
+        <!-- Panel 1: منتجات منخفضة المخزون -->
+        <article class="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col justify-between overflow-hidden">
+          <div>
+            <header class="px-gutter-lg py-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-gutter-xs">
+                <span class="material-symbols-outlined text-[20px] text-light-warning dark:text-dark-warning" aria-hidden="true">warning</span>
+                <h2 class="font-headline text-title-md">منتجات منخفضة المخزون</h2>
+              </div>
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-warning-container dark:bg-dark-warning-container text-light-on-warning-container dark:text-dark-on-warning-container font-label text-label-sm">
+                <span class="font-mono tabular-nums" dir="ltr">14</span>
+                <span>تحت الحد</span>
+              </span>
+            </header>
+
+            <!-- Data List (up to 5 rows) -->
+            <ul id="panel-low-data" class="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+              <li class="px-gutter-lg py-3 flex items-center justify-between gap-gutter-sm hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container/40">
+                <div class="min-w-0">
+                  <a href="../inventory-stock/InventoryStock.html" class="font-label text-label-md text-light-primary dark:text-dark-primary hover:underline block">صاج مجلفن ساخن 2mm</a>
+                  <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><span class="font-mono" dir="ltr">SKU-RM-402</span> • <span class="font-mono" dir="ltr">WH-RM-01</span></div>
+                </div>
+                <div class="shrink-0 text-left">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container font-mono text-mono-sm tabular-nums" dir="ltr">140 / 250 kg</span>
+                </div>
+              </li>
+              <li class="px-gutter-lg py-3 flex items-center justify-between gap-gutter-sm hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container/40">
+                <div class="min-w-0">
+                  <a href="../inventory-stock/InventoryStock.html" class="font-label text-label-md text-light-primary dark:text-dark-primary hover:underline block">قاطع هوائي ثلاثي 250A</a>
+                  <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><span class="font-mono" dir="ltr">SKU-EL-118</span> • <span class="font-mono" dir="ltr">WH-EL-02</span></div>
+                </div>
+                <div class="shrink-0 text-left">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-warning-container dark:bg-dark-warning-container text-light-on-warning-container dark:text-dark-on-warning-container font-mono text-mono-sm tabular-nums" dir="ltr">18 / 40 pcs</span>
+                </div>
+              </li>
+              <li class="px-gutter-lg py-3 flex items-center justify-between gap-gutter-sm hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container/40">
+                <div class="min-w-0">
+                  <a href="../inventory-stock/InventoryStock.html" class="font-label text-label-md text-light-primary dark:text-dark-primary hover:underline block">بودرة طلاء إلكتروستاتيك رمادي</a>
+                  <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><span class="font-mono" dir="ltr">SKU-CH-089</span> • <span class="font-mono" dir="ltr">WH-CH-01</span></div>
+                </div>
+                <div class="shrink-0 text-left">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-warning-container dark:bg-dark-warning-container text-light-on-warning-container dark:text-dark-on-warning-container font-mono text-mono-sm tabular-nums" dir="ltr">45 / 100 kg</span>
+                </div>
+              </li>
+              <li class="px-gutter-lg py-3 flex items-center justify-between gap-gutter-sm hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container/40">
+                <div class="min-w-0">
+                  <a href="../inventory-stock/InventoryStock.html" class="font-label text-label-md text-light-primary dark:text-dark-primary hover:underline block">بارات نحاس أحمر 30×10 مم</a>
+                  <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><span class="font-mono" dir="ltr">SKU-CU-301</span> • <span class="font-mono" dir="ltr">WH-RM-01</span></div>
+                </div>
+                <div class="shrink-0 text-left">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container font-mono text-mono-sm tabular-nums" dir="ltr">22 / 80 m</span>
+                </div>
+              </li>
+              <li class="px-gutter-lg py-3 flex items-center justify-between gap-gutter-sm hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container/40">
+                <div class="min-w-0">
+                  <a href="../inventory-stock/InventoryStock.html" class="font-label text-label-md text-light-primary dark:text-dark-primary hover:underline block">جلبة عزل حراري بورسلين</a>
+                  <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><span class="font-mono" dir="ltr">SKU-IN-204</span> • <span class="font-mono" dir="ltr">WH-EL-02</span></div>
+                </div>
+                <div class="shrink-0 text-left">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-warning-container dark:bg-dark-warning-container text-light-on-warning-container dark:text-dark-on-warning-container font-mono text-mono-sm tabular-nums" dir="ltr">65 / 120 pcs</span>
+                </div>
+              </li>
+            </ul>
+
+            <!-- Skeleton Loading -->
+            <div id="panel-low-loading" hidden class="p-gutter-lg flex flex-col gap-3 animate-pulse">
+              <div class="h-10 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+              <div class="h-10 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+              <div class="h-10 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+            </div>
+
+            <!-- Empty State -->
+            <div id="panel-low-empty" hidden class="p-gutter-xl text-center">
+              <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">لا توجد منتجات منخفضة المخزون</p>
+            </div>
+
+            <!-- Panel-Scoped Error Line + Retry -->
+            <div id="panel-low-error" hidden class="p-gutter-lg flex items-center justify-between gap-gutter-sm bg-light-error-container/40 dark:bg-dark-error-container/40" role="alert">
+              <span class="font-body text-body-sm text-light-error dark:text-dark-error">تعذّر تحميل المنتجات منخفضة المخزون.</span>
+              <button type="button" onclick="retryPanel(&#39;low&#39;)" class="shrink-0 min-h-[36px] px-gutter-sm rounded border border-light-error dark:border-dark-error font-label text-label-sm text-light-error dark:text-dark-error">إعادة المحاولة</button>
+            </div>
+          </div>
+
+          <footer class="px-gutter-lg py-gutter-sm border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low/40 dark:bg-dark-surface-container/40">
+            <a href="../inventory-stock/InventoryStock.html" class="inline-flex items-center gap-1 font-label text-label-md text-light-primary dark:text-dark-primary hover:underline">
+              <span>عرض كل 14 منتج</span>
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+            </a>
+          </footer>
+        </article>
+
+        <!-- Panel 2: مخزون سالب -->
+        <article class="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col justify-between overflow-hidden">
+          <div>
+            <header class="px-gutter-lg py-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-gutter-xs">
+                <span class="material-symbols-outlined text-[20px] text-light-error dark:text-dark-error" aria-hidden="true">report</span>
+                <h2 class="font-headline text-title-md">مخزون سالب</h2>
+              </div>
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container font-label text-label-sm">
+                <span class="font-mono tabular-nums" dir="ltr">3</span>
+                <span>يتطلب تسوية</span>
+              </span>
+            </header>
+
+            <!-- Data List -->
+            <ul id="panel-neg-data" class="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+              <li class="px-gutter-lg py-3 flex items-center justify-between gap-gutter-sm hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container/40">
+                <div class="min-w-0">
+                  <a href="../inventory-stock/InventoryStock.html" class="font-label text-label-md text-light-primary dark:text-dark-primary hover:underline block">سلك لحام CO2 قطر 1.2 مم</a>
+                  <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><span class="font-mono" dir="ltr">SKU-WL-014</span> • <span class="font-mono" dir="ltr">WH-PR-01</span></div>
+                </div>
+                <div class="shrink-0 text-left">
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container font-mono text-mono-sm font-semibold tabular-nums" dir="ltr">-12 kg</span>
+                </div>
+              </li>
+              <li class="px-gutter-lg py-3 flex items-center justify-between gap-gutter-sm hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container/40">
+                <div class="min-w-0">
+                  <a href="../inventory-stock/InventoryStock.html" class="font-label text-label-md text-light-primary dark:text-dark-primary hover:underline block">مسمار ألن مجلفن M8×25</a>
+                  <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><span class="font-mono" dir="ltr">SKU-FS-712</span> • <span class="font-mono" dir="ltr">WH-RM-01</span></div>
+                </div>
+                <div class="shrink-0 text-left">
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container font-mono text-mono-sm font-semibold tabular-nums" dir="ltr">-85 pcs</span>
+                </div>
+              </li>
+              <li class="px-gutter-lg py-3 flex items-center justify-between gap-gutter-sm hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container/40">
+                <div class="min-w-0">
+                  <a href="../inventory-stock/InventoryStock.html" class="font-label text-label-md text-light-primary dark:text-dark-primary hover:underline block">زيت تبريد ماكينات القطع</a>
+                  <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><span class="font-mono" dir="ltr">SKU-LB-045</span> • <span class="font-mono" dir="ltr">WH-MN-01</span></div>
+                </div>
+                <div class="shrink-0 text-left">
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container font-mono text-mono-sm font-semibold tabular-nums" dir="ltr">-4 L</span>
+                </div>
+              </li>
+            </ul>
+
+            <!-- Skeleton Loading -->
+            <div id="panel-neg-loading" hidden class="p-gutter-lg flex flex-col gap-3 animate-pulse">
+              <div class="h-10 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+              <div class="h-10 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+              <div class="h-10 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+            </div>
+
+            <!-- Empty State -->
+            <div id="panel-neg-empty" hidden class="p-gutter-xl text-center">
+              <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">لا يوجد مخزون سالب</p>
+            </div>
+
+            <!-- Panel-Scoped Error Line + Retry -->
+            <div id="panel-neg-error" hidden class="p-gutter-lg flex items-center justify-between gap-gutter-sm bg-light-error-container/40 dark:bg-dark-error-container/40" role="alert">
+              <span class="font-body text-body-sm text-light-error dark:text-dark-error">تعذّر تحميل عناصر المخزون السالب.</span>
+              <button type="button" onclick="retryPanel(&#39;neg&#39;)" class="shrink-0 min-h-[36px] px-gutter-sm rounded border border-light-error dark:border-dark-error font-label text-label-sm text-light-error dark:text-dark-error">إعادة المحاولة</button>
+            </div>
+          </div>
+
+          <footer class="px-gutter-lg py-gutter-sm border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low/40 dark:bg-dark-surface-container/40">
+            <a href="../inventory-stock/InventoryStock.html" class="inline-flex items-center gap-1 font-label text-label-md text-light-primary dark:text-dark-primary hover:underline">
+              <span>عرض كل 3 منتج</span>
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+            </a>
+          </footer>
+        </article>
+
+        <!-- Panel 3: دفعات قاربت على الانتهاء -->
+        <article class="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col justify-between overflow-hidden">
+          <div>
+            <header class="px-gutter-lg py-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-gutter-xs">
+                <span class="material-symbols-outlined text-[20px] text-light-warning dark:text-dark-warning" aria-hidden="true">event_busy</span>
+                <h2 class="font-headline text-title-md">دفعات قاربت على الانتهاء</h2>
+              </div>
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-warning-container dark:bg-dark-warning-container text-light-on-warning-container dark:text-dark-on-warning-container font-label text-label-sm">
+                <span class="font-mono tabular-nums" dir="ltr">6</span>
+                <span>خلال 30 يوم</span>
+              </span>
+            </header>
+
+            <!-- Data List -->
+            <ul id="panel-exp-data" class="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+              <li class="px-gutter-lg py-3 flex items-center justify-between gap-gutter-sm hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container/40">
+                <div class="min-w-0">
+                  <div class="font-mono text-mono-md text-light-primary dark:text-dark-primary" dir="ltr">LOT-2026-088</div>
+                  <div class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface">مادة لاصقة صناعية إيبوكسي</div>
+                </div>
+                <div class="shrink-0 text-left">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-warning-container dark:bg-dark-warning-container text-light-on-warning-container dark:text-dark-on-warning-container font-mono text-mono-sm tabular-nums" dir="ltr">2026-12-28</span>
+                </div>
+              </li>
+              <li class="px-gutter-lg py-3 flex items-center justify-between gap-gutter-sm hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container/40">
+                <div class="min-w-0">
+                  <div class="font-mono text-mono-md text-light-primary dark:text-dark-primary" dir="ltr">LOT-2026-091</div>
+                  <div class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface">مصلّب دهان حراري سريع</div>
+                </div>
+                <div class="shrink-0 text-left">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-warning-container dark:bg-dark-warning-container text-light-on-warning-container dark:text-dark-on-warning-container font-mono text-mono-sm tabular-nums" dir="ltr">2027-01-04</span>
+                </div>
+              </li>
+              <li class="px-gutter-lg py-3 flex items-center justify-between gap-gutter-sm hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container/40">
+                <div class="min-w-0">
+                  <div class="font-mono text-mono-md text-light-primary dark:text-dark-primary" dir="ltr">LOT-2026-095</div>
+                  <div class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface">فوم عازل ثنائي المركب</div>
+                </div>
+                <div class="shrink-0 text-left">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-warning-container dark:bg-dark-warning-container text-light-on-warning-container dark:text-dark-on-warning-container font-mono text-mono-sm tabular-nums" dir="ltr">2027-01-12</span>
+                </div>
+              </li>
+              <li class="px-gutter-lg py-3 flex items-center justify-between gap-gutter-sm hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container/40">
+                <div class="min-w-0">
+                  <div class="font-mono text-mono-md text-light-primary dark:text-dark-primary" dir="ltr">LOT-2026-102</div>
+                  <div class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface">سيليكون مانع تسرب مقاوم للحرارة</div>
+                </div>
+                <div class="shrink-0 text-left">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-warning-container dark:bg-dark-warning-container text-light-on-warning-container dark:text-dark-on-warning-container font-mono text-mono-sm tabular-nums" dir="ltr">2027-01-18</span>
+                </div>
+              </li>
+            </ul>
+
+            <!-- Skeleton Loading -->
+            <div id="panel-exp-loading" hidden class="p-gutter-lg flex flex-col gap-3 animate-pulse">
+              <div class="h-10 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+              <div class="h-10 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+              <div class="h-10 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high"></div>
+            </div>
+
+            <!-- Empty State -->
+            <div id="panel-exp-empty" hidden class="p-gutter-xl text-center">
+              <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">لا توجد دفعات قاربت على الانتهاء</p>
+            </div>
+
+            <!-- Panel-Scoped Error Line + Retry -->
+            <div id="panel-exp-error" hidden class="p-gutter-lg flex items-center justify-between gap-gutter-sm bg-light-error-container/40 dark:bg-dark-error-container/40" role="alert">
+              <span class="font-body text-body-sm text-light-error dark:text-dark-error">تعذّر تحميل الدفعات القريبة من الانتهاء.</span>
+              <button type="button" onclick="retryPanel(&#39;exp&#39;)" class="shrink-0 min-h-[36px] px-gutter-sm rounded border border-light-error dark:border-dark-error font-label text-label-sm text-light-error dark:text-dark-error">إعادة المحاولة</button>
+            </div>
+          </div>
+
+          <footer class="px-gutter-lg py-gutter-sm border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low/40 dark:bg-dark-surface-container/40">
+            <a href="#" class="inline-flex items-center gap-1 font-label text-label-md text-light-primary dark:text-dark-primary hover:underline">
+              <span>عرض كل 6 دفعة</span>
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+            </a>
+          </footer>
+        </article>
+      </section>
+
+      <!-- 3. Six Secondary Navigation Shortcut Buttons -->
+      <section aria-label="روابط سريعة لشاشات المخزون" class="p-gutter-lg rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-gutter-sm">
+        <div class="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">الانتقال السريع إلى شاشات المخزون</div>
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <a href="../inventory-stock/InventoryStock.html" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-lg rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md hover:opacity-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">inventory</span>
+            <span>عرض مستويات المخزون</span>
+          </a>
+          <a href="#" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-label text-label-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">sync_alt</span>
+            <span>عرض الحركات</span>
+          </a>
+          <a href="../inventory-stock/InventoryStock.html" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-label text-label-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">swap_horiz</span>
+            <span>عرض التحويلات</span>
+          </a>
+          <a href="#" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-label text-label-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">qr_code_2</span>
+            <span>تتبع الدفعات</span>
+          </a>
+          <a href="#" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-label text-label-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">barcode</span>
+            <span>الأرقام التسلسلية</span>
+          </a>
+          <a href="#" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-label text-label-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">grid_view</span>
+            <span>تخطيط المستودع</span>
+          </a>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    function setDashboardState(state) {
+      document.querySelectorAll('[data-state-btn]').forEach(function (btn) {
+        var active = btn.getAttribute('data-state-btn') === state;
+        btn.className = active
+          ? 'min-h-[36px] px-gutter-sm rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm'
+          : 'min-h-[36px] px-gutter-sm rounded font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container';
+      });
+
+      document.getElementById('kpi-data-grid').hidden = state !== 'data' && state !== 'empty';
+      document.getElementById('kpi-skeleton-grid').hidden = state !== 'loading';
+      document.getElementById('kpi-error-banner').hidden = state !== 'error';
+
+      ['low', 'neg', 'exp'].forEach(function (panel) {
+        document.getElementById('panel-' + panel + '-data').hidden = state !== 'data';
+        document.getElementById('panel-' + panel + '-loading').hidden = state !== 'loading';
+        document.getElementById('panel-' + panel + '-empty').hidden = state !== 'empty';
+        document.getElementById('panel-' + panel + '-error').hidden = state !== 'error';
+      });
+    }
+
+    function retryKPIs() {
+      document.getElementById('kpi-error-banner').hidden = true;
+      document.getElementById('kpi-data-grid').hidden = false;
+    }
+
+    function retryPanel(panel) {
+      document.getElementById('panel-' + panel + '-error').hidden = true;
+      document.getElementById('panel-' + panel + '-data').hidden = false;
+    }
+  </script>
+
+
+</body></html>

@@ -133,7 +133,7 @@ describe('GoodsReceiptsPage ?search= doc-id deep-link (display only)', () => {
   test('merges the exact-id hit first so the link isolates', () => {
     renderPage(['/procurement/goods-receipts?search=gr-doc-deep']);
     // Prefill preserved.
-    expect(screen.getByPlaceholderText('بحث...')).toHaveValue('gr-doc-deep');
+    expect(screen.getByPlaceholderText('بحث برقم الاستلام...')).toHaveValue('gr-doc-deep');
     // The by-id hit surfaces first, ahead of the server-prefix page rows.
     const body = document.body.textContent ?? '';
     expect(body).toContain('GR-DEEP-1');
@@ -143,7 +143,7 @@ describe('GoodsReceiptsPage ?search= doc-id deep-link (display only)', () => {
 
   test('absent param keeps current behavior (no extra hit)', () => {
     renderPage(['/procurement/goods-receipts']);
-    expect(screen.getByPlaceholderText('بحث...')).toHaveValue('');
+    expect(screen.getByPlaceholderText('بحث برقم الاستلام...')).toHaveValue('');
     const body = document.body.textContent ?? '';
     expect(body).toContain('GR-000099');
     expect(body).not.toContain('GR-DEEP-1');

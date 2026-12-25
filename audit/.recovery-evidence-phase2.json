@@ -1,0 +1,1056 @@
+{
+  "phase": "Phase 2 — READ-ONLY EVIDENCE HUNT",
+  "generatedAt": "2026-09-28T09:36:34.426Z",
+  "productionWrites": 0,
+  "evidence": [
+    {
+      "documentPath": "warehouses/sDDanco3cRNVJ3nvfVED",
+      "field": "address",
+      "exactValue": {
+        "city": "الاقصر",
+        "country": "Egypt",
+        "line1": "الاقصر - البغدادي- المنطقة الصناعية",
+        "line2": "",
+        "postalCode": "",
+        "state": "المنطقة الصناعية"
+      },
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.warehouses[id=sDDanco3cRNVJ3nvfVED].fields.address",
+      "evidenceTimestamp": "2026-09-21T15:05:02.079713Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "warehouses/sDDanco3cRNVJ3nvfVED",
+      "field": "code",
+      "exactValue": "WH-001",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.warehouses[id=sDDanco3cRNVJ3nvfVED].fields.code",
+      "evidenceTimestamp": "2026-09-21T15:05:02.079713Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "warehouses/sDDanco3cRNVJ3nvfVED",
+      "field": "createdAt",
+      "exactValue": {
+        "$timestamp": "2026-09-21T15:05:01.998Z"
+      },
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.warehouses[id=sDDanco3cRNVJ3nvfVED].fields.createdAt",
+      "evidenceTimestamp": "2026-09-21T15:05:02.079713Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "warehouses/sDDanco3cRNVJ3nvfVED",
+      "field": "createdBy",
+      "exactValue": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.warehouses[id=sDDanco3cRNVJ3nvfVED].fields.createdBy",
+      "evidenceTimestamp": "2026-09-21T15:05:02.079713Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "warehouses/sDDanco3cRNVJ3nvfVED",
+      "field": "deletedAt",
+      "exactValue": null,
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.warehouses[id=sDDanco3cRNVJ3nvfVED].fields.deletedAt",
+      "evidenceTimestamp": "2026-09-21T15:05:02.079713Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "warehouses/sDDanco3cRNVJ3nvfVED",
+      "field": "isActive",
+      "exactValue": true,
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.warehouses[id=sDDanco3cRNVJ3nvfVED].fields.isActive",
+      "evidenceTimestamp": "2026-09-21T15:05:02.079713Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "warehouses/sDDanco3cRNVJ3nvfVED",
+      "field": "name",
+      "exactValue": "المستودع الرئيسي",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.warehouses[id=sDDanco3cRNVJ3nvfVED].fields.name",
+      "evidenceTimestamp": "2026-09-21T15:05:02.079713Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "warehouses/sDDanco3cRNVJ3nvfVED",
+      "field": "negativeStockPolicy",
+      "exactValue": "inherit",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.warehouses[id=sDDanco3cRNVJ3nvfVED].fields.negativeStockPolicy",
+      "evidenceTimestamp": "2026-09-21T15:05:02.079713Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "warehouses/sDDanco3cRNVJ3nvfVED",
+      "field": "notes",
+      "exactValue": "",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.warehouses[id=sDDanco3cRNVJ3nvfVED].fields.notes",
+      "evidenceTimestamp": "2026-09-21T15:05:02.079713Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "warehouses/sDDanco3cRNVJ3nvfVED",
+      "field": "updatedAt",
+      "exactValue": {
+        "$timestamp": "2026-09-21T15:05:01.998Z"
+      },
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.warehouses[id=sDDanco3cRNVJ3nvfVED].fields.updatedAt",
+      "evidenceTimestamp": "2026-09-21T15:05:02.079713Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "products/upXfAIS7tF6JLMSnUimQ",
+      "field": "abcClass",
+      "exactValue": "A",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.products[id=upXfAIS7tF6JLMSnUimQ].fields.abcClass",
+      "evidenceTimestamp": "2026-09-21T12:19:54.792605Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "products/upXfAIS7tF6JLMSnUimQ",
+      "field": "barcode",
+      "exactValue": "",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.products[id=upXfAIS7tF6JLMSnUimQ].fields.barcode",
+      "evidenceTimestamp": "2026-09-21T12:19:54.792605Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "products/upXfAIS7tF6JLMSnUimQ",
+      "field": "categoryId",
+      "exactValue": "7rWh32JhAmX7Ab829Hmd",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.products[id=upXfAIS7tF6JLMSnUimQ].fields.categoryId",
+      "evidenceTimestamp": "2026-09-21T12:19:54.792605Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "products/upXfAIS7tF6JLMSnUimQ",
+      "field": "code",
+      "exactValue": "PRD-023",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.products[id=upXfAIS7tF6JLMSnUimQ].fields.code",
+      "evidenceTimestamp": "2026-09-21T12:19:54.792605Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "products/upXfAIS7tF6JLMSnUimQ",
+      "field": "costPrice",
+      "exactValue": 16,
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.products[id=upXfAIS7tF6JLMSnUimQ].fields.costPrice",
+      "evidenceTimestamp": "2026-09-21T12:19:54.792605Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "products/upXfAIS7tF6JLMSnUimQ",
+      "field": "createdAt",
+      "exactValue": {
+        "$timestamp": "2026-09-21T12:19:54.735Z"
+      },
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.products[id=upXfAIS7tF6JLMSnUimQ].fields.createdAt",
+      "evidenceTimestamp": "2026-09-21T12:19:54.792605Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "products/upXfAIS7tF6JLMSnUimQ",
+      "field": "createdBy",
+      "exactValue": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.products[id=upXfAIS7tF6JLMSnUimQ].fields.createdBy",
+      "evidenceTimestamp": "2026-09-21T12:19:54.792605Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "products/upXfAIS7tF6JLMSnUimQ",
+      "field": "deletedAt",
+      "exactValue": null,
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.products[id=upXfAIS7tF6JLMSnUimQ].fields.deletedAt",
+      "evidenceTimestamp": "2026-09-21T12:19:54.792605Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "products/upXfAIS7tF6JLMSnUimQ",
+      "field": "description",
+      "exactValue": "كريمة الشوكولاتة بالبندق  وزن 200 جرام ",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.products[id=upXfAIS7tF6JLMSnUimQ].fields.description",
+      "evidenceTimestamp": "2026-09-21T12:19:54.792605Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "products/upXfAIS7tF6JLMSnUimQ",
+      "field": "isActive",
+      "exactValue": true,
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.products[id=upXfAIS7tF6JLMSnUimQ].fields.isActive",
+      "evidenceTimestamp": "2026-09-21T12:19:54.792605Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "products/upXfAIS7tF6JLMSnUimQ",
+      "field": "name",
+      "exactValue": "كريمة الشوكولاتة بالبندق  وزن 200 جرام ",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.products[id=upXfAIS7tF6JLMSnUimQ].fields.name",
+      "evidenceTimestamp": "2026-09-21T12:19:54.792605Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "products/upXfAIS7tF6JLMSnUimQ",
+      "field": "notes",
+      "exactValue": "",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.products[id=upXfAIS7tF6JLMSnUimQ].fields.notes",
+      "evidenceTimestamp": "2026-09-21T12:19:54.792605Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "products/upXfAIS7tF6JLMSnUimQ",
+      "field": "packageUnit",
+      "exactValue": "",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.products[id=upXfAIS7tF6JLMSnUimQ].fields.packageUnit",
+      "evidenceTimestamp": "2026-09-21T12:19:54.792605Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "products/upXfAIS7tF6JLMSnUimQ",
+      "field": "unit",
+      "exactValue": "علبة",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.products[id=upXfAIS7tF6JLMSnUimQ].fields.unit",
+      "evidenceTimestamp": "2026-09-21T12:19:54.792605Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "products/upXfAIS7tF6JLMSnUimQ",
+      "field": "unitPrice",
+      "exactValue": 45,
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.products[id=upXfAIS7tF6JLMSnUimQ].fields.unitPrice",
+      "evidenceTimestamp": "2026-09-21T12:19:54.792605Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "products/upXfAIS7tF6JLMSnUimQ",
+      "field": "updatedAt",
+      "exactValue": {
+        "$timestamp": "2026-09-21T12:19:54.735Z"
+      },
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.products[id=upXfAIS7tF6JLMSnUimQ].fields.updatedAt",
+      "evidenceTimestamp": "2026-09-21T12:19:54.792605Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "purchase_requisitions/Tj4W9cZaKkKCJOZOdTdJ",
+      "field": "approvedAt",
+      "exactValue": {
+        "$timestamp": "2026-09-22T08:42:33.022Z"
+      },
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.purchase_requisitions[id=Tj4W9cZaKkKCJOZOdTdJ].fields.approvedAt",
+      "evidenceTimestamp": "2026-09-22T08:42:33.472875Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "purchase_requisitions/Tj4W9cZaKkKCJOZOdTdJ",
+      "field": "approvedBy",
+      "exactValue": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.purchase_requisitions[id=Tj4W9cZaKkKCJOZOdTdJ].fields.approvedBy",
+      "evidenceTimestamp": "2026-09-22T08:42:33.472875Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "purchase_requisitions/Tj4W9cZaKkKCJOZOdTdJ",
+      "field": "createdAt",
+      "exactValue": {
+        "$timestamp": "2026-09-22T08:32:49.410Z"
+      },
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.purchase_requisitions[id=Tj4W9cZaKkKCJOZOdTdJ].fields.createdAt",
+      "evidenceTimestamp": "2026-09-22T08:42:33.472875Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "purchase_requisitions/Tj4W9cZaKkKCJOZOdTdJ",
+      "field": "createdBy",
+      "exactValue": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.purchase_requisitions[id=Tj4W9cZaKkKCJOZOdTdJ].fields.createdBy",
+      "evidenceTimestamp": "2026-09-22T08:42:33.472875Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "purchase_requisitions/Tj4W9cZaKkKCJOZOdTdJ",
+      "field": "department",
+      "exactValue": "الإنتاج",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.purchase_requisitions[id=Tj4W9cZaKkKCJOZOdTdJ].fields.department",
+      "evidenceTimestamp": "2026-09-22T08:42:33.472875Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "purchase_requisitions/Tj4W9cZaKkKCJOZOdTdJ",
+      "field": "items",
+      "exactValue": "[36 items]",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.purchase_requisitions[id=Tj4W9cZaKkKCJOZOdTdJ].fields.items",
+      "evidenceTimestamp": "2026-09-22T08:42:33.472875Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — all line items"
+    },
+    {
+      "documentPath": "purchase_requisitions/Tj4W9cZaKkKCJOZOdTdJ",
+      "field": "notes",
+      "exactValue": "احتياجات انتاج",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.purchase_requisitions[id=Tj4W9cZaKkKCJOZOdTdJ].fields.notes",
+      "evidenceTimestamp": "2026-09-22T08:42:33.472875Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "purchase_requisitions/Tj4W9cZaKkKCJOZOdTdJ",
+      "field": "prNumber",
+      "exactValue": "PR-000002",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.purchase_requisitions[id=Tj4W9cZaKkKCJOZOdTdJ].fields.prNumber",
+      "evidenceTimestamp": "2026-09-22T08:42:33.472875Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "purchase_requisitions/Tj4W9cZaKkKCJOZOdTdJ",
+      "field": "requestedBy",
+      "exactValue": "سارة عبدالرحيم ",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.purchase_requisitions[id=Tj4W9cZaKkKCJOZOdTdJ].fields.requestedBy",
+      "evidenceTimestamp": "2026-09-22T08:42:33.472875Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "purchase_requisitions/Tj4W9cZaKkKCJOZOdTdJ",
+      "field": "status",
+      "exactValue": "approved",
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.purchase_requisitions[id=Tj4W9cZaKkKCJOZOdTdJ].fields.status",
+      "evidenceTimestamp": "2026-09-22T08:42:33.472875Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    },
+    {
+      "documentPath": "purchase_requisitions/Tj4W9cZaKkKCJOZOdTdJ",
+      "field": "updatedAt",
+      "exactValue": {
+        "$timestamp": "2026-09-22T08:42:33.406Z"
+      },
+      "sourceFile": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+      "sourceLocation": "collections.purchase_requisitions[id=Tj4W9cZaKkKCJOZOdTdJ].fields.updatedAt",
+      "evidenceTimestamp": "2026-09-22T08:42:33.472875Z",
+      "evidenceType": "full document dump",
+      "provesDocumentId": true,
+      "confidence": "EXACT — complete payload + exact id"
+    }
+  ],
+  "requisition": {
+    "status": "approved",
+    "statusClassification": "EXACT — explicitly present in the dump, NOT inferred",
+    "lineItems": 36,
+    "distinctProducts": 36,
+    "subtotal": 158571,
+    "approvedBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+    "approvedAt": {
+      "$timestamp": "2026-09-22T08:42:33.022Z"
+    },
+    "approvalEventExists": true,
+    "createTime": "2026-09-22T08:32:50.696132Z",
+    "updateTime": "2026-09-22T08:42:33.472875Z"
+  },
+  "destroyedProducts": {
+    "totalReferenced": 36,
+    "alreadyLive": 16,
+    "exactIdAndPayloadRecoverable": 20,
+    "idRecoverablePayloadIncomplete": 0,
+    "payloadEvidenceOnlyNoId": 0,
+    "permanentlyUnrecoverable": 0,
+    "documents": [
+      {
+        "productId": "6J8crl9xbW7PpXwRQj8t",
+        "code": "PRD-002",
+        "name": "سكر ",
+        "classification": "PRESENT_ALREADY",
+        "payloadFields": 16,
+        "createTime": "2026-09-21T10:32:20.169604Z"
+      },
+      {
+        "productId": "zNDlSRpE1bLQgVATomlQ",
+        "code": "PRD-004",
+        "name": "لبن بودر",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 16,
+        "createTime": "2026-09-21T10:37:03.614338Z"
+      },
+      {
+        "productId": "XHOAHIkcmlJ4qedJyWHk",
+        "code": "PRD-008",
+        "name": "كاكاو غامق",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 16,
+        "createTime": "2026-09-21T10:44:33.975043Z"
+      },
+      {
+        "productId": "mDjMTd1wLvpOU4Sl2BaZ",
+        "code": "PRD-009",
+        "name": "كاكاو فاتح ",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 16,
+        "createTime": "2026-09-21T10:45:50.997222Z"
+      },
+      {
+        "productId": "jbFmOp5YLjaxBezXIf7W",
+        "code": "PRD-024",
+        "name": "كاكاو  احمر",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 16,
+        "createTime": "2026-09-22T07:26:23.442847Z"
+      },
+      {
+        "productId": "fFgDqceyI6sCfOj9Yy5r",
+        "code": "PRD-001",
+        "name": "كاكاو ماليزي",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 16,
+        "createTime": "2026-09-19T19:58:16.469519Z"
+      },
+      {
+        "productId": "LoV3In4CsJL3whCVbe3b",
+        "code": "PRD-025",
+        "name": "عجينة كاكاو ",
+        "classification": "PRESENT_ALREADY",
+        "payloadFields": 15,
+        "createTime": "2026-09-22T07:28:30.844243Z"
+      },
+      {
+        "productId": "87nShuHxwg71ldq5mc6Y",
+        "code": "PRD-005",
+        "name": "ليسيثن",
+        "classification": "PRESENT_ALREADY",
+        "payloadFields": 16,
+        "createTime": "2026-09-21T10:38:22.509038Z"
+      },
+      {
+        "productId": "5PAtItZJZ4O3v006KWsG",
+        "code": "PRD-003",
+        "name": "زيت اسبريد",
+        "classification": "PRESENT_ALREADY",
+        "payloadFields": 16,
+        "createTime": "2026-09-21T10:35:39.185093Z"
+      },
+      {
+        "productId": "4S22QOmLfinxhPqQugl3",
+        "code": "PRD-026",
+        "name": "جوز هند ناعم ",
+        "classification": "PRESENT_ALREADY",
+        "payloadFields": 15,
+        "createTime": "2026-09-22T07:29:29.174427Z"
+      },
+      {
+        "productId": "UKXLeiXsKzxsyWOYWhXt",
+        "code": "PRD-027",
+        "name": "لون اخضر كامينا",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 15,
+        "createTime": "2026-09-22T07:31:06.412550Z"
+      },
+      {
+        "productId": "mqjK6TKUnQV8Kga691j6",
+        "code": "PRD-027",
+        "name": "لون طارطازين",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 15,
+        "createTime": "2026-09-22T07:32:26.022675Z"
+      },
+      {
+        "productId": "jwm3XPB6882dKPuS3qpK",
+        "code": "PRD-027",
+        "name": "لون بني فاتح ستار ",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 15,
+        "createTime": "2026-09-22T07:33:12.174673Z"
+      },
+      {
+        "productId": "YHqssgQxhUEh29uqcC8D",
+        "code": "PRD-010",
+        "name": "فول سوداني ",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 16,
+        "createTime": "2026-09-21T10:48:48.143164Z"
+      },
+      {
+        "productId": "igaHggHyHKZm7f7r5t2n",
+        "code": "PRD-027",
+        "name": "جليسرين ",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 15,
+        "createTime": "2026-09-22T07:34:40.258819Z"
+      },
+      {
+        "productId": "MqWhYlZOxVmTE1tGEAxN",
+        "code": "PRD-018",
+        "name": "فانيليا (بودر) ",
+        "classification": "PRESENT_ALREADY",
+        "payloadFields": 15,
+        "createTime": "2026-09-21T11:57:08.198716Z"
+      },
+      {
+        "productId": "vIlSHJzH3afC0DinN609",
+        "code": "PRD-006",
+        "name": "شرش اورلو تركي",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 16,
+        "createTime": "2026-09-21T10:39:32.086873Z"
+      },
+      {
+        "productId": "qRgKkUXI6FCHESwcJgpy",
+        "code": "PRD-007",
+        "name": "شرش ريلا",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 16,
+        "createTime": "2026-09-21T10:41:20.883268Z"
+      },
+      {
+        "productId": "2yuVnxAQZwfxkWStoCCc",
+        "code": "PRD-015",
+        "name": "ديمودان GMS  مواد حافظة",
+        "classification": "PRESENT_ALREADY",
+        "payloadFields": 16,
+        "createTime": "2026-09-21T11:41:05.508443Z"
+      },
+      {
+        "productId": "yal7l9wkAnXrkLgwfwMH",
+        "code": "PRD-014",
+        "name": "مالتو ديكسترين",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 16,
+        "createTime": "2026-09-21T11:36:01.125153Z"
+      },
+      {
+        "productId": "3XI1meHcoSQqnl40jYGr",
+        "code": "PRD-011",
+        "name": "PGPR بلسجارد 4120",
+        "classification": "PRESENT_ALREADY",
+        "payloadFields": 16,
+        "createTime": "2026-09-21T10:58:19.794893Z"
+      },
+      {
+        "productId": "DNsQs02LsuwTC18PWoQa",
+        "code": "PRD-017",
+        "name": "طعم الحليب المكثف ( سائل ) كود AS07536",
+        "classification": "PRESENT_ALREADY",
+        "payloadFields": 15,
+        "createTime": "2026-09-21T11:48:55.029154Z"
+      },
+      {
+        "productId": "GYbFha5VfEDHyp8YxeB5",
+        "code": "PRD-016",
+        "name": "طعم البندق (سائل ) كود  AS07529 ",
+        "classification": "PRESENT_ALREADY",
+        "payloadFields": 15,
+        "createTime": "2026-09-21T11:45:36.168535Z"
+      },
+      {
+        "productId": "i6pgpANzG5zBDWVSRoOb",
+        "code": "PRD-028",
+        "name": "طعم اللوتس (سائل ) كود  AS07531 ",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 15,
+        "createTime": "2026-09-22T07:42:45.311429Z"
+      },
+      {
+        "productId": "bivq9dmVEDhOZfL1rsrM",
+        "code": "PRD-029",
+        "name": "طعم الشوكولاتة (سائل ) كود  AS07528 ",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 15,
+        "createTime": "2026-09-22T07:50:52.684170Z"
+      },
+      {
+        "productId": "pDNzKhSP0Z8MzwQrPP2O",
+        "code": "PRD-030",
+        "name": "طعم الكراميل(سائل ) كود  AS07532 ",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 15,
+        "createTime": "2026-09-22T07:55:13.424229Z"
+      },
+      {
+        "productId": "xnzHfe7Sq6np2W6Kqruk",
+        "code": "PRD-031",
+        "name": "طعم المانجو (سائل ) كود  AS07534 ",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 15,
+        "createTime": "2026-09-22T07:56:30.397130Z"
+      },
+      {
+        "productId": "DrXe8m6kuvQfyWWOzaHi",
+        "code": "PRD-032",
+        "name": "طعم البستاشيو  (سائل ) كود  AS07533 ",
+        "classification": "PRESENT_ALREADY",
+        "payloadFields": 15,
+        "createTime": "2026-09-22T07:58:14.202511Z"
+      },
+      {
+        "productId": "HbkL9A7O5Ap6uzzj6BJ7",
+        "code": "PRD-033",
+        "name": "لون ابيض بودر ",
+        "classification": "PRESENT_ALREADY",
+        "payloadFields": 15,
+        "createTime": "2026-09-22T07:59:34.810873Z"
+      },
+      {
+        "productId": "ZCfQYk4iKPMlnlKemklQ",
+        "code": "PRD-033",
+        "name": "لون احمر (زيت ) ",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 15,
+        "createTime": "2026-09-22T08:00:40.213605Z"
+      },
+      {
+        "productId": "A9A1O7007B2kSrZeZKwX",
+        "code": "PRD-033",
+        "name": "لون اخضر (زيت ) ",
+        "classification": "PRESENT_ALREADY",
+        "payloadFields": 15,
+        "createTime": "2026-09-22T08:01:09.235411Z"
+      },
+      {
+        "productId": "9y2quRcOWEaRJuGX6Iu5",
+        "code": "PRD-012",
+        "name": "ملح طعام ",
+        "classification": "PRESENT_ALREADY",
+        "payloadFields": 16,
+        "createTime": "2026-09-21T11:02:43.226777Z"
+      },
+      {
+        "productId": "gXGdFyQfSXfUqSBsN6jD",
+        "code": "PRD-033",
+        "name": "طعم مانجو (بودر )",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 15,
+        "createTime": "2026-09-22T08:02:14.953706Z"
+      },
+      {
+        "productId": "EUrSUoj3HZyXD2Fik8rX",
+        "code": "PRD-034",
+        "name": "طعم فراولة (بودر )",
+        "classification": "PRESENT_ALREADY",
+        "payloadFields": 15,
+        "createTime": "2026-09-22T08:03:01.576621Z"
+      },
+      {
+        "productId": "x77NEqE5tqTQDJ2UxyRN",
+        "code": "PRD-035",
+        "name": "طعم بندق (بودر )",
+        "classification": "EXACT_ID_AND_PAYLOAD_RECOVERABLE",
+        "payloadFields": 15,
+        "createTime": "2026-09-22T08:03:39.078762Z"
+      },
+      {
+        "productId": "2C3QDonQcsPkRQJAoPmB",
+        "code": "PRD-036",
+        "name": "جيلاتينا غذائي كيس *750 جرام",
+        "classification": "PRESENT_ALREADY",
+        "payloadFields": 15,
+        "createTime": "2026-09-22T08:05:59.674733Z"
+      }
+    ]
+  },
+  "rolesEvidence": {
+    "roles/EazDf0GJXA8uWUNc36uj": {
+      "name": "المحاسب",
+      "description": "كل ما يخص المحاسبة",
+      "isSystem": false,
+      "isActive": "(absent — legacy, treated active by isRoleUsable)",
+      "permissionCount": 8,
+      "permissions": [
+        "assets:write",
+        "accounting:read",
+        "accounting:write",
+        "sales:approve",
+        "accounting:post",
+        "reports:read",
+        "reports:export",
+        "assets:read"
+      ],
+      "createdAt": {
+        "$timestamp": "2026-09-19T19:27:52.560Z"
+      }
+    },
+    "roles/QpWWjAnT3J1XpVlNMoOf": {
+      "name": "اخصائي تكنولوجيا التصنيع",
+      "description": "كل ما يخص الانتاج و الجودة",
+      "isSystem": false,
+      "isActive": "(absent — legacy, treated active by isRoleUsable)",
+      "permissionCount": 18,
+      "permissions": [
+        "products:read",
+        "products:write",
+        "categories:read",
+        "categories:write",
+        "warehouses:read",
+        "warehouses:write",
+        "locations:read",
+        "locations:write",
+        "inventory:read",
+        "inventory:write",
+        "production:read",
+        "production:write",
+        "quality:read",
+        "quality:write",
+        "documents:read",
+        "documents:write",
+        "maintenance:read",
+        "maintenance:write"
+      ],
+      "createdAt": {
+        "$timestamp": "2026-09-19T19:48:29.258Z"
+      }
+    },
+    "roles/admin-role": {
+      "name": "Admin",
+      "description": "Full system access — all permissions granted",
+      "isSystem": true,
+      "isActive": "(absent — legacy, treated active by isRoleUsable)",
+      "permissionCount": 42,
+      "permissions": [
+        "users:read",
+        "users:write",
+        "users:delete",
+        "roles:read",
+        "roles:write",
+        "products:read",
+        "products:write",
+        "products:delete",
+        "categories:read",
+        "categories:write",
+        "suppliers:read",
+        "suppliers:write",
+        "suppliers:delete",
+        "customers:read",
+        "customers:write",
+        "customers:delete",
+        "warehouses:read",
+        "warehouses:write",
+        "locations:read",
+        "locations:write",
+        "inventory:read",
+        "inventory:write",
+        "inventory:transfer",
+        "procurement:read",
+        "procurement:write",
+        "procurement:approve",
+        "production:read",
+        "production:write",
+        "production:approve",
+        "sales:read",
+        "sales:write",
+        "sales:approve",
+        "accounting:read",
+        "accounting:write",
+        "accounting:post",
+        "reports:read",
+        "reports:export",
+        "audit:read",
+        "settings:read",
+        "settings:write",
+        "documents:read",
+        "documents:write"
+      ],
+      "createdAt": {
+        "$timestamp": "2026-09-10T16:39:52.647Z"
+      }
+    },
+    "roles/inventory-clerk-role": {
+      "name": "Inventory Clerk",
+      "description": "Full inventory management — stock levels, movements, transfers",
+      "isSystem": true,
+      "isActive": "(absent — legacy, treated active by isRoleUsable)",
+      "permissionCount": 8,
+      "permissions": [
+        "products:read",
+        "warehouses:read",
+        "locations:read",
+        "inventory:read",
+        "inventory:write",
+        "inventory:transfer",
+        "reports:read",
+        "documents:read"
+      ],
+      "createdAt": {
+        "$timestamp": "2026-09-10T16:39:52.647Z"
+      }
+    },
+    "roles/manager-role": {
+      "name": "Manager",
+      "description": "Read everything, write most, no delete, no approve on procurement/production",
+      "isSystem": true,
+      "isActive": "(absent — legacy, treated active by isRoleUsable)",
+      "permissionCount": 34,
+      "permissions": [
+        "users:read",
+        "roles:read",
+        "products:read",
+        "products:write",
+        "categories:read",
+        "categories:write",
+        "suppliers:read",
+        "suppliers:write",
+        "customers:read",
+        "customers:write",
+        "warehouses:read",
+        "warehouses:write",
+        "locations:read",
+        "locations:write",
+        "inventory:read",
+        "inventory:write",
+        "inventory:transfer",
+        "procurement:read",
+        "procurement:write",
+        "production:read",
+        "production:write",
+        "sales:read",
+        "sales:write",
+        "sales:approve",
+        "accounting:read",
+        "accounting:write",
+        "accounting:post",
+        "reports:read",
+        "reports:export",
+        "audit:read",
+        "settings:read",
+        "settings:write",
+        "documents:read",
+        "documents:write"
+      ],
+      "createdAt": {
+        "$timestamp": "2026-09-10T16:39:52.647Z"
+      }
+    },
+    "roles/procurement-officer-role": {
+      "name": "Procurement Officer",
+      "description": "Full procurement lifecycle — requisitions, POs, goods receipts, approvals",
+      "isSystem": true,
+      "isActive": "(absent — legacy, treated active by isRoleUsable)",
+      "permissionCount": 11,
+      "permissions": [
+        "products:read",
+        "suppliers:read",
+        "suppliers:write",
+        "warehouses:read",
+        "inventory:read",
+        "procurement:read",
+        "procurement:write",
+        "procurement:approve",
+        "reports:read",
+        "documents:read",
+        "documents:write"
+      ],
+      "createdAt": {
+        "$timestamp": "2026-09-10T16:39:52.647Z"
+      }
+    },
+    "roles/production-supervisor-role": {
+      "name": "Production Supervisor",
+      "description": "Manage BOMs and production orders including approvals",
+      "isSystem": true,
+      "isActive": "(absent — legacy, treated active by isRoleUsable)",
+      "permissionCount": 9,
+      "permissions": [
+        "products:read",
+        "warehouses:read",
+        "inventory:read",
+        "production:read",
+        "production:write",
+        "production:approve",
+        "reports:read",
+        "documents:read",
+        "documents:write"
+      ],
+      "createdAt": {
+        "$timestamp": "2026-09-10T16:39:52.647Z"
+      }
+    },
+    "roles/sales-rep-role": {
+      "name": "Sales Rep",
+      "description": "Manage quotations, sales orders, deliveries, and customer data",
+      "isSystem": true,
+      "isActive": "(absent — legacy, treated active by isRoleUsable)",
+      "permissionCount": 10,
+      "permissions": [
+        "products:read",
+        "customers:read",
+        "customers:write",
+        "inventory:read",
+        "sales:read",
+        "sales:write",
+        "sales:approve",
+        "reports:read",
+        "documents:read",
+        "documents:write"
+      ],
+      "createdAt": {
+        "$timestamp": "2026-09-10T16:39:52.647Z"
+      }
+    },
+    "roles/viewer-role": {
+      "name": "Viewer",
+      "description": "Read-only access across all modules",
+      "isSystem": true,
+      "isActive": "(absent — legacy, treated active by isRoleUsable)",
+      "permissionCount": 15,
+      "permissions": [
+        "users:read",
+        "roles:read",
+        "products:read",
+        "categories:read",
+        "suppliers:read",
+        "customers:read",
+        "warehouses:read",
+        "locations:read",
+        "inventory:read",
+        "procurement:read",
+        "production:read",
+        "sales:read",
+        "reports:read",
+        "audit:read",
+        "documents:read"
+      ],
+      "createdAt": {
+        "$timestamp": "2026-09-10T16:39:52.647Z"
+      }
+    }
+  },
+  "testDebrisIn0926Backup": [],
+  "verification": {
+    "reads": 3,
+    "documents": {
+      "purchase_orders/3yJmzzmjoumfDthTtBG9": {
+        "label": "surviving business record - must be untouched",
+        "exists": true,
+        "byteIdenticalToPreWriteSafetyBackup": true
+      },
+      "categories/jHiOUJRzLSIaoe0zNJpw": {
+        "label": "recovered by me in Phase 1",
+        "exists": true,
+        "businessFieldsCompared": 5,
+        "businessFieldsMatching": 5,
+        "businessFieldsDiffering": [],
+        "metadataFieldsDiffering": [
+          "createdAt",
+          "updatedAt"
+        ],
+        "idFieldArtefactOfDumpEncoding": true
+      },
+      "suppliers/ruN2tz3LAc9aBTL1rAvh": {
+        "label": "recovered by me in Phase 1",
+        "exists": true,
+        "businessFieldsCompared": 12,
+        "businessFieldsMatching": 12,
+        "businessFieldsDiffering": [],
+        "metadataFieldsDiffering": [
+          "createdAt",
+          "updatedAt"
+        ],
+        "idFieldArtefactOfDumpEncoding": true
+      }
+    },
+    "note": "comparisons decode the 2026-09-26 $timestamp encoding and the pre-write REST typed encoding separately; an earlier pass compared mismatched encodings and produced false mismatches"
+  },
+  "totalEvidenceRecords": 37,
+  "readsUsed": 6,
+  "correctionsToEarlierWork": [
+    "I previously concluded no newer source existed. Wrong: backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json (78 collections, 1294 docs) was present and I never searched a backups/ directory.",
+    "All 20 \"permanently unrecoverable\" product ids are EXACT_ID_AND_PAYLOAD_RECOVERABLE from that dump.",
+    "Requisition status is EXACT \"approved\" (explicit field value in the dump), not inferred from the approval event.",
+    "All 3 roles fully recovered, including QpWWjAnT3J1XpVlNMoOf = اخصائي تكنولوجيا التصنيع, 18 permissions, no production:approve."
+  ]
+}

@@ -253,7 +253,7 @@ describe('index guard', () => {
       );
       const r = runGuardAt(sandbox);
       expect(r.code).toBe(1);
-      expect(r.out).toMatch(/products \| [^\n]*isActive[^\n]* <= src\/services\/ProductsService\.ts#listActive/);
+      expect(r.out).toMatch(/products \| [^\n]*isActive[^\n]* <= src\/services\/ProductsService\.ts#listByName/);
     }, GUARD_TIMEOUT_MS);
 
     it('flags a deletedAt equality added to the cost-centre picker, which no deployed composite serves', () => {
@@ -384,7 +384,7 @@ describe('index guard', () => {
         g,
         guardSrc.replace(
           'const NEEDS_DEPLOY = {',
-          `const NEEDS_DEPLOY = {\n  'src/services/ProductsService.ts#listActive': 'probe fixture, not a real shape',`,
+          `const NEEDS_DEPLOY = {\n  'src/services/ProductsService.ts#listByName': 'probe fixture, not a real shape',`,
         ),
       );
       const r = runGuardAt(sandbox);

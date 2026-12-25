@@ -31,10 +31,10 @@ export function CompanyIdentityHeader({
   return (
     <div className={cn('text-center', bordered && 'border-b pb-3', className)}>
       <p className="text-base font-bold">{name}</p>
-      {nameEn ? <p className="text-xs text-muted-foreground">{nameEn}</p> : null}
-      {taxId ? <p className="text-xs text-muted-foreground">الرقم الضريبي / السجل التجاري: {taxId}</p> : null}
-      {address ? <p className="text-xs text-muted-foreground">{address}</p> : null}
-      {contact ? <p className="text-xs text-muted-foreground">{contact}</p> : null}
+      {nameEn ? <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{nameEn}</p> : null}
+      {taxId ? <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">الرقم الضريبي / السجل التجاري: {taxId}</p> : null}
+      {address ? <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{address}</p> : null}
+      {contact ? <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">{contact}</p> : null}
     </div>
   );
 }

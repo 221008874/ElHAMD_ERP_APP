@@ -21,6 +21,7 @@ import { db } from '../lib/firebase';
 import { AuditService } from './AuditService';
 import { AuthorizationService } from './AuthorizationService';
 import type { ReadScopeKey } from './readScopes';
+import { isRegisteredScope } from './readScopes';
 import { runBusinessTransaction } from './TransactionContext';
 import { assertHardDeleteForbidden } from '../types/firebase/business_document';
 import { redactAuditMetadata } from './auditRedaction';
@@ -51,6 +52,39 @@ export interface PaginatedResult<T> {
   data: T[];
   hasMore: boolean;
   lastCursor?: unknown;
+}
+
+export interface CollectAllPagesResult<T> {
+  rows: T[];
+  /**
+   * False when the page cap was reached while the query still had more. The
+   * caller must surface this (a note in the document), never truncate silently.
+   */
+  complete: boolean;
+}
+
+/**
+ * Read every page of a paginated query, in order.
+ *
+ * Export is the one place that legitimately needs the whole result set: a file
+ * that silently contains only the page the user happened to be looking at is a
+ * wrong report, not a smaller one. The cap is a read-budget guard, and
+ * `complete` makes hitting it explicit.
+ */
+export async function collectAllPages<T>(
+  fetchPage: (cursor: unknown) => Promise<PaginatedResult<T>>,
+  options: { maxPages?: number } = {},
+): Promise<CollectAllPagesResult<T>> {
+  const maxPages = options.maxPages ?? 50;
+  const rows: T[] = [];
+  let cursor: unknown;
+  for (let index = 0; index < maxPages; index += 1) {
+    const page = await fetchPage(cursor);
+    rows.push(...page.data);
+    if (!page.hasMore || !page.lastCursor) return { rows, complete: true };
+    cursor = page.lastCursor;
+  }
+  return { rows, complete: false };
 }
 
 export class BaseService<T extends { id: string }> {
@@ -87,7 +121,23 @@ export class BaseService<T extends { id: string }> {
    * the flip will not need a second pass over every call site.
    */
   async getAll(options: { readScope?: ReadScopeKey } = {}): Promise<T[]> {
-    void options.readScope; // consumed by scripts/check-read-scopes.mjs
+    // Runtime half of the registry contract: the static guard
+    // (scripts/check-read-scopes.mjs) proves every DECLARED scope is reviewed,
+    // but a typo'd or unregistered name would otherwise be silently accepted
+    // here. Validating it makes the registry the authority at the call site too.
+    if (options.readScope && !isRegisteredScope(options.readScope)) {
+      throw new Error(
+        `Unregistered read scope "${options.readScope}" for collection "${this.collectionName}"`,
+      );
+    }
+    if (!options.readScope && import.meta.env.DEV) {
+      // The default limit does not exist yet (a separate step), so an unbounded
+      // whole-collection read is still possible; make it visible in development
+      // instead of being an invisible cost.
+      console.warn(
+        `[BaseService] whole-collection read of "${this.collectionName}" without a registered readScope`,
+      );
+    }
     const snapshot = await getDocs(this.getCollectionRef());
     return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
   }
@@ -143,6 +193,11 @@ export class BaseService<T extends { id: string }> {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
       createdBy: authCtx.userId,
+      // Active-list reads filter `where('deletedAt','==',null)`, and Firestore
+      // equality on null does NOT match an absent field: a document written
+      // without this key can never appear in `listActive`/`getAllActive`.
+      // `createWithAudit` always stamped it; this path did not.
+      deletedAt: data.deletedAt ?? null,
     });
     const newDoc = await getDoc(docRef);
     return { id: docRef.id, ...newDoc.data() } as T;
@@ -156,6 +211,8 @@ export class BaseService<T extends { id: string }> {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
       createdBy: authCtx.userId,
+      // See `create`: active-list queries require the field to exist as null.
+      deletedAt: data.deletedAt ?? null,
     });
     const newDoc = await getDoc(docRef);
     return { id, ...newDoc.data() } as T;

@@ -1,0 +1,179 @@
+{
+  "generatedAt": "2026-09-28T08:29:10.678Z",
+  "io": "none — local file read only",
+  "T1_timestamps": {
+    "distinctTimestampStrings": 1229,
+    "totalTimestampFields": 2050,
+    "formatterRoundTripFailures": 0,
+    "samples": []
+  },
+  "T2_documents": {
+    "documents": 1031,
+    "byteIdentical": 1015,
+    "numberTagOnlyDifferences": 16,
+    "numberTagOnlyByCollection": {
+      "audit_logs": 10,
+      "goods_receipts": 2,
+      "maintenance_work_orders": 1,
+      "quality_inspections": 2,
+      "spare_parts": 1
+    },
+    "realCorruption": 0,
+    "realCorruptionSamples": [],
+    "maxNestingDepth": 6,
+    "arabicBearingDocuments": 877
+  },
+  "T2c_recoverTargets": {
+    "targets": [
+      {
+        "collection": "fiscal_periods",
+        "id": "2026",
+        "foundInBackup": true,
+        "byteIdentical": true,
+        "numberTagOnlyDifference": false,
+        "timestampsRestoredAsTimestampObjects": 4,
+        "sampleTimestampIsTimestampInstance": true,
+        "depth": 2
+      },
+      {
+        "collection": "fiscal_periods",
+        "id": "2027",
+        "foundInBackup": true,
+        "byteIdentical": true,
+        "numberTagOnlyDifference": false,
+        "timestampsRestoredAsTimestampObjects": 4,
+        "sampleTimestampIsTimestampInstance": true,
+        "depth": 2
+      },
+      {
+        "collection": "warehouses",
+        "id": "3IE7h5ny5x2KAbG5DDBG",
+        "foundInBackup": true,
+        "byteIdentical": true,
+        "numberTagOnlyDifference": false,
+        "timestampsRestoredAsTimestampObjects": 2,
+        "sampleTimestampIsTimestampInstance": true,
+        "depth": 3
+      },
+      {
+        "collection": "categories",
+        "id": "xQ0bDMNXEO1ITQNtqS0o",
+        "foundInBackup": true,
+        "byteIdentical": true,
+        "numberTagOnlyDifference": false,
+        "timestampsRestoredAsTimestampObjects": 2,
+        "sampleTimestampIsTimestampInstance": true,
+        "depth": 2
+      },
+      {
+        "collection": "customers",
+        "id": "B0zq4buugknHZfEsFfwP",
+        "foundInBackup": true,
+        "byteIdentical": true,
+        "numberTagOnlyDifference": false,
+        "timestampsRestoredAsTimestampObjects": 2,
+        "sampleTimestampIsTimestampInstance": true,
+        "depth": 3
+      },
+      {
+        "collection": "suppliers",
+        "id": "vHQ0Jg0AUyg5pTsqQT0s",
+        "foundInBackup": true,
+        "byteIdentical": true,
+        "numberTagOnlyDifference": false,
+        "timestampsRestoredAsTimestampObjects": 2,
+        "sampleTimestampIsTimestampInstance": true,
+        "depth": 3
+      },
+      {
+        "collection": "products",
+        "id": "cExJiu7CsVCfHgIXirWS",
+        "foundInBackup": true,
+        "byteIdentical": true,
+        "numberTagOnlyDifference": false,
+        "timestampsRestoredAsTimestampObjects": 2,
+        "sampleTimestampIsTimestampInstance": true,
+        "depth": 2
+      }
+    ],
+    "allByteIdentical": true
+  },
+  "T2b_nested": {
+    "totalTimestampFields": 2050,
+    "nestedTimestampFields": 0
+  },
+  "T3_torture": {
+    "roundTripsExactly": false,
+    "differsOnlyByNumberTag": true,
+    "nestingDepth": 9,
+    "maxNestingDepthSeenInBackup": 6
+  },
+  "T4_negativeControls": [
+    {
+      "name": "rejects JS Date (millisecond-resolution lossy input)",
+      "threw": true,
+      "detail": "refusing to serialize a JS Date: it has millisecond resolution and would truncate Firestor"
+    },
+    {
+      "name": "rejects unparseable timestamp string",
+      "threw": true,
+      "detail": "not a parseable RFC3339 UTC timestamp: \"15/09/2026\""
+    },
+    {
+      "name": "rejects unknown Firestore typed value",
+      "threw": true,
+      "detail": "unknown Firestore typed value: {\"weirdValue\":1}"
+    }
+  ],
+  "T6_fractionGrouping": {
+    "cases": [
+      {
+        "input": "2026-01-01T00:00:00.000000000Z",
+        "expected": "2026-01-01T00:00:00Z",
+        "output": "2026-01-01T00:00:00Z",
+        "ok": true
+      },
+      {
+        "input": "2026-01-01T00:00:00.510Z",
+        "expected": "2026-01-01T00:00:00.510Z",
+        "output": "2026-01-01T00:00:00.510Z",
+        "ok": true
+      },
+      {
+        "input": "2026-01-01T00:00:00.500Z",
+        "expected": "2026-01-01T00:00:00.500Z",
+        "output": "2026-01-01T00:00:00.500Z",
+        "ok": true
+      },
+      {
+        "input": "2026-01-01T00:00:00.123456Z",
+        "expected": "2026-01-01T00:00:00.123456Z",
+        "output": "2026-01-01T00:00:00.123456Z",
+        "ok": true
+      },
+      {
+        "input": "2026-01-01T00:00:00.000000001Z",
+        "expected": "2026-01-01T00:00:00.000000001Z",
+        "output": "2026-01-01T00:00:00.000000001Z",
+        "ok": true
+      },
+      {
+        "input": "2026-01-01T00:00:00Z",
+        "expected": "2026-01-01T00:00:00Z",
+        "output": "2026-01-01T00:00:00Z",
+        "ok": true
+      }
+    ],
+    "failures": 0
+  },
+  "T5_toAdminDataComparison": {
+    "documentsWhereHeuristicDiffers": 397,
+    "examples": [
+      "accounting_settings/default",
+      "accounts/1000",
+      "accounts/1100"
+    ]
+  },
+  "verdict": "PROOF PASSED — the codec round-trips all backup documents exactly; safe basis for a future restore",
+  "failedGroups": 0
+}

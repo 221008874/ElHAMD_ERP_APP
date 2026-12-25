@@ -4,10 +4,25 @@ import { useEffect, useState, useCallback, useMemo, createContext, useContext, t
 import { type ToastContextValue, type Toast } from './Toast.types';
 import { SURFACE_ERROR_EVENT, type SurfaceErrorDetail } from '../../../lib/surfaceError';
 import { toUserMessage } from '../../../lib/errorMessages';
+import { actionForMessage } from '../../../lib/errorAction';
+import { ErrorActionLink } from '../ErrorActionLink';
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 let toastId = 0;
+
+/** Default life of a plain notice. */
+const TOAST_MS = 4000;
+/**
+ * Life of a toast that carries an action link.
+ *
+ * A notice only has to be READ; an actionable one has to be read, understood,
+ * decided on and CLICKED. Four seconds is barely enough to read a two-line
+ * Arabic refusal, so the link would vanish before most users could reach it.
+ * Hovering/focusing already pauses the timer; this gives the non-hovering
+ * reader enough time in the first place.
+ */
+const ACTIONABLE_TOAST_MS = 15_000;
 
 /**
  * Error toasts are localised HERE, at the single point where a toast becomes
@@ -23,6 +38,10 @@ let toastId = 0;
  * Only the ERROR channel is translated: a success message like "تم حفظ الفاتورة"
  * is already authored in Arabic, and a description that already contains Arabic
  * passes through untouched (see `translateError`), so this cannot mangle them.
+ *
+ * The SAME single point resolves the "next step" link: a refusal that names a
+ * prerequisite ("BOM is not active", "no open fiscal period") is useless without
+ * the page that fixes it, and deriving it here covers every toast in the app.
  */
 function localizeErrorToast(props: Omit<Toast, 'id'>): Omit<Toast, 'id'> {
   if (props.type !== 'error') return props;
@@ -30,11 +49,21 @@ function localizeErrorToast(props: Omit<Toast, 'id'>): Omit<Toast, 'id'> {
   const description = props.description
     ? toUserMessage(props.description, { context: 'toast' })
     : undefined;
-  return description ? { ...props, description } : { ...props, description: undefined };
+  // Resolved from the RAW text (the service's English or an already-Arabic
+  // description); an explicit action from the caller always wins.
+  const action = props.action ?? actionForMessage(props.description) ?? undefined;
+  return {
+    ...props,
+    ...(description ? { description } : { description: undefined }),
+    ...(action ? { action } : {}),
+  };
 }
 
 function sameToast(a: Toast, b: Omit<Toast, 'id'>): boolean {
-  return a.type === b.type && a.title === b.title && (a.description ?? '') === (b.description ?? '');
+  return a.type === b.type
+    && a.title === b.title
+    && (a.description ?? '') === (b.description ?? '')
+    && (a.action?.to ?? '') === (b.action?.to ?? '');
 }
 
 function ToastItem({
@@ -47,6 +76,12 @@ function ToastItem({
   onExiting: (id: string) => void;
 }) {
   const [removing, setRemoving] = useState(false);
+  // A toast is a timed message, and WCAG 2.2.1 requires timed content to be
+  // pausable: hovering it (to finish reading a long Arabic error) or focusing
+  // its close button must not let it disappear under the user's eyes. The full
+  // duration restarts on leave rather than resuming a remainder, which is
+  // simple and always errs on the side of showing it longer.
+  const [paused, setPaused] = useState(false);
 
   const beginExit = useCallback(() => {
     setRemoving(true);
@@ -57,12 +92,15 @@ function ToastItem({
   }, [onDismiss, onExiting, t.id]);
 
   useEffect(() => {
-    const timer = setTimeout(beginExit, t.duration ?? 4000);
+    if (paused) return;
+    // An actionable toast (one with a "next step" link) lives longer: the user
+    // has to read it AND act on it.
+    const timer = setTimeout(beginExit, t.duration ?? (t.action ? ACTIONABLE_TOAST_MS : TOAST_MS));
     return () => clearTimeout(timer);
     // `count` is in the deps so a REPEAT extends the life of the toast rather
     // than letting the original deadline dismiss it out from under the user
     // while fresh identical failures are still arriving.
-  }, [t.id, t.duration, t.count, beginExit]);
+  }, [t.id, t.duration, t.count, t.action, beginExit, paused]);
 
   const bgMap: Record<string, string> = {
     success: 'bg-emerald-50 border-emerald-200 dark:bg-emerald-950 dark:border-emerald-800',
@@ -106,17 +144,27 @@ function ToastItem({
       // severity and the pairing is the point.
       role={t.type === 'error' ? 'alert' : 'status'}
       aria-live={t.type === 'error' ? 'assertive' : 'polite'}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
       // `rtl:translate-x-[-1rem]` on exit: the toast container is anchored to
       // `end-4`, which is the LEFT in this RTL app, so sliding toward the
       // positive X moved the toast AWAY from its anchor and across the screen
       // instead of dismissing it off the near edge. AppLayout's sidebar handles
       // the same class correctly with an explicit `rtl:` variant.
-      className={`pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-lg border p-4 shadow-lg transition-all duration-300 ${removing ? 'translate-x-4 opacity-0 rtl:-translate-x-4' : 'translate-x-0 opacity-100'} ${bgMap[t.type]}`}
+      className={`pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-warm-lg border p-4 shadow-lg transition-all duration-300 ${removing ? 'translate-x-4 opacity-0 rtl:-translate-x-4' : 'translate-x-0 opacity-100'} ${bgMap[t.type]}`}
     >
       <div className="shrink-0 pt-0.5">{iconMap[t.type]}</div>
       <div className="flex-1 space-y-1">
         <p className="text-sm font-semibold">{t.title}</p>
-        {t.description && <p className="text-sm text-muted-foreground">{t.description}</p>}
+        {t.description && <p className="text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{t.description}</p>}
+        {t.action && (
+          // The link is the whole point of the action: it takes the user to the
+          // page that unblocks what they just tried to do, and dismisses the
+          // toast (it would otherwise linger over the destination page).
+          <ErrorActionLink action={t.action} onNavigate={beginExit} />
+        )}
       </div>
       {(t.count ?? 1) > 1 && (
         // The count is what turns "six identical toasts" into "one condition,
@@ -125,7 +173,7 @@ function ToastItem({
         // or connectivity failure.
         <span
           aria-label={`تكرر ${t.count} مرات`}
-          className="shrink-0 rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-destructive"
+          className="shrink-0 rounded-full bg-light-error-container dark:bg-dark-error-container px-2 py-0.5 text-xs font-semibold tabular-nums text-light-error dark:text-dark-error"
         >
           {t.count}×
         </span>
@@ -133,7 +181,7 @@ function ToastItem({
       <button
         onClick={beginExit}
         aria-label="إغلاق التنبيه"
-        className="shrink-0 rounded-md p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="shrink-0 rounded-warm p-1 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
@@ -194,6 +242,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         type: detail.type ?? 'error',
         title: detail.title,
         description: detail.description,
+        ...(detail.action ? { action: detail.action } : {}),
       });
     };
     window.addEventListener(SURFACE_ERROR_EVENT, onSurfaceError);

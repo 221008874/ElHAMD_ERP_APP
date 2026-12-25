@@ -1,0 +1,64 @@
+{
+  "generatedAt": "2026-09-28T09:30:02.624Z",
+  "reads": 11,
+  "po000002": {
+    "exists": true,
+    "unchangedVsSafetyBackup": true
+  },
+  "categories/jHiOUJRzLSIaoe0zNJpw": {
+    "exists": true,
+    "data": {
+      "createdAt": {
+        "_seconds": 1789847540,
+        "_nanoseconds": 0
+      },
+      "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+      "deletedAt": null,
+      "description": "كل ما يدخل من مواد غذائية في التصنيع",
+      "id": "jHiOUJRzLSIaoe0zNJpw",
+      "isActive": true,
+      "name": "المواد الخام",
+      "updatedAt": {
+        "_seconds": 1789847540,
+        "_nanoseconds": 0
+      }
+    }
+  },
+  "suppliers/ruN2tz3LAc9aBTL1rAvh": {
+    "exists": true,
+    "data": {
+      "address": {
+        "city": "القاهرة",
+        "country": "مصر",
+        "line1": "القاهرة - مدينة نصر",
+        "line2": "",
+        "postalCode": "",
+        "state": "مدينة نصر"
+      },
+      "code": "SUP-001",
+      "contactPerson": "هالة",
+      "createdAt": {
+        "_seconds": 1789848027,
+        "_nanoseconds": 0
+      },
+      "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+      "deletedAt": null,
+      "email": "",
+      "id": "ruN2tz3LAc9aBTL1rAvh",
+      "isActive": true,
+      "name": "شركة توريدة",
+      "notes": "",
+      "paymentTerms": "",
+      "phone": "01080616273",
+      "taxId": "",
+      "updatedAt": {
+        "_seconds": 1789848027,
+        "_nanoseconds": 0
+      }
+    }
+  },
+  "productsCategoryResolved": 18,
+  "productsUnresolved": [],
+  "categoriesCount": 3,
+  "suppliersCount": 1
+}

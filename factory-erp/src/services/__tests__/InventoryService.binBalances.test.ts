@@ -158,6 +158,24 @@ function seedBins() {
   };
 }
 
+/**
+ * A bin is a location INSIDE a stock level, so the warehouse must actually hold
+ * the goods (the put-away guard refuses bin balances above on-hand stock).
+ */
+function seedStockLevels() {
+  const level = (productId: string, quantity: number) => ({
+    id: `${productId}_wh-1`,
+    productId, warehouseId: 'wh-1', productName: productId, productCode: '',
+    quantity, reservedQuantity: 0, quarantinedQuantity: 0, blockedQuantity: 0,
+    availableQuantity: quantity, minimumStockLevel: 0,
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  });
+  mockStore.data[COLLECTIONS.STOCK_LEVELS] = {
+    'prod-1_wh-1': level('prod-1', 1000),
+    'prod-2_wh-1': level('prod-2', 1000),
+  };
+}
+
 function balance(productId: string, binId: string) {
   return mockStore.data[COLLECTIONS.STOCK_BIN_BALANCES]?.[`${productId}_${binId}`] as Record<string, unknown> | undefined;
 }
@@ -187,6 +205,7 @@ describe('bin-level balances', () => {
     mockStore.docCounter = 0;
     vi.clearAllMocks();
     seedBins();
+    seedStockLevels();
     service = new InventoryService();
   });
 
@@ -194,6 +213,13 @@ describe('bin-level balances', () => {
     await service.putawayToBin('prod-1', 'wh-1', 'bin-A', 30);
     expect(balance('prod-1', 'bin-A')?.quantity).toBe(30);
     expect(occupancy('bin-A')).toBe(30);
+  });
+
+  it('putaway cannot exceed what the warehouse holds on hand', async () => {
+    mockStore.data[COLLECTIONS.STOCK_LEVELS]!['prod-1_wh-1']!.quantity = 2;
+    await expect(service.putawayToBin('prod-1', 'wh-1', 'bin-A', 3))
+      .rejects.toThrow(/only 2 on hand/);
+    expect(balance('prod-1', 'bin-A')).toBeUndefined();
   });
 
   it('putaway beyond capacity is rejected with nothing written', async () => {

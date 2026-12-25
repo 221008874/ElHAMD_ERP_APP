@@ -266,6 +266,9 @@ describe('ProcurementService.postGoodsReceipt', () => {
     mockStore.docCounter = 0;
     mockStore.calls = [];
     vi.clearAllMocks();
+    mockStore.data[COLLECTIONS.WAREHOUSES] = {
+      'wh-1': { id: 'wh-1', name: 'Main WH', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    };
     // Accounting configuration for the inline (Option A) journal posting.
     seedAccountingConfig();
     seedProduct('prod-1', 'PC-1', 'Test Widget');
@@ -629,7 +632,12 @@ describe('ProcurementService.postGoodsReceipt', () => {
        const inspection = Object.values(mockStore.data[COLLECTIONS.QUALITY_INSPECTIONS] ?? {})[0] as Record<string, unknown>;
        expect(inspection).toMatchObject({ referenceType: 'purchase_receipt', referenceId: gr.id, qualityHoldQuantity: 10 });
 
-       await qualityService.startInspection(inspection!.id as string);
+       // The mock freezes Timestamp.now() at mockTimestamp while the service's
+      // `new Date()` for the auto-created inspection's scheduledDate stays real,
+      // splitting the clock. Pin scheduledDate to the mocked clock so the
+      // performed >= scheduled guard sees the production ordering.
+      (inspection as Record<string, unknown>).scheduledDate = mockTimestamp;
+      await qualityService.startInspection(inspection!.id as string);
        await qualityService.completeInspection(inspection!.id as string, 'pass', [], 10, 0, 0);
        expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['prod-1_wh-1']).toMatchObject({ quantity: 10, quarantinedQuantity: 0, availableQuantity: 10 });
        const releasedLot = Object.values(mockStore.data[COLLECTIONS.STOCK_LOTS] ?? {}).find((candidate) => (candidate as Record<string, unknown>).lotNumber === 'LOT-QA') as Record<string, unknown>;

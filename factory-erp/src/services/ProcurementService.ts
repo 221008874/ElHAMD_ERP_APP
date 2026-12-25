@@ -12,7 +12,9 @@ import { surfaceWarning } from '../lib/surfaceError';
 import { accountingSettingsService, accountingService } from './AccountingService';
 import { accountBalanceService } from './AccountBalanceService';
 import { fiscalPeriodService } from './FiscalPeriodService';
+import { resolvePostingAccounts } from './postingAccounts';
 import { journalService, accrualProductRelease } from './JournalService';
+import { assertParentExists } from './parentDocument';
 import { qualityService } from './QualityService';
 import { inspectionPlanService, InspectionPlanService } from './InspectionPlanService';
 import { AccountingPostingError } from '../types/errors';
@@ -222,7 +224,22 @@ export class ProcurementService {
         throw new Error(`${position}: quantity must be a positive finite number`);
       }
       const unitPrice = line.unitPrice;
-      if (typeof unitPrice !== 'number' || !Number.isFinite(unitPrice) || unitPrice < 0) {
+      // `unitPrice < 0` used to be the only price guard, so an ABSENT price —
+      // which is what an unpriced form line now produces — was indistinguishable
+      // from a free one. `undefined` therefore became 0 downstream and the
+      // purchase receipt booked `Dr Inventory 0 / Cr Accounts Payable 0` while
+      // still raising the stock quantity.
+      //
+      // A PRESENT 0 stays legal: a free sample really does cost nothing, and it
+      // has to be entered on purpose. What is refused is a price that was never
+      // given.
+      if (unitPrice === undefined || unitPrice === null || (typeof unitPrice !== 'number')) {
+        throw new Error(
+          `${position}: a unit price is required — this line was never priced. `
+          + 'A price of zero is allowed, but it must be entered deliberately.',
+        );
+      }
+      if (!Number.isFinite(unitPrice) || unitPrice < 0) {
         throw new Error(`${position}: unit price must be a non-negative finite number`);
       }
       return { ...line, productId, totalPrice: Math.round(quantity * unitPrice * 100) / 100 };
@@ -517,37 +534,43 @@ export class ProcurementService {
     notes?: string,
     warehouseId?: string,
   ): Promise<PurchaseOrder> {
-    const req = await this.requisitions.getById(requisitionId);
-    if (!req) throw new Error('Requisition not found');
-    if (req.status !== 'approved') throw new Error('Only approved requisitions can be converted to PO');
-
     await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
-    // Guard: a requisition can only be converted once. Reject if a non-cancelled
-    // PO already exists for it (prevents duplicate POs from a double click/retry).
-    const existingPOs = await this.purchaseOrders.query({
-      constraints: [where('requisitionId', '==', requisitionId)],
-    });
-    if (existingPOs.some((po) => po.status !== 'cancelled')) {
-      throw new Error('Requisition already converted to a purchase order');
-    }
-
-    const items = req.items.map((item) => ({
-      productId: item.productId,
-      productCode: item.productCode,
-      productName: item.productName,
-      quantity: item.quantity,
-      unit: item.unit,
-      unitPrice: item.unitPrice,
-      totalPrice: item.totalPrice,
-    }));
-
-    const subtotal = items.reduce((s, i) => s + i.totalPrice, 0);
-    const total = subtotal;
     const poNumber = await documentNumberService.next('PO', COLLECTIONS.PURCHASE_ORDERS);
 
-    return runBusinessBatch({
+    return runBusinessTransaction({
       operation: async (ctx) => {
+        const reqRef = ctx.docRef(COLLECTIONS.PURCHASE_REQUISITIONS, requisitionId);
+        const reqSnap = await ctx.get(reqRef);
+        if (!reqSnap.exists()) throw new Error('Requisition not found');
+        const req = reqSnap.data() as PurchaseRequisition;
+        if (req.status !== 'approved') throw new Error('Only approved requisitions can be converted to PO');
+
+        // Guard: a requisition can only be converted once. Reject if a non-cancelled
+        // PO already exists for it (prevents duplicate POs from a double click/retry).
+        const existingPOs = await this.purchaseOrders.query({
+          constraints: [where('requisitionId', '==', requisitionId)],
+        });
+        if (existingPOs.some((po) => po.status !== 'cancelled')) {
+          throw new Error('Requisition already converted to a purchase order');
+        }
+
+        const items = req.items.map((item) => ({
+          productId: item.productId,
+          productCode: item.productCode,
+          productName: item.productName,
+          quantity: item.quantity,
+          unit: item.unit,
+          unitPrice: item.unitPrice,
+          // Re-derive the line total with the same 2-decimal rounding the PO
+          // validator applies: copying the requisition's unrounded value could
+          // make the PO's stored totals disagree with its own lines.
+          totalPrice: Math.round(item.quantity * item.unitPrice * 100) / 100,
+        }));
+
+        const subtotal = Math.round(items.reduce((s, i) => s + i.totalPrice, 0) * 100) / 100;
+        const total = subtotal;
+
         const ref = doc(ctx.collectionRef(COLLECTIONS.PURCHASE_ORDERS));
         const docData = {
           supplierId,
@@ -1079,15 +1102,6 @@ export class ProcurementService {
   }
 
   async createGoodsReceipt(data: GoodsReceiptCreate): Promise<GoodsReceipt> {
-    const po = await this.purchaseOrders.getById(data.purchaseOrderId);
-    if (!po) throw new Error('Purchase order not found');
-    if (po.status !== 'sent' && po.status !== 'partially_received') {
-      throw new Error('Goods receipt can only be created against a sent purchase order');
-    }
-    if (po.shortClosed) {
-      throw new Error('Purchase order was short-closed; no further goods receipts can be created');
-    }
-
     await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
     if (!data.items || data.items.length === 0) {
@@ -1103,38 +1117,54 @@ export class ProcurementService {
     if (data.landedCostAllocation && !['by_value', 'by_quantity'].includes(data.landedCostAllocation)) {
       throw new Error(`Invalid landed cost allocation: ${data.landedCostAllocation}`);
     }
-    const posted = await this.getReceivedByProductInPoUnits(po);
-    // Traceability (G01/G02): per-line lot/serial/expiry is optional. Trim
-    // strings, drop empties (Firestore rejects undefined values), and coerce
-    // a form-boundary YYYY-MM-DD string into a Date (StockLot.expiryDate type).
-    const items: LineItem[] = data.items.map((it) => {
-      const out: LineItem = { ...it };
-      const lot = it.lotNumber?.trim();
-      if (lot) out.lotNumber = lot; else delete out.lotNumber;
-      const serial = it.serialNumber?.trim();
-      if (serial) out.serialNumber = serial; else delete out.serialNumber;
-      const rawExpiry: unknown = it.expiryDate;
-      if (rawExpiry instanceof Date) {
-        out.expiryDate = rawExpiry;
-      } else if (typeof rawExpiry === 'string' && rawExpiry.trim() !== '') {
-        const parsed = new Date(rawExpiry.trim());
-        if (Number.isNaN(parsed.getTime())) {
-          throw new Error(`Invalid expiry date for product ${it.productName ?? it.productId}`);
-        }
-        out.expiryDate = parsed;
-      } else {
-        delete out.expiryDate;
-      }
-      return out;
-    });
-    ProcurementService.assertReceiptLineTotals(items);
-    const pricedItems = ProcurementService.deriveReceiptLineTotals(items);
-    this.assertReceiptWithinTolerance(po, posted, await this.convertItemsToPoUnits(po, pricedItems));
-    await this.assertReceiptPricesMatchPo(po, pricedItems);
 
     const grNumber = await documentNumberService.next('GR');
-    return runBusinessBatch({
+    return runBusinessTransaction({
       operation: async (ctx) => {
+        const poRef = ctx.docRef(COLLECTIONS.PURCHASE_ORDERS, data.purchaseOrderId);
+        const poSnap = await ctx.get(poRef);
+        if (!poSnap.exists()) throw new Error('Purchase order not found');
+        const po = { ...(poSnap.data() as PurchaseOrder), id: poSnap.id };
+        if (po.status !== 'sent' && po.status !== 'partially_received') {
+          throw new Error('Goods receipt can only be created against a sent purchase order');
+        }
+        if (po.shortClosed) {
+          throw new Error('Purchase order was short-closed; no further goods receipts can be created');
+        }
+
+        if (data.warehouseId) {
+          await assertParentExists(ctx, COLLECTIONS.WAREHOUSES, data.warehouseId, 'Warehouse');
+        }
+
+        const posted = await this.getReceivedByProductInPoUnits(po);
+        // Traceability (G01/G02): per-line lot/serial/expiry is optional. Trim
+        // strings, drop empties (Firestore rejects undefined values), and coerce
+        // a form-boundary YYYY-MM-DD string into a Date (StockLot.expiryDate type).
+        const items: LineItem[] = data.items.map((it) => {
+          const out: LineItem = { ...it };
+          const lot = it.lotNumber?.trim();
+          if (lot) out.lotNumber = lot; else delete out.lotNumber;
+          const serial = it.serialNumber?.trim();
+          if (serial) out.serialNumber = serial; else delete out.serialNumber;
+          const rawExpiry: unknown = it.expiryDate;
+          if (rawExpiry instanceof Date) {
+            out.expiryDate = rawExpiry;
+          } else if (typeof rawExpiry === 'string' && rawExpiry.trim() !== '') {
+            const parsed = new Date(rawExpiry.trim());
+            if (Number.isNaN(parsed.getTime())) {
+              throw new Error(`Invalid expiry date for product ${it.productName ?? it.productId}`);
+            }
+            out.expiryDate = parsed;
+          } else {
+            delete out.expiryDate;
+          }
+          return out;
+        });
+        ProcurementService.assertReceiptLineTotals(items);
+        const pricedItems = ProcurementService.deriveReceiptLineTotals(items);
+        this.assertReceiptWithinTolerance(po, posted, await this.convertItemsToPoUnits(po, pricedItems));
+        await this.assertReceiptPricesMatchPo(po, pricedItems);
+
         const ref = doc(ctx.collectionRef(COLLECTIONS.GOODS_RECEIPTS));
         const docData = {
           ...data,
@@ -1222,7 +1252,11 @@ export class ProcurementService {
           productCode: item.productCode,
           warehouseId: gr.warehouseId,
           unit: item.unit,
-          expiryDate: item.expiryDate ?? current?.expiryDate,
+          // `LineItem.expiryDate` is a stored-date union (written as Date,
+          // read as Timestamp); this trace map is consumed as a Date.
+          expiryDate: item.expiryDate
+            ? (item.expiryDate instanceof Date ? item.expiryDate : item.expiryDate.toDate())
+            : current?.expiryDate,
           quantity: (current?.quantity ?? 0) + item.quantity,
           qualityHoldQuantity: (current?.qualityHoldQuantity ?? 0) + (item.lotNumber && inspectionPlans.get(item.productId) ? item.quantity : 0),
         });
@@ -1237,7 +1271,10 @@ export class ProcurementService {
           productCode: item.productCode,
           warehouseId: gr.warehouseId,
           lotNumber: item.lotNumber,
-          expiryDate: item.expiryDate,
+          // Same stored-date union as above; the map is consumed as a Date.
+          expiryDate: item.expiryDate
+            ? (item.expiryDate instanceof Date ? item.expiryDate : item.expiryDate.toDate())
+            : undefined,
           qualityHoldQuantity: inspectionPlans.get(item.productId) ? 1 : 0,
         });
       }
@@ -1432,9 +1469,13 @@ export class ProcurementService {
         // Upsert the journal's account balances within the same transaction —
         // it runs its own read-then-write phase, so it must come AFTER all
         // other reads and BEFORE the first write.
+        const supplierAccountIds = [...new Set(supplierLines.map((l) => l.accountId))];
+        await resolvePostingAccounts(supplierAccountIds, (aid) => accountingService.getById(aid), 'goods receipt posting');
         await accountBalanceService.upsertBalances(period.id, supplierLines, accounts, ctx);
 
         // Post the goods-receipt journal (Dr Inventory / Cr AP) inline.
+        const grJournalAccountIds = [...new Set(supplierLines.map((l) => l.accountId))];
+        await resolvePostingAccounts(grJournalAccountIds, (aid) => accountingService.getById(aid), 'goods receipt journal posting');
         const jeRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
         ctx.set(jeRef, {
           entryNumber,
@@ -2103,8 +2144,12 @@ export class ProcurementService {
           }),
         );
 
+        const returnAccountIds = [...new Set(returnLines.map((l) => l.accountId))];
+        await resolvePostingAccounts(returnAccountIds, (aid) => accountingService.getById(aid), 'purchase return posting');
         await accountBalanceService.upsertBalances(period.id, returnLines, accounts, ctx);
 
+        const prJournalAccountIds = [...new Set(returnLines.map((l) => l.accountId))];
+        await resolvePostingAccounts(prJournalAccountIds, (aid) => accountingService.getById(aid), 'purchase return journal posting');
         const jeRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
         ctx.set(jeRef, {
           entryNumber,

@@ -26,7 +26,7 @@ export const CheckboxField = forwardRef<HTMLInputElement, CheckboxFieldProps>(
             id={checkboxId}
             type="checkbox"
             className={cn(
-              'h-4 w-4 shrink-0 rounded border-input text-primary ring-offset-background',
+              'h-4 w-4 shrink-0 rounded border-light-outline-variant dark:border-dark-outline-variant text-light-primary dark:text-dark-primary ring-offset-background',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
               'disabled:cursor-not-allowed disabled:opacity-50',
               className,
@@ -42,7 +42,7 @@ export const CheckboxField = forwardRef<HTMLInputElement, CheckboxFieldProps>(
           )}
         </div>
         {error && (
-          <p role="alert" className="text-sm text-destructive">{error}</p>
+          <p role="alert" className="text-sm text-light-error dark:text-dark-error">{error}</p>
         )}
       </div>
     );

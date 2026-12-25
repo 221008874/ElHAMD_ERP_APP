@@ -23,6 +23,9 @@ const mockAccounts: Record<string, { id: string; code: string; name: string }> =
   'acc-labor': { id: 'acc-labor', code: 'LABOR', name: 'Labor Clearing' },
   'acc-oh': { id: 'acc-oh', code: 'OH', name: 'Manufacturing Overhead' },
   'acc-var': { id: 'acc-var', code: 'VAR', name: 'Production Variance' },
+  'acc-pay-exp': { id: 'acc-pay-exp', code: 'PAY-EXP', name: 'Payroll Expense' },
+  'acc-pay-payable': { id: 'acc-pay-payable', code: 'PAY-PAYABLE', name: 'Payroll Payable' },
+  'acc-pay-benefits': { id: 'acc-pay-benefits', code: 'PAY-BEN', name: 'Employee Benefits' },
 };
 
 vi.mock('../AccountingService', async () => {
@@ -50,6 +53,9 @@ vi.mock('../AccountingService', async () => {
         defaultLaborClearingAccountId: 'acc-labor',
         defaultManufacturingOverheadAccountId: 'acc-oh',
         defaultProductionVarianceAccountId: 'acc-var',
+        defaultPayrollExpenseAccountId: 'acc-pay-exp',
+        defaultPayrollPayableAccountId: 'acc-pay-payable',
+        defaultPayrollBenefitsExpenseAccountId: 'acc-pay-benefits',
       } as never)),
     },
   };
@@ -234,8 +240,7 @@ describe('F2 — JE cost-center dimensions', () => {
     }
   });
 
-  it('reversals preserve costCenterId dimensions', async () => {
-    const res = await accountingEventHandler.resolveEntry({
+  it('reversals preserve costCenterId dimensions', async () => {    const res = await accountingEventHandler.resolveEntry({
       eventType: 'MATERIAL_ISSUE',
       sourceDocumentId: 'prod-1',
       sourceModule: 'production',
@@ -247,5 +252,36 @@ describe('F2 — JE cost-center dimensions', () => {
     // Simulate JournalService reversal copying dimensions via spread
     const reversalLines = res!.lines.map((l, idx) => ({ ...l, id: `rev-line-${idx + 1}`, debit: l.credit, credit: l.debit }));
     expect(reversalLines.every((l) => (l as { dimensions?: Record<string, string> }).dimensions?.costCenterId === 'cc-preserve')).toBe(true);
+  });
+
+  // Payroll is the only event whose cost centre arrives PER SPLIT rather than as
+  // one event-level id: each employee has their own centre, so the split carries
+  // it and the line must keep it.
+  it('payroll expense splits carry their own cost centre', async () => {
+    const res = await accountingEventHandler.resolveEntry({
+      eventType: 'PAYROLL_RUN',
+      sourceDocumentId: 'run-1',
+      sourceModule: 'hr',
+      description: 'Payroll PR-1',
+      entryDate: new Date('2026-06-15'),
+      data: {
+        runNumber: 'PR-1',
+        netPayable: 300,
+        employeeInsurance: 0,
+        employerInsurance: 0,
+        expenseByAccount: [
+          { accountId: 'acc-pay-exp', costCenterId: 'cc-a', amount: 100 },
+          { accountId: 'acc-pay-exp', costCenterId: 'cc-b', amount: 200 },
+        ],
+      },
+    });
+    expect(res).not.toBeNull();
+    const debits = res!.lines.filter((l) => l.accountId === 'acc-pay-exp');
+    expect(debits.map((l) => l.dimensions?.costCenterId).sort()).toEqual(['cc-a', 'cc-b']);
+    expect(debits.find((l) => l.dimensions?.costCenterId === 'cc-a')?.debit).toBe(100);
+    expect(debits.find((l) => l.dimensions?.costCenterId === 'cc-b')?.debit).toBe(200);
+    const totalDebit = res!.lines.reduce((s, l) => s + l.debit, 0);
+    const totalCredit = res!.lines.reduce((s, l) => s + l.credit, 0);
+    expect(totalDebit).toBe(totalCredit);
   });
 });

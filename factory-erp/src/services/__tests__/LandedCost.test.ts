@@ -97,6 +97,9 @@ const { ProcurementService } = await import('../ProcurementService');
 const approver = { ...mockAuthCtx, userId: 'user-2', userEmail: 'u2@t.com' };
 
 function seedBase() {
+  mockStore.data[COLLECTIONS.WAREHOUSES] = {
+    'wh-1': { id: 'wh-1', name: 'Main WH', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
   mockStore.data[COLLECTIONS.SUPPLIERS] = {
     'sup-1': { id: 'sup-1', name: 'Supplier', code: 'SUP-1', createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
@@ -105,8 +108,8 @@ function seedBase() {
     'prod-2': { id: 'prod-2', code: 'prod-2', name: 'prod-2', unit: 'pcs', baseUnit: 'pcs', unitPrice: 100, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   mockStore.data[COLLECTIONS.ACCOUNTS] = {
-    'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', accountType: 'asset', createdAt: mockTimestamp, updatedAt: mockTimestamp },
-    'acc-ap': { id: 'acc-ap', code: '2110', name: 'AP', accountType: 'liability', createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', accountType: 'asset', allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-ap': { id: 'acc-ap', code: '2110', name: 'AP', accountType: 'liability', allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
     default: {

@@ -35,7 +35,8 @@ const DOC_TYPE_LABELS: Record<string, string> = {
   asset_disposal: 'تخلي أصل',
   depreciation: 'إهلاك',
 period_closing: 'إغلاق فترة',
-payroll_run: 'كشف رواتب',
+  payroll_run: 'كشف رواتب',
+  opening: 'قيد افتتاحي',
 };
 
 /**
@@ -119,14 +120,26 @@ export function resolveSourceDocument(
       }
 
     // A payroll run's journal entry links back to the run that produced it, so
-    // the GL stays traceable to the payslips behind it.
+    // the GL stays traceable to the payslips behind it. A payroll disbursement
+    // (the settlement of the payable) links to the same screen.
     case 'hr':
       return {
-        label: `كشف رواتب — ${sourceDocumentId.slice(0, 8)}`,
+        label: sourceDocumentType === 'payroll_payment'
+          ? `صرف رواتب — ${sourceDocumentId.slice(0, 8)}`
+          : `كشف رواتب — ${sourceDocumentId.slice(0, 8)}`,
         route: `/hr/payroll`,
       };
 
     case 'manual':
+      // An opening entry has no upstream business document, but it does have a
+      // home: the opening-entries screen. Linking it keeps the GL's source
+      // column traceable instead of dead.
+      if (sourceDocumentType === 'opening') {
+        return {
+          label: 'قيود افتتاحية',
+          route: '/accounting/opening-entries',
+        };
+      }
       return null;
 
     case 'inventory':

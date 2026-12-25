@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useCallback } from 'react';
 import { accountingSettingsService } from '../services/AccountingService';
 import { toLocaleString as arLocaleString } from '../lib/arLocale';
 import { normalizeCurrencyCode } from '../lib/currency';
@@ -44,6 +45,10 @@ export function useCurrencySymbol(): string {
 
 /**
  * Formats a number with the currency symbol: `1,234.50 ج.م`
+ *
+ * Stable identity while `symbol` is unchanged (`useCallback`): callers put it
+ * in `useMemo`/`useEffect` dependency lists (table column definitions, for
+ * one), and a fresh closure on every render silently recomputes them all.
  */
 export function useFormatCurrency(): (value: number) => string {
   const symbol = useCurrencySymbol();
@@ -54,8 +59,8 @@ export function useFormatCurrency(): (value: number) => string {
   // An unconfigured currency omits the symbol entirely rather than appending a
   // space to nothing, so an amount can never be read as carrying a currency the
   // company never chose.
-  return (value: number) => {
+  return useCallback((value: number) => {
     const formatted = arLocaleString(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     return symbol ? `${formatted} ${symbol}` : formatted;
-  };
+  }, [symbol]);
 }

@@ -1,5 +1,7 @@
 import { where, type QueryConstraint } from 'firebase/firestore';
 import { BaseService } from './BaseService';
+import { AuthorizationService } from './AuthorizationService';
+import { Permissions } from '../constants/permissions';
 import { COLLECTIONS } from '../constants/collections';
 import type { CostCenter } from '../types/firebase/cost_centers';
 import { isSelectableReference, referencePickerLimit, type ReferencePickerPage } from './referencePicker';
@@ -7,6 +9,17 @@ import { isSelectableReference, referencePickerLimit, type ReferencePickerPage }
 export class CostCenterService extends BaseService<CostCenter> {
   constructor() {
     super(COLLECTIONS.COST_CENTERS);
+  }
+
+  /** Guarded + audited like every other accounting master-data mutation. */
+  async createCostCenter(data: Partial<CostCenter> & Record<string, unknown>, userId: string, userEmail: string): Promise<CostCenter> {
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
+    return this.createWithAudit(data, userId, userEmail);
+  }
+
+  async updateCostCenter(id: string, data: Partial<CostCenter> & Record<string, unknown>, userId: string, userEmail: string): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
+    return this.updateWithAudit(id, data, userId, userEmail);
   }
 
   /**

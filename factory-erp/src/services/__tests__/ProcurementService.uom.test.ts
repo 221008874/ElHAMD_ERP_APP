@@ -142,6 +142,9 @@ const { AuthorizationService } = await import('../AuthorizationService');
 const { ProcurementService } = await import('../ProcurementService');
 
 function seedBase() {
+  mockStore.data[COLLECTIONS.WAREHOUSES] = {
+    'wh-1': { id: 'wh-1', name: 'Main WH', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
   mockStore.data[COLLECTIONS.SUPPLIERS] = {
     'supplier-1': { id: 'supplier-1', name: 'S', code: 'SUP-001', createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };

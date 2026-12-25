@@ -6,6 +6,9 @@ import type { AccountBalance } from '../types/firebase/account_balances';
 import type { Account } from '../types/firebase/accounts';
 import type { JournalEntry, JournalLine } from '../types/firebase/journal_entries';
 import type { TransactionContext } from './TransactionContext';
+import { runBusinessTransaction } from './TransactionContext';
+import { tryToMillis } from './dateCompatibility';
+import type { FiscalPeriod } from '../types/firebase/fiscal_periods';
 
 /**
  * Manages the denormalized (cached) account balances per fiscal period.
@@ -164,11 +167,12 @@ export class AccountBalanceService extends BaseService<AccountBalance> {
    * Behavior is preserved: each closed-period balance becomes a
    * next-period record with opening == prior closing and empty movement.
    *
-   * Note: this deliberately runs as standalone createWithId() operations
-   * and is NOT part of the transaction-context-only balance-update path.
-   * It is a one-time cache-seeding routine distinct from posting/reversal
-   * deltas, and writes the composite id (accountId_periodId) so the
-   * carried record can be looked up via getByAccountAndPeriod.
+   * Runs as one transaction PER balance (read-then-write), so it is
+   * idempotent and can never overwrite a balance the next period already has:
+   * the old implementation used a blind `setDoc` through `createWithId`, which
+   * silently replaced live next-period figures if it was ever run twice.
+   * It writes the composite id (accountId_periodId) so the carried record is
+   * reachable via getByAccountAndPeriod.
    */
   async carryForward(closedPeriodId: string, nextPeriodId: string): Promise<void> {
     const closedBalances = await this.getByPeriod(closedPeriodId);
@@ -178,24 +182,29 @@ export class AccountBalanceService extends BaseService<AccountBalance> {
       const closingDebit = bal.closingDebit;
       const closingCredit = bal.closingCredit;
 
-      // Use createWithId so the composite balance id (accountId_periodId) is
-      // honored — a plain create() would assign an auto id and the carried
-      // balance could never be looked up via getByAccountAndPeriod.
-      await this.createWithId(balanceId, {
-        id: balanceId,
-        accountId: bal.accountId,
-        accountCode: bal.accountCode,
-        accountName: bal.accountName,
-        periodId: nextPeriodId,
-        openingDebit: closingDebit,
-        openingCredit: closingCredit,
-        periodDebit: 0,
-        periodCredit: 0,
-        closingDebit,
-        closingCredit,
-        netBalance: closingDebit - closingCredit,
-        balanceSide: (closingDebit - closingCredit) >= 0 ? 'debit' : 'credit',
-      } as unknown as Partial<AccountBalance> & Record<string, unknown>);
+      await runBusinessTransaction({
+        operation: async (ctx) => {
+          const ref = ctx.docRef(COLLECTIONS.ACCOUNT_BALANCES, balanceId);
+          const snap = await ctx.get(ref);
+          // Already carried (or already has movement): leave it untouched.
+          if (snap.exists()) return;
+          ctx.set(ref, {
+            id: balanceId,
+            accountId: bal.accountId,
+            accountCode: bal.accountCode,
+            accountName: bal.accountName,
+            periodId: nextPeriodId,
+            openingDebit: closingDebit,
+            openingCredit: closingCredit,
+            periodDebit: 0,
+            periodCredit: 0,
+            closingDebit,
+            closingCredit,
+            netBalance: closingDebit - closingCredit,
+            balanceSide: (closingDebit - closingCredit) >= 0 ? 'debit' : 'credit',
+          });
+        },
+      });
     }
   }
 
@@ -213,20 +222,42 @@ export class AccountBalanceService extends BaseService<AccountBalance> {
     return this.getById(balanceId);
   }
 
+  /**
+   * Fiscal period start (epoch millis) by period id.
+   *
+   * `periodId` is a Firestore auto-id, NOT a chronological key, so ordering or
+   * range-filtering balances by it (as this service used to) is meaningless.
+   * Read through a local BaseService rather than FiscalPeriodService: the latter
+   * imports JournalService -> AccountingService -> this service, and importing it
+   * here would close that cycle.
+   */
+  private async periodStartMillis(): Promise<Map<string, number>> {
+    const periods = await new BaseService<FiscalPeriod>(COLLECTIONS.FISCAL_PERIODS).getAll();
+    const map = new Map<string, number>();
+    for (const period of periods) {
+      const ms = tryToMillis(period.startDate);
+      if (ms !== null) map.set(period.id, ms);
+    }
+    return map;
+  }
+
   /** Get the latest period with a balance for a given account. */
   async getLatestBalance(accountId: string): Promise<AccountBalance | null> {
-    const balances = await this.query({
-      constraints: [where('accountId', '==', accountId)],
-      orderByField: 'periodId',
-      orderDirection: 'desc',
-      limitCount: 1,
-    });
+    const balances = await this.query({ constraints: [where('accountId', '==', accountId)] });
+    if (balances.length === 0) return null;
+    const chronology = await this.periodStartMillis();
+    balances.sort(
+      (a, b) => (chronology.get(b.periodId) ?? 0) - (chronology.get(a.periodId) ?? 0)
+        || b.periodId.localeCompare(a.periodId),
+    );
     return balances[0] ?? null;
   }
 
   /**
    * Compute the running balance for an account across multiple periods.
    * Useful for general ledger reports spanning multiple periods.
+   *
+   * Periods are compared by their START DATE, not by their auto-generated id.
    */
   async getRunningBalance(accountId: string, upToPeriodId: string): Promise<{
     totalDebit: number;
@@ -234,17 +265,19 @@ export class AccountBalanceService extends BaseService<AccountBalance> {
     netBalance: number;
     balanceSide: 'debit' | 'credit';
   }> {
-    const balances = await this.query({
-      constraints: [
-        where('accountId', '==', accountId),
-        where('periodId', '<=', upToPeriodId),
-      ],
-      orderByField: 'periodId',
-    });
+    const chronology = await this.periodStartMillis();
+    const cutoff = chronology.get(upToPeriodId);
+    const balances = await this.query({ constraints: [where('accountId', '==', accountId)] });
+
+    const included = cutoff === undefined
+      // Unknown period id: keep the old lexical behaviour rather than silently
+      // dropping every balance.
+      ? balances.filter((b) => b.periodId <= upToPeriodId)
+      : balances.filter((b) => (chronology.get(b.periodId) ?? 0) <= cutoff);
 
     let totalDebit = 0;
     let totalCredit = 0;
-    for (const b of balances) {
+    for (const b of included) {
       totalDebit += b.periodDebit;
       totalCredit += b.periodCredit;
     }

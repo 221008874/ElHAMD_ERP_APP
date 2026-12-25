@@ -22,6 +22,8 @@ export const COLLECTIONS = {
   WORK_CENTERS: 'work_centers',
   PRODUCTION_ROUTINGS: 'production_routings',
   PRODUCTION_STAGES: 'production_stages',
+  PRODUCTION_LOTS: 'production_lots',
+  PRODUCTION_RESERVATIONS: 'production_reservations',
   MRP_RUNS: 'mrp_runs',
   MRP_RESULTS: 'mrp_results',
   MRP_PLANNED_ORDERS: 'mrp_planned_orders',
@@ -45,6 +47,7 @@ export const COLLECTIONS = {
   PURCHASE_RETURNS: 'purchase_returns',
   BOMS: 'boms',
   BOM_ACTIVATION_CLAIMS: 'bom_activation_claims',
+  ROUTING_ACTIVATION_CLAIMS: 'routing_activation_claims',
   PRODUCTION_ORDERS: 'production_orders',
   QUOTATIONS: 'quotations',
   SALES_ORDERS: 'sales_orders',
@@ -79,4 +82,6 @@ export const COLLECTIONS = {
   EMPLOYEES: 'employees',
   EMPLOYEE_ATTENDANCE: 'employee_attendance',
   PAYROLL_RUNS: 'payroll_runs',
+  PAYROLL_PERIOD_CLAIMS: 'payroll_period_claims',
+  CRM_LEADS: 'crm_leads',
 } as const;

@@ -1,4 +1,4 @@
-import type { Timestamps } from './common';
+import type { Timestamps, LineItem } from './common';
 import type { BusinessDocumentAudit } from './business_document';
 import type { Timestamp } from 'firebase/firestore';
 
@@ -27,21 +27,12 @@ export type MatchResult = 'matched' | 'price_variance' | 'qty_variance' | 'missi
 /**
  * A single line on a supplier invoice.
  * Links to PO line (via productId + PO reference) and GR line.
+ *
+ * Extends the shared `LineItem` instead of re-declaring its fields; the
+ * invoice-specific matching/reference fields live in the intersection.
  */
-export interface SupplierInvoiceLine {
+export type SupplierInvoiceLine = LineItem & {
   id: string;
-  /** Product reference */
-  productId: string;
-  productCode: string;
-  productName: string;
-  /** Unit of measure */
-  unit: string;
-  /** Quantity on invoice */
-  quantity: number;
-  /** Unit price on invoice */
-  unitPrice: number;
-  /** Line total (qty × unitPrice) */
-  totalPrice: number;
   /** Tax amount for this line */
   taxAmount?: number;
   /**
@@ -71,7 +62,7 @@ export interface SupplierInvoiceLine {
   varianceNotes?: string;
   /** Optional description */
   description?: string;
-}
+};
 
 /**
  * Supplier Invoice - the financial document from supplier requesting payment.
@@ -105,6 +96,14 @@ export interface SupplierInvoice extends Timestamps, BusinessDocumentAudit {
    * transaction as the revaluation journal entry. Absent == 0.
    */
   revaluedBaseAmount?: number;
+  /**
+   * The `balance` the stored `revaluedBaseAmount` was computed for.
+   *
+   * The uplift is scaled by `balance / revaluedBalance` once the invoice is
+   * partly settled, so the carrying value never credits an uplift on units
+   * that no longer exist. Absent on invoices revalued before this field.
+   */
+  revaluedBalance?: number;
   /** Payment terms (e.g., "Net 30", "2/10 Net 30") */
   paymentTerms?: string;
   /** Reference Purchase Order */

@@ -1,4 +1,4 @@
-import { where } from 'firebase/firestore';
+import { documentId, where } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { AuthorizationService } from './AuthorizationService';
 import { COLLECTIONS } from '../constants/collections';
@@ -10,6 +10,7 @@ import {
   ATTENDANCE_STATUSES,
   attendanceDocId,
   dateKey,
+  isWorkingDay,
   type AttendanceDayResult,
   type AttendanceEntryInput,
   type AttendanceStatus,
@@ -24,6 +25,15 @@ import {
  * atomic, and the caller is told how many chunks the day needed.
  */
 const CHUNK_SIZE = 20;
+
+/**
+ * How far back the pending-day scan looks: one payroll month.
+ *
+ * The scan is one existence probe per WORKING day (at most one document read
+ * each), so a 31-day window costs at most ~23 reads and can never grow with
+ * headcount. A month matches the period payroll consumes attendance for.
+ */
+export const PENDING_ATTENDANCE_LOOKBACK_DAYS = 31;
 
 function assertValidStatus(status: unknown): asserts status is AttendanceStatus {
   if (!ATTENDANCE_STATUSES.includes(status as AttendanceStatus)) {
@@ -42,6 +52,11 @@ function assertValidHours(value: unknown, label: string): void {
 function startOfToday(): Date {
   const now = new Date();
   return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+/** Calendar-day arithmetic on LOCAL midnights (new Date(y, m, d + n)). */
+function addDays(date: Date, days: number): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 }
 
 export class AttendanceService extends BaseEntityService<EmployeeAttendance> {
@@ -71,11 +86,84 @@ export class AttendanceService extends BaseEntityService<EmployeeAttendance> {
     });
   }
 
+  /**
+   * Whether ANY attendance was ever filed for a day.
+   *
+   * One bounded existence probe (`limit(1)`), not a day read: the caller only
+   * needs "saved or not", and a day sheet at a 150-person factory would
+   * otherwise be 150 documents per checked day.
+   */
+  async hasRecordsForDate(date: Date): Promise<boolean> {
+    const rows = await this.query({
+      constraints: [where('date', '==', dateKey(date))],
+      limitCount: 1,
+    });
+    return rows.length > 0;
+  }
+
+  /**
+   * Working days in the lookback window with NO attendance at all, oldest
+   * first, as `YYYY-MM-DD` keys.
+   *
+   * A day is "pending" when nothing was saved for it. It deliberately does not
+   * count TODAY: today is still savable and is reported separately by the
+   * page's warning. Friday/Saturday are skipped because the factory week is
+   * Sunday–Thursday (`isWorkingDay`).
+   *
+   * Partially-saved days are treated as saved: detecting a half-filled day
+   * would require reading every employee's record for it. Opening the day
+   * sheet still shows every employee (defaulting to حاضر) so the user can
+   * verify and re-save it.
+   */
+  async listPendingWorkingDays(options: { from?: Date; to?: Date } = {}): Promise<string[]> {
+    const yesterday = addDays(startOfToday(), -1);
+    const requestedEnd = options.to
+      ? new Date(options.to.getFullYear(), options.to.getMonth(), options.to.getDate())
+      : yesterday;
+    // Pending means "a day that already passed": never today or the future.
+    const end = requestedEnd.getTime() < yesterday.getTime() ? requestedEnd : yesterday;
+    const start = options.from
+      ? new Date(options.from.getFullYear(), options.from.getMonth(), options.from.getDate())
+      : addDays(end, -(PENDING_ATTENDANCE_LOOKBACK_DAYS - 1));
+    if (end.getTime() < start.getTime()) return [];
+
+    const candidates: Date[] = [];
+    for (let cursor = start; cursor.getTime() <= end.getTime(); cursor = addDays(cursor, 1)) {
+      if (isWorkingDay(cursor)) candidates.push(cursor);
+    }
+
+    // Existence probes run in parallel; each resolves to at most one document.
+    const saved = await Promise.all(candidates.map((date) => this.hasRecordsForDate(date)));
+    return candidates.filter((_, index) => !saved[index]).map(dateKey);
+  }
+
   /** Absent / present counts for a period — the shape payroll will consume. */
   async summariseForEmployee(employeeId: string, from: Date, to: Date): Promise<Record<AttendanceStatus, number>> {
-    const rows = (await this.listForRange(from, to)).filter((row) => row.employeeId === employeeId);
+    // The document id is `<employeeId>_<YYYY-MM-DD>`, so the employee's period is
+    // ONE range on the document id. That is a single-field (__name__) range, served
+    // by Firestore's automatic index, unlike `employeeId ==` paired with a `date`
+    // range, which would need an undeployed composite. The previous version read
+    // the whole company's month and filtered in the browser.
+    const start = `${employeeId}_${dateKey(from)}`;
+    const end = `${employeeId}_${dateKey(to)}\uf8ff`;
+    // One document per employee-day is structural (the id carries the date), so
+    // the inclusive day span is an exact upper bound - the limit can never
+    // truncate. It also keeps this read out of the "unbounded" ratchet bucket.
+    // UTC fields are used for the difference so a DST transition cannot skew it.
+    const daySpan = Math.max(1, Math.round(
+      (Date.UTC(to.getFullYear(), to.getMonth(), to.getDate())
+        - Date.UTC(from.getFullYear(), from.getMonth(), from.getDate())) / 86_400_000,
+    ) + 1);
+    const rows = await this.query({
+      constraints: [
+        where(documentId(), '>=', start),
+        where(documentId(), '<=', end),
+      ],
+      limitCount: daySpan,
+    });
     const counts: Record<AttendanceStatus, number> = { present: 0, absent: 0, leave: 0, holiday: 0 };
     for (const row of rows) {
+      if (row.employeeId !== employeeId) continue;
       if (ATTENDANCE_STATUSES.includes(row.status)) counts[row.status] += 1;
     }
     return counts;
@@ -95,6 +183,7 @@ export class AttendanceService extends BaseEntityService<EmployeeAttendance> {
     userEmail: string,
   ): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.HR_WRITE);
+    await this.assertNotFuture(date);
     this.assertEntriesValid([input]);
     await this.assertEmployeesArePayrollEligible([input.employeeId]);
 
@@ -104,18 +193,10 @@ export class AttendanceService extends BaseEntityService<EmployeeAttendance> {
         const ref = ctx.docRef(this.collectionName, id);
         const snapshot = await ctx.get(ref);
         const existed = snapshot.exists();
-        const before = existed ? { id: snapshot.id, ...snapshot.data() } : null;
-        ctx.set(ref, {
-          employeeId: input.employeeId,
-          date: dateKey(date),
-          status: input.status,
-          workedHours: input.workedHours ?? null,
-          overtimeHours: input.overtimeHours ?? null,
-          notes: input.notes ?? null,
-          corrected: existed,
-          isActive: true,
-          deletedAt: null,
-        });
+        const before: { id: string; createdAt?: unknown; createdBy?: unknown } | null = existed
+          ? { id: snapshot.id, ...snapshot.data() }
+          : null;
+        ctx.set(ref, this.attendancePayload(date, input, before));
         return { before, after: { id, employeeId: input.employeeId, status: input.status } };
       },
       audit: {
@@ -148,6 +229,7 @@ export class AttendanceService extends BaseEntityService<EmployeeAttendance> {
     userEmail: string,
   ): Promise<AttendanceDayResult> {
     await AuthorizationService.requirePermission(Permissions.HR_WRITE);
+    await this.assertNotFuture(date);
     const unique = this.dedupeEntries(entries);
     this.assertEntriesValid(unique);
     await this.assertEmployeesArePayrollEligible(unique.map((entry) => entry.employeeId));
@@ -161,34 +243,28 @@ export class AttendanceService extends BaseEntityService<EmployeeAttendance> {
      * only. So the "did this day already have a record?" question is answered by
      * ONE read before any write, rather than a read inside the batch.
      *
-     * Correctness does not depend on it: every write is a `set` on a
-     * deterministic id, so this is an upsert whether or not the set is accurate.
-     * Only the informational `corrected` flag and the reported count depend on it,
-     * and the worst a concurrent writer can do is make that flag stale.
+     * Correctness of the upsert does not depend on it: every write is a `set`
+     * on a deterministic id. The snapshot is also what lets a correction keep
+     * the stored `createdAt`/`createdBy` (the update rule requires them
+     * unchanged), and it feeds the informational `corrected` flag. The worst a
+     * concurrent writer can do is make that flag stale.
      */
-    const existingIds = new Set((await this.listForDate(date)).map((row) => row.id));
+    const existingById = new Map((await this.listForDate(date)).map((row) => [row.id, row]));
 
     for (let index = 0; index < unique.length; index += CHUNK_SIZE) {
       const chunk = unique.slice(index, index + CHUNK_SIZE);
       const chunkCorrections = chunk.filter((entry) =>
-        existingIds.has(attendanceDocId(entry.employeeId, date)),
+        existingById.has(attendanceDocId(entry.employeeId, date)),
       ).length;
 
       await runBusinessBatch({
         operation: async (ctx) => {
           for (const entry of chunk) {
             const id = attendanceDocId(entry.employeeId, date);
-            ctx.set(ctx.docRef(this.collectionName, id), {
-              employeeId: entry.employeeId,
-              date: dateKey(date),
-              status: entry.status,
-              workedHours: entry.workedHours ?? null,
-              overtimeHours: entry.overtimeHours ?? null,
-              notes: entry.notes ?? null,
-              corrected: existingIds.has(id),
-              isActive: true,
-              deletedAt: null,
-            });
+            ctx.set(
+              ctx.docRef(this.collectionName, id),
+              this.attendancePayload(date, entry, existingById.get(id) ?? null),
+            );
           }
           return chunkCorrections;
         },
@@ -206,6 +282,41 @@ export class AttendanceService extends BaseEntityService<EmployeeAttendance> {
     }
 
     return { written, corrected };
+  }
+
+  /**
+   * The document body for one employee-day.
+   *
+   * Two rules-driven details, both of which made a save fail with a bare
+   * "Missing or insufficient permissions":
+   *
+   * - `notes` is OMITTED when empty. `firestore.rules` validates it as an
+   *   optional STRING (`validOptionalString`), so a present `null` is refused.
+   *   (`workedHours`/`overtimeHours` stay null: the attendance schema allows
+   *   null for those explicitly.)
+   * - `createdAt`/`createdBy` are carried over verbatim when correcting an
+   *   existing record. A `set` replaces the whole document and the update rule
+   *   requires both to equal the stored values, so re-stamping them would deny
+   *   every re-save of a day.
+   */
+  private attendancePayload(
+    date: Date,
+    entry: AttendanceEntryInput,
+    existing: { createdAt?: unknown; createdBy?: unknown } | null,
+  ): Record<string, unknown> {
+    return {
+      employeeId: entry.employeeId,
+      date: dateKey(date),
+      status: entry.status,
+      workedHours: entry.workedHours ?? null,
+      overtimeHours: entry.overtimeHours ?? null,
+      ...(entry.notes ? { notes: entry.notes } : {}),
+      corrected: existing !== null,
+      isActive: true,
+      deletedAt: null,
+      ...(existing?.createdAt !== undefined ? { createdAt: existing.createdAt } : {}),
+      ...(existing?.createdBy !== undefined ? { createdBy: existing.createdBy } : {}),
+    };
   }
 
   /** One row per employee: the last duplicate wins, matching the visible sheet. */
@@ -237,9 +348,12 @@ export class AttendanceService extends BaseEntityService<EmployeeAttendance> {
    */
   private async assertEmployeesArePayrollEligible(employeeIds: string[]): Promise<void> {
     const ids = [...new Set(employeeIds)];
+    // One round-trip instead of N sequential reads on a 60-person day sheet.
+    const reads = await Promise.all(
+      ids.map(async (id) => ({ id, employee: await employeesService.getById(id) })),
+    );
     const missing: string[] = [];
-    for (const id of ids) {
-      const employee = await employeesService.getById(id);
+    for (const { id, employee } of reads) {
       if (!employee) {
         missing.push(id);
         continue;

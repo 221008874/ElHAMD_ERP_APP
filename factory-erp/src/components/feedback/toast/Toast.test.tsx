@@ -1,4 +1,4 @@
-import { render, screen, cleanup, fireEvent, act, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act, waitFor, within } from '@testing-library/react';
 import { axe, toHaveNoViolations } from 'jest-axe';
 import { ToastProvider, useToast } from './Toast';
 import { SURFACE_ERROR_EVENT } from '../../../lib/surfaceError';
@@ -73,6 +73,47 @@ describe('Toast accessibility', () => {
     renderWithProvider();
     fireEvent.click(screen.getByRole('button', { name: 'إظهار تنبيه' }));
     expect(screen.getByRole('status')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(4400);
+    });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  test('hovering a toast pauses auto-dismiss, leaving resumes it', () => {
+    vi.useFakeTimers();
+    renderWithProvider();
+    fireEvent.click(screen.getByRole('button', { name: 'إظهار تنبيه' }));
+    const toast = screen.getByRole('status');
+
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    fireEvent.mouseEnter(toast);
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByRole('status')).toBeInTheDocument();
+
+    fireEvent.mouseLeave(toast);
+    act(() => {
+      vi.advanceTimersByTime(4400);
+    });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  test('focusing the dismiss button pauses auto-dismiss too', () => {
+    vi.useFakeTimers();
+    renderWithProvider();
+    fireEvent.click(screen.getByRole('button', { name: 'إظهار تنبيه' }));
+    const dismiss = screen.getByRole('button', { name: 'إغلاق التنبيه' });
+
+    fireEvent.focus(dismiss);
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByRole('status')).toBeInTheDocument();
+
+    fireEvent.blur(dismiss);
     act(() => {
       vi.advanceTimersByTime(4400);
     });
@@ -182,6 +223,58 @@ describe('Error localisation', () => {
     renderWithProvider();
     fireEvent.click(screen.getByRole('button', { name: 'إظهار تنبيه' }));
     expect(await screen.findByRole('status')).toHaveTextContent('تم الحفظ بنجاح');
+  });
+
+  test('a refusal that names a prerequisite also links to the page that fixes it', async () => {
+    render(
+      <ToastProvider>
+        <RawErrorTrigger message="Auto-posting is disabled. Enable in Accounting Settings." />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'إظهار خطأ' }));
+
+    const alert = await screen.findByRole('alert');
+    // No Router in this test: the link degrades to a plain anchor, same target.
+    const link = within(alert).getByRole('link', { name: 'فتح إعدادات المحاسبة' });
+    expect(link).toHaveAttribute('href', '/accounting/settings');
+  });
+
+  test('a message with no clear destination gets no link', async () => {
+    render(
+      <ToastProvider>
+        <RawErrorTrigger message="Produced quantity must be positive" />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'إظهار خطأ' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).queryByRole('link')).toBeNull();
+  });
+
+  test('an actionable toast is visible in the theme colour and lives long enough to click', () => {
+    vi.useFakeTimers();
+    render(
+      <ToastProvider>
+        <RawErrorTrigger message="Auto-posting is disabled." />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'إظهار خطأ' }));
+
+    const alert = screen.getByRole('alert');
+    const link = within(alert).getByRole('link', { name: 'فتح إعدادات المحاسبة' });
+    // Painted in the theme's primary colour (plus dark variant), not the red the
+    // surrounding error text inherits.
+    expect(link.className).toContain('text-light-primary');
+    expect(link.className).toContain('dark:text-dark-primary');
+
+    // Past the 4s a plain notice gets...
+    act(() => { vi.advanceTimersByTime(4400); });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+
+    // ...and gone after its own 15s (+ the 300ms exit).
+    act(() => { vi.advanceTimersByTime(11_000); });
+    act(() => { vi.advanceTimersByTime(400); });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 

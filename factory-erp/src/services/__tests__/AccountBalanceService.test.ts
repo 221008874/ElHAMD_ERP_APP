@@ -149,6 +149,35 @@ vi.mock('firebase/firestore', () => {
         commit: async () => { ops.forEach(op => op()); },
       };
     }),
+    runTransaction: vi.fn(async (_db: unknown, fn: (tx: Record<string, unknown>) => Promise<unknown>) => {
+      const ops: (() => void)[] = [];
+      const transaction = {
+        get: vi.fn(async (ref: { col: string; id: string }) => {
+          const d = mockStore.data[ref.col]?.[ref.id];
+          if (!d) return { id: ref.id, exists: () => false, data: () => undefined };
+          return { id: ref.id, exists: () => true, data: () => ({ ...d }) };
+        }),
+        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          ops.push(() => {
+            if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+            mockStore.data[ref.col]![ref.id] = { ...data };
+          });
+        },
+        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          ops.push(() => {
+            if (mockStore.data[ref.col]?.[ref.id]) {
+              mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data };
+            }
+          });
+        },
+        delete: (ref: { col: string; id: string }) => {
+          ops.push(() => { delete mockStore.data[ref.col]?.[ref.id]; });
+        },
+      };
+      const result = await fn(transaction);
+      ops.forEach(op => op());
+      return result;
+    }),
   };
 });
 
@@ -583,6 +612,29 @@ describe('AccountBalanceService', () => {
       expect(next!.periodCredit).toBe(0);
       expect(next!.closingDebit).toBe(1500);
       expect(next!.netBalance).toBe(1500);
+    });
+
+    it('never overwrites a balance the next period already has (idempotent)', async () => {
+      seedBalance('acc-1_period-1', {
+        accountId: 'acc-1', accountCode: '1110', periodId: 'period-1',
+        openingDebit: 1000, openingCredit: 0,
+        periodDebit: 500, periodCredit: 0,
+        closingDebit: 1500, closingCredit: 0, netBalance: 1500,
+      });
+      // The next period already carries live figures (e.g. a posting after a
+      // first carry-forward): a blind setDoc would wipe them.
+      seedBalance('acc-1_period-2', {
+        accountId: 'acc-1', accountCode: '1110', periodId: 'period-2',
+        openingDebit: 1500, openingCredit: 0,
+        periodDebit: 250, periodCredit: 0,
+        closingDebit: 1750, closingCredit: 0, netBalance: 1750,
+      });
+
+      await service.carryForward('period-1', 'period-2');
+
+      const next = await service.getByAccountAndPeriod('acc-1', 'period-2');
+      expect(next!.periodDebit).toBe(250);
+      expect(next!.closingDebit).toBe(1750);
     });
   });
 });

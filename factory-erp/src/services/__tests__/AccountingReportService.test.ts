@@ -52,7 +52,10 @@ vi.mock('firebase/firestore', () => {
       return { id: name, col: name, collectionName: name };
     },
     doc: vi.fn((first: unknown, _second?: string, third?: string) => {
-      if (third !== undefined) return { col: third, id: genId() };
+      // Real SDK: doc(db, path, id) -> a reference to that exact document.
+      // (The previous mock swapped the last two arguments, so every getById()
+      // read a random id and could never find a seeded document.)
+      if (third !== undefined) return { col: _second, id: third };
       return { col: (first as { collectionName?: string; id: string }).collectionName ?? (first as { id: string }).id, id: genId() };
     }),
     getDocs: vi.fn(async (q: unknown) => {
@@ -80,7 +83,11 @@ vi.mock('firebase/firestore', () => {
     updateDoc: vi.fn(async () => {}),
     setDoc: vi.fn(async () => {}),
     deleteDoc: vi.fn(async () => {}),
-    getDoc: vi.fn(async () => ({ id: '', exists: () => false, data: () => undefined })),
+    getDoc: vi.fn(async (ref: { col: string; id: string }) => {
+      const d = mockStore.data[ref.col]?.[ref.id];
+      if (!d) return { id: ref.id, exists: () => false, data: () => undefined };
+      return { id: ref.id, exists: () => true, data: () => ({ ...d }) };
+    }),
     query: vi.fn((colRef: { id: string }, ...constraints: unknown[]) => {
       const parsed: { field: string; op: string; value: unknown }[] = [];
       for (const c of constraints) {
@@ -300,8 +307,92 @@ describe('AccountingReportService — metadata-driven classification (non-standa
     expect(report.netCashChange).toBe(1900);
   });
 
-  it('Inventory Valuation selects only accounts tagged isInventory', async () => {
+  it('Cash Flow measures real cash movements when cash/bank accounts are configured', async () => {
+    // Cash and bank are configured, so the report follows the cash legs.
+    mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
+      default: {
+        id: 'default',
+        currency: 'EGP',
+        defaultCashAccountId: 'acc-cash',
+        defaultBankAccountId: 'acc-bank',
+      },
+    };
+    seedAccount({ id: 'acc-bank', code: 'BANK-1', name: 'Bank', accountType: 'asset', level: 3, isGroup: false, isActive: true, allowPosting: true, category: 'current_asset' } as Account);
+
+    // 1. Credit sale: no cash touched.
     seedEntry([
+      { accountId: 'acc-ar', accountCode: 'RECV', accountName: 'Receivables', debit: 100, credit: 0 },
+      { accountId: 'acc-rev', accountCode: 'REV1', accountName: 'Sales Revenue', debit: 0, credit: 100 },
+    ], '2026-06-01');
+    // 2. Collection of that receivable: cash in.
+    seedEntry([
+      { accountId: 'acc-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 100, credit: 0 },
+      { accountId: 'acc-ar', accountCode: 'RECV', accountName: 'Receivables', debit: 0, credit: 100 },
+    ], '2026-06-02');
+    // 3. Cash sale: cash in.
+    seedEntry([
+      { accountId: 'acc-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 50, credit: 0 },
+      { accountId: 'acc-rev', accountCode: 'REV1', accountName: 'Sales Revenue', debit: 0, credit: 50 },
+    ], '2026-06-03');
+    // 4. Supplier payment: cash out.
+    seedEntry([
+      { accountId: 'acc-ap', accountCode: 'PAY', accountName: 'Payables', debit: 30, credit: 0 },
+      { accountId: 'acc-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 0, credit: 30 },
+    ], '2026-06-04');
+    // 5. Equipment bought for cash: investing.
+    seedEntry([
+      { accountId: 'acc-fixed', accountCode: 'FIX-A', accountName: 'Fixed Assets', debit: 200, credit: 0 },
+      { accountId: 'acc-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 0, credit: 200 },
+    ], '2026-06-05');
+    // 6. Loan received: financing.
+    seedEntry([
+      { accountId: 'acc-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 500, credit: 0 },
+      { accountId: 'acc-loan', accountCode: 'LOAN9', accountName: 'Long-Term Loan', debit: 0, credit: 500 },
+    ], '2026-06-06');
+    // 7. Cash -> bank transfer: no net cash movement, excluded.
+    seedEntry([
+      { accountId: 'acc-bank', accountCode: 'BANK-1', accountName: 'Bank', debit: 20, credit: 0 },
+      { accountId: 'acc-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 0, credit: 20 },
+    ], '2026-06-07');
+
+    const report = await accountingReportService.getCashFlow(D('2026-06-01'), D('2026-06-30'));
+
+    // The receivable is collected ONCE: no revenue+AR double count, and the
+    // credit sale itself contributes nothing until cash moves. Inflows are
+    // attributed to the COUNTERPART accounts that caused the cash.
+    expect(report.operatingInflows.map((l) => l.accountCode).sort()).toEqual(['RECV', 'REV1']);
+    expect(report.totalOperatingInflows).toBe(150);
+    expect(report.operatingOutflows.map((l) => l.accountCode)).toEqual(['PAY']);
+    expect(report.totalOperatingOutflows).toBe(30);
+    expect(report.netOperatingCashFlow).toBe(120);
+
+    expect(report.totalInvestingOutflows).toBe(200);
+    expect(report.netInvestingCashFlow).toBe(-200);
+    expect(report.totalFinancingInflows).toBe(500);
+    expect(report.netFinancingCashFlow).toBe(500);
+
+    // Reconciles to the actual cash movement: +100 +50 -30 -200 +500.
+    expect(report.netCashChange).toBe(420);
+  });
+
+  it('does not double count an account whose type and category disagree', async () => {
+    // A revenue account explicitly classified as OTHER income used to appear
+    // in BOTH the revenue section (accountType filter) and the other-income
+    // section (category filter), counting the same amount twice in net income.
+    seedAccount({ id: 'acc-misc', code: 'OI-REV', name: 'Misc Income', accountType: 'revenue', level: 3, isGroup: false, isActive: true, allowPosting: true, category: 'other_income' } as Account);
+    seedEntry([
+      { accountId: 'acc-misc', accountCode: 'OI-REV', accountName: 'Misc Income', debit: 0, credit: 400 },
+    ]);
+
+    const report = await accountingReportService.getIncomeStatement(D('2026-06-01'), D('2026-06-30'));
+
+    expect(report.revenue.map((l) => l.accountCode)).not.toContain('OI-REV');
+    expect(report.otherIncome.map((l) => l.accountCode)).toContain('OI-REV');
+    expect(report.totalOtherIncome).toBe(400);
+    expect(report.netIncome).toBe(400);
+  });
+
+  it('Inventory Valuation selects only accounts tagged isInventory', async () => {    seedEntry([
       { accountId: 'acc-inv', accountCode: 'INVX', accountName: 'Inventory', debit: 300, credit: 0 },
     ]);
 
@@ -332,8 +423,28 @@ describe('AccountingReportService — metadata-driven classification (non-standa
     expect(rows).toHaveLength(2000);
   });
 
-  it('General Ledger is not truncated for small ranges (WI-5)', async () => {
+  it('General Ledger carries the opening balance from before the range', async () => {
+    // May movement establishes a 100 debit balance before the June window.
     seedEntry([
+      { accountId: 'acc-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 100, credit: 0 },
+      { accountId: 'acc-ap', accountCode: 'PAY', accountName: 'Payables', debit: 0, credit: 100 },
+    ], '2026-05-01');
+    seedEntry([
+      { accountId: 'acc-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 50, credit: 0 },
+      { accountId: 'acc-ap', accountCode: 'PAY', accountName: 'Payables', debit: 0, credit: 50 },
+    ], '2026-06-05');
+
+    const { rows } = await accountingReportService.getGeneralLedger(D('2026-06-01'), D('2026-06-30'));
+
+    // Only June rows are shown...
+    expect(rows).toHaveLength(2);
+    // ...but the balance is the account's real running balance (100 + 50), not
+    // a window-local 50.
+    const cashRow = rows.find((r) => r.accountCode === 'CA-1')!;
+    expect(cashRow.balance).toBe(150);
+  });
+
+  it('General Ledger is not truncated for small ranges (WI-5)', async () => {    seedEntry([
       { accountId: 'acc-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 100, credit: 0 },
       { accountId: 'acc-ap', accountCode: 'PAY', accountName: 'Payables', debit: 0, credit: 100 },
     ]);

@@ -39,33 +39,37 @@ describe('bomCostSheet: factory mix-sheet math', () => {
     expect(byId.get('peanut')!.lineTotal).toBe(0);
   });
 
-  test('shares = qty ÷ batch qty, summing to 100 (sheet column النسبة)', () => {
+  test('shares = qty ÷ Σ quantities, only because every line is in the same unit', () => {
     const sheet = computeCostSheet(MIX_3);
+    expect(sheet.totals.uniformUnits).toBe(true);
+    expect(sheet.totals.commonUnit).toBe('kg');
     const byId = new Map(sheet.rows.map((r) => [r.productId, r]));
-    expect(r1(byId.get('sugar')!.sharePct)).toBe(47.9);
-    expect(r1(byId.get('oil')!.sharePct)).toBe(30.4);
-    expect(r1(byId.get('mal')!.sharePct)).toBe(3.2);
-    const sum = sheet.rows.reduce((s, r) => s + r.sharePct, 0);
+    expect(r1(byId.get('sugar')!.sharePct!)).toBe(47.9);
+    expect(r1(byId.get('oil')!.sharePct!)).toBe(30.4);
+    expect(r1(byId.get('mal')!.sharePct!)).toBe(3.2);
+    const sum = sheet.rows.reduce((s, r) => s + (r.sharePct ?? 0), 0);
     expect(sum).toBeCloseTo(100, 9);
   });
 
-  test('batch totals match the sheet footer (469.8 / 35363.5)', () => {
+  test('unit-cost totals: material cost and the cost of ONE production unit', () => {
     const { totals } = computeCostSheet(MIX_3);
     expect(r2(totals.totalQty)).toBe(469.8);
     expect(r2(totals.totalCost)).toBe(35363.5);
-    expect(r2(totals.costPerUnit!)).toBe(75.27);
+    // The BOM is the recipe for one output unit, so the per-unit figure is the
+    // BOM total itself - never totalCost ÷ Σ component quantities.
+    expect(totals.materialCostPerProductionUnit).toBe(totals.effectiveTotalCost);
+    expect(r2(totals.materialCostPerProductionUnit)).toBe(35363.5);
   });
 
-  test('per-pack cost for a 0.2kg pack (sheet column سعر العبوة)', () => {
-    // NOTE: the sheet's own footer cell (15.054074013) disagrees with its
-    // column sum (15.0547) — a stale/manual cell. The column sum, i.e.
-    // batchCost × pack ÷ batchQty, is authoritative and is asserted here.
-    const sheet = computeCostSheet(MIX_3, { packageSize: 0.2 });
-    expect(r2(sheet.totals.costPerPack!)).toBe(15.05);
-    expect(sheet.totals.costPerPack!).toBeCloseTo((35363.5 * 0.2) / 469.8, 9);
+  test('per-pack cost = per-production-unit cost × package size (in product units)', () => {
+    // packageSize is stored in the finished product's unit (0.2 kg per pack),
+    // so a pack costs 0.2 of one production unit.
+    const sheet = computeCostSheet(MIX_3, { packageSize: 0.2, productionUnit: 'kg' });
+    expect(r2(sheet.totals.costPerPack!)).toBe(7072.7);
+    expect(sheet.totals.costPerPack!).toBeCloseTo(sheet.totals.materialCostPerProductionUnit * 0.2, 9);
     const byId = new Map(sheet.rows.map((r) => [r.productId, r]));
-    expect(byId.get('sugar')!.packShare!).toBeCloseTo(2.394636015, 6);
-    expect(byId.get('oil')!.packShare!).toBeCloseTo(6.392081737, 6);
+    expect(byId.get('sugar')!.packShare!).toBeCloseTo(5625 * 0.2, 9);
+    expect(byId.get('oil')!.packShare!).toBeCloseTo(15015 * 0.2, 9);
     const packSum = sheet.rows.reduce((s, r) => s + (r.packShare ?? 0), 0);
     expect(packSum).toBeCloseTo(sheet.totals.costPerPack!, 9);
   });
@@ -73,6 +77,14 @@ describe('bomCostSheet: factory mix-sheet math', () => {
   test('no pack readout without a package size', () => {
     const sheet = computeCostSheet(MIX_3);
     expect(sheet.totals.costPerPack).toBeNull();
+    expect(sheet.rows.every((r) => r.packShare === null)).toBe(true);
+  });
+
+  test('no pack cost without a production unit to interpret the package size', () => {
+    // A package size alone is a number with no unit relationship.
+    const sheet = computeCostSheet(MIX_3, { packageSize: 0.2 });
+    expect(sheet.totals.costPerPack).toBeNull();
+    expect(sheet.totals.packageSize).toBeNull();
     expect(sheet.rows.every((r) => r.packShare === null)).toBe(true);
   });
 
@@ -91,6 +103,8 @@ describe('bomCostSheet: factory mix-sheet math', () => {
     expect(sheet.rows[0]!.effectiveTotal).toBe(1050);
     expect(sheet.totals.totalCost).toBe(1000);
     expect(sheet.totals.effectiveTotalCost).toBe(1050);
+    // The material really issued for one unit includes the waste.
+    expect(sheet.totals.materialCostPerProductionUnit).toBe(1050);
   });
 
   test('empty formula degrades to zeros, never NaN', () => {
@@ -98,8 +112,48 @@ describe('bomCostSheet: factory mix-sheet math', () => {
     expect(sheet.rows).toEqual([]);
     expect(sheet.totals.totalQty).toBe(0);
     expect(sheet.totals.totalCost).toBe(0);
-    expect(sheet.totals.costPerUnit).toBeNull();
+    expect(sheet.totals.materialCostPerProductionUnit).toBe(0);
     expect(sheet.totals.costPerPack).toBeNull();
+    expect(sheet.totals.uniformUnits).toBe(false);
+    expect(sheet.totals.commonUnit).toBeNull();
+  });
+
+  test('mixed units: no share percentage and no top-share highlight', () => {
+    const sheet = computeCostSheet([
+      { productId: 'steel', code: 'S', name: 'صاج', quantity: 2, unit: 'قطعة', unitPrice: 100 },
+      { productId: 'bolt', code: 'B', name: 'مسمار', quantity: 8, unit: 'قطعة', unitPrice: 1 },
+      { productId: 'paint', code: 'P', name: 'دهان', quantity: 0.5, unit: 'كجم', unitPrice: 40 },
+    ]);
+    expect(sheet.totals.uniformUnits).toBe(false);
+    expect(sheet.totals.commonUnit).toBeNull();
+    expect(sheet.rows.every((r) => r.sharePct === null)).toBe(true);
+    expect(sheet.rows.every((r) => !r.isTopShare)).toBe(true);
+    // The per-unit material cost still comes from the priced lines.
+    expect(sheet.totals.materialCostPerProductionUnit).toBe(2 * 100 + 8 * 1 + 0.5 * 40);
+  });
+
+  test('convertible-looking but different unit strings are treated as incompatible', () => {
+    // kg and g are convertible in reality, but this pure function has no
+    // conversion table: equal strings are the only safe test.
+    const sheet = computeCostSheet([
+      { productId: 'a', code: 'A', name: 'A', quantity: 1, unit: 'kg', unitPrice: 10 },
+      { productId: 'b', code: 'B', name: 'B', quantity: 500, unit: 'g', unitPrice: 0.02 },
+    ]);
+    expect(sheet.totals.uniformUnits).toBe(false);
+    expect(sheet.rows.every((r) => r.sharePct === null)).toBe(true);
+  });
+
+  test('pack cost is independent of component-unit uniformity', () => {
+    // The package is measured in PRODUCTION units, so a mixed-unit BOM can
+    // still be packaged meaningfully.
+    const sheet = computeCostSheet(
+      [
+        { productId: 'steel', code: 'S', name: 'صاج', quantity: 2, unit: 'قطعة', unitPrice: 100 },
+        { productId: 'paint', code: 'P', name: 'دهان', quantity: 0.5, unit: 'كجم', unitPrice: 40 },
+      ],
+      { packageSize: 10, productionUnit: 'قطعة' },
+    );
+    expect(sheet.totals.costPerPack).toBe(sheet.totals.materialCostPerProductionUnit * 10);
   });
 
   test('bomItemsToCostInput maps stored BOM items', () => {

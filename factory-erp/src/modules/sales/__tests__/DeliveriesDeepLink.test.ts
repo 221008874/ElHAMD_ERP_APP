@@ -61,6 +61,14 @@ describe('deliveryMatchesSearch (deep-link isolation, display only)', () => {
     expect(deliveryMatchesSearch(other, '   ')).toBe(true);
   });
 
+  it('matches a customer NAME through the resolver (the placeholder promises العميل)', () => {
+    const resolve = (id: string) => (id === 'cust-1' ? 'شركة النور' : 'مؤسسة الفجر');
+    expect(deliveryMatchesSearch(target, 'النور', resolve)).toBe(true);
+    expect(deliveryMatchesSearch(other, 'النور', resolve)).toBe(false);
+    // Without a resolver nothing changes.
+    expect(deliveryMatchesSearch(target, 'النور')).toBe(false);
+  });
+
   it('unrelated terms match nothing', () => {
     expect(deliveryMatchesSearch(target, 'nope-zzz')).toBe(false);
     expect(deliveryMatchesSearch(other, 'nope-zzz')).toBe(false);

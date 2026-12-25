@@ -55,6 +55,16 @@ interface PdfContent {
   alignment?: 'left' | 'right' | 'center' | 'justify';
   margin?: number | [number, number, number, number];
   pageBreak?: 'before' | 'after';
+  /** Table-cell span; the covered cells must still be present (empty). */
+  colSpan?: number;
+  /** QR code node: the payload, rendered as a scannable code. */
+  qr?: string;
+  /** Side length of a QR node, in points. */
+  fit?: number;
+  /** QR error-correction level: L, M, Q or H. */
+  eccLevel?: 'L' | 'M' | 'Q' | 'H';
+  foreground?: string;
+  background?: string;
 }
 
 interface PdfCanvasLine {
@@ -71,8 +81,25 @@ interface PdfTable {
   headerRows?: number;
   widths?: (string | number)[];
   body: PdfContent[][];
-  layout?: string;
+  layout?: string | PdfTableLayout;
   dontBreakRows?: boolean;
+}
+
+/**
+ * Custom table layout. Every member is optional and pdfmake falls back to its
+ * default for the ones that are omitted; `fillColor` receives the row index
+ * (0 = header) and may return null for "no fill".
+ */
+interface PdfTableLayout {
+  hLineWidth?: (rowIndex: number, node: { table: { body: unknown[] } }) => number;
+  vLineWidth?: (columnIndex: number, node: { table: { widths: unknown[] } }) => number;
+  hLineColor?: (rowIndex: number, node: { table: { body: unknown[] } }) => string;
+  vLineColor?: (columnIndex: number, node: { table: { widths: unknown[] } }) => string;
+  paddingLeft?: (columnIndex: number, node: { table: { widths: unknown[] } }) => number;
+  paddingRight?: (columnIndex: number, node: { table: { widths: unknown[] } }) => number;
+  paddingTop?: (rowIndex: number, node: { table: { body: unknown[] } }) => number;
+  paddingBottom?: (rowIndex: number, node: { table: { body: unknown[] } }) => number;
+  fillColor?: (rowIndex: number, node: { table: { body: unknown[] } }, columnIndex?: number) => string | null;
 }
 
 interface PdfDocDefinition {

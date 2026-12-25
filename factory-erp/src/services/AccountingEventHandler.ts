@@ -159,6 +159,20 @@ class AccountingEventHandler {
    * silently marking a document posted without a journal entry.
    */
   async emit(event: AccountingEvent): Promise<string | null> {
+    // Idempotency guard: `emit` is createDraft + postEntry in two transactions,
+    // so a retry after a partial failure (or a crash between them) would post
+    // the same source document a second time. An existing POSTED entry for this
+    // source + event type is returned instead. This narrows the retry window; it
+    // cannot serialise two first-time callers running concurrently -- callers
+    // that must be fully atomic post inside their own transaction (postInvoice,
+    // postPayment, ...) rather than through emit.
+    const existingEntries = await journalService.getEntriesBySource(event.sourceDocumentId);
+    const alreadyPosted = existingEntries.find(
+      (entry) => entry.status === 'posted'
+        && entry.sourceDocumentType === event.eventType.toLowerCase(),
+    );
+    if (alreadyPosted) return alreadyPosted.id;
+
     const resolved = await this.resolveEntry(event);
     if (!resolved) return null;
 
@@ -279,6 +293,8 @@ class AccountingEventHandler {
         return this.purchaseReturn(d, settings, resolveAccount);
       case 'SUPPLIER_INVOICE':
         return this.supplierInvoice(d, settings, resolveAccount);
+      case 'CUSTOMER_INVOICE':
+        return this.customerInvoice(d, settings, resolveAccount);
       case 'CREDIT_NOTE_AP':
         return this.creditNoteAp(d, settings, resolveAccount);
       case 'CREDIT_NOTE_AR':
@@ -305,6 +321,8 @@ class AccountingEventHandler {
         return this.finishedGoodsReceipt(d, settings, resolveAccount);
       case 'PRODUCTION_VARIANCE':
         return this.productionVariance(d, settings, resolveAccount);
+      case 'PRODUCTION_SCRAP':
+        return this.productionScrap(d, settings, resolveAccount);
       case 'ASSET_ACQUISITION':
         return this.assetAcquisition(d, settings, resolveAccount);
       case 'ASSET_DISPOSAL':
@@ -313,14 +331,55 @@ class AccountingEventHandler {
         return this.depreciation(d, settings, resolveAccount);
       case 'PAYROLL_RUN':
         return this.payrollRun(d, settings, resolveAccount);
+      case 'INVENTORY_ADJUSTMENT':
+        return this.inventoryAdjustment(d, settings, resolveAccount);
       default:
         return null;
     }
   }
 
-  // ── Purchase Receipt: Dr Inventory / Cr Accounts Payable ──────────
-  private async purchaseReceipt(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+  // ── Inventory Adjustment: value change from a count or write-off ───
+  //
+  // A stock adjustment changes the VALUE of inventory, so it belongs in the
+  // ledger exactly like a receipt or an issue:
+  //   gain (amount > 0):  Dr Inventory / Cr Inventory Adjustment
+  //   loss (amount < 0):  Dr Inventory Adjustment / Cr Inventory
+  //
+  // Before this existed, approving a stocktake or writing stock off moved
+  // `stock_levels` and `stock_movements` only: the inventory account in the GL
+  // kept its old balance forever and the inventory valuation report drifted from
+  // the physical count with nothing to reconcile it.
+  private async inventoryAdjustment(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
     const invId = s.defaultInventoryAccountId;
+    const adjId = s.defaultInventoryAdjustmentAccountId;
+    if (!invId || !adjId) return null;
+
+    const amount = typeof d.amount === 'number' && Number.isFinite(d.amount) ? d.amount : 0;
+    if (zeroAmount(amount)) return null;
+
+    const invAcc = await r(invId);
+    const adjAcc = await r(adjId);
+    const reference = String(d.reference ?? '');
+    const productName = String(d.productName ?? '');
+    const reason = String(d.reason ?? '');
+    const label = [reference, productName].filter(Boolean).join(' - ');
+    const suffix = reason ? ` (${reason})` : '';
+
+    if (amount > 0) {
+      return [
+        { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: amount, credit: 0, description: `زيادة مخزون ${label}` },
+        { accountId: adjId, accountCode: adjAcc.code, accountName: adjAcc.name, debit: 0, credit: amount, description: `تسوية مخزنية ${label}${suffix}` },
+      ];
+    }
+    const abs = Math.abs(amount);
+    return [
+      { accountId: adjId, accountCode: adjAcc.code, accountName: adjAcc.name, debit: abs, credit: 0, description: `تسوية مخزنية ${label}${suffix}` },
+      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: abs, description: `نقص مخزون ${label}` },
+    ];
+  }
+
+  // ── Purchase Receipt: Dr Inventory / Cr Accounts Payable ──────────
+  private async purchaseReceipt(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {    const invId = s.defaultInventoryAccountId;
     const apId = s.defaultPayablesAccountId;
     if (!invId || !apId) return null;
 
@@ -476,6 +535,73 @@ class AccountingEventHandler {
     return invLines;
   }
 
+  // ── Customer Invoice: Dr AR / Cr Revenue / Cr VAT Output ─────────────────
+  //
+  // The AR-side counterpart of `supplierInvoice`, and the event that makes a
+  // DELIVERY-LESS customer invoice a real accounting document.
+  //
+  // Recognising AR used to be delegated entirely to `SALES_DELIVERY`: a delivery
+  // posted `Dr AR / Cr Revenue`, and `CustomerInvoiceService.postInvoice` merely
+  // LINKED the invoice to that entry. A customer invoice created without a
+  // delivery therefore had no way to reach the ledger at all — it flipped
+  // `draft -> posted` with `postedEntryId` undefined, so revenue, VAT and AR
+  // were never recognised, while AR aging and `assertInvoiceSettleable` both
+  // treated the balance as a real receivable that cash could be banked against.
+  // Trial Balance and AR Aging then disagreed permanently, and the only symptom
+  // was the absence of a "journal entry" link in the details drawer.
+  //
+  // Amounts come from the invoice's OWN computed totals rather than being
+  // re-derived from lines, because `CustomerInvoiceService` is the authority for
+  // `total = subtotal - discount + tax` — it also owns discount handling, which
+  // a line-level copy would have to duplicate, and duplicate wrongly:
+  //
+  //   Dr AR         total    = subtotal - discount + tax
+  //   Cr Revenue    netSales = subtotal - discount
+  //   Cr VAT Output taxTotal
+  //
+  // which balances by construction. A DELIVERY-linked invoice still resolves to
+  // the delivery's entry instead, so revenue is recognised once and only once.
+  private async customerInvoice(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const arId = s.defaultReceivablesAccountId;
+    const revId = s.defaultRevenueAccountId;
+    if (!arId || !revId) return null;
+
+    const subtotal = salesNumber(d.subtotal);
+    const discountTotal = salesNumber(d.discountTotal) ?? 0;
+    const taxTotal = salesNumber(d.taxTotal) ?? 0;
+    const total = salesNumber(d.total);
+    if (subtotal === null || total === null) return null;
+
+    // A discount reduces revenue; it is neither a negative expense nor a contra
+    // receivable. Deriving net sales from the two stored totals makes the entry
+    // balance by construction rather than by trusting a third figure.
+    const netSales = Math.round((subtotal - discountTotal) * 100) / 100;
+    // The VAT account is only required when there IS tax. A VAT-bearing invoice
+    // with no VAT account configured returns null, and the caller throws — the
+    // tax must not be silently dropped from the ledger.
+    const vatId = s.defaultVatPayableAccountId;
+    if (taxTotal > 0.005 && !vatId) return null;
+
+    const arAcc = await r(arId);
+    const revAcc = await r(revId);
+    const vatAcc = vatId && taxTotal > 0.005 ? await r(vatId) : null;
+
+    const invoiceNumber = (d.invoiceNumber as string) ?? '';
+    const customerName = (d.customerName as string) ?? '';
+    const lines = [
+      { accountId: arId, accountCode: arAcc.code, accountName: arAcc.name, debit: total, credit: 0, description: `ذمم مدينة - فاتورة ${invoiceNumber} - ${customerName}` },
+      { accountId: revId, accountCode: revAcc.code, accountName: revAcc.name, debit: 0, credit: netSales, description: `إيراد مبيعات - فاتورة ${invoiceNumber}` },
+    ];
+    if (vatAcc && vatId) {
+      lines.push({
+        accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name,
+        debit: 0, credit: Math.round(taxTotal * 100) / 100,
+        description: `ضريبة القيمة المضافة على المبيعات - فاتورة ${invoiceNumber}`,
+      });
+    }
+    return lines;
+  }
+
   // ── Payment Payable: Dr Accounts Payable / Cr Cash-Bank ──────────
   private async paymentPayable(d: Record<string, unknown>, _s: AccountingSettings, r: (id: string) => Promise<Account>) {
     const accountId = d.accountId as string;
@@ -562,10 +688,16 @@ class AccountingEventHandler {
     if (vatAcc && vatId) {
       lines.push({ accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name, debit: 0, credit: taxTotal, description: `تسليم ${d.deliveryNumber} - ضريبة القيمة المضافة على المبيعات` });
     }
-    lines.push(
-      { accountId: cogsId, accountCode: cogsAcc.code, accountName: cogsAcc.name, debit: cogsTotal, credit: 0, description: `تكلفة البضاعة المباعة لأمر ${d.soNumber}` },
-      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: cogsTotal, description: `تخفيض المخزون لأمر ${d.soNumber}` },
-    );
+    if (cogsTotal > 0.005) {
+      // Only relieve inventory when there is a cost to relieve. A declared
+      // zero-cost product legitimately produces no COGS/Inventory pair; writing
+      // `Dr COGS 0 / Cr Inventory 0` instead put two meaningless lines in every
+      // such entry and made a zero look like a computed figure.
+      lines.push(
+        { accountId: cogsId, accountCode: cogsAcc.code, accountName: cogsAcc.name, debit: cogsTotal, credit: 0, description: `تكلفة البضاعة المباعة لأمر ${d.soNumber}` },
+        { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: cogsTotal, description: `تخفيض المخزون لأمر ${d.soNumber}` },
+      );
+    }
     return lines;
   }
 
@@ -597,10 +729,14 @@ class AccountingEventHandler {
     if (vatAcc && vatId) {
       lines.splice(1, 0, { accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name, debit: taxTotal, credit: 0, description: `عكس ضريبة القيمة المضافة على إرجاع مبيعات ${returnNo}` });
     }
-    lines.push(
-      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: cogsTotal, credit: 0, description: `إعادة مخزون إرجاع مبيعات ${returnNo} إلى المخزون` },
-      { accountId: cogsId, accountCode: cogsAcc.code, accountName: cogsAcc.name, debit: 0, credit: cogsTotal, description: `عكس تكلفة البضاعة المباعة لإرجاع مبيعات ${returnNo}` },
-    );
+    if (cogsTotal > 0.005) {
+      // Symmetric with the delivery path: no cost to reverse means no
+      // inventory/COGS pair at all.
+      lines.push(
+        { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: cogsTotal, credit: 0, description: `إعادة مخزون إرجاع مبيعات ${returnNo} إلى المخزون` },
+        { accountId: cogsId, accountCode: cogsAcc.code, accountName: cogsAcc.name, debit: 0, credit: cogsTotal, description: `عكس تكلفة البضاعة المباعة لإرجاع مبيعات ${returnNo}` },
+      );
+    }
     return lines;
   }
 
@@ -623,8 +759,13 @@ class AccountingEventHandler {
 
   // ── Payroll Run: Dr Salary Expense / Cr Payroll Payable (+ employer share)
   //
-  // One entry per approved run, carrying THREE totals the caller has already
-  // computed from the payslips:
+  // One entry per approved run. The expense side is SPLIT BY ACCOUNT: each
+  // employee names the salary-expense account their gross is charged to, so a
+  // factory running both direct labour and administrative staff posts two
+  // expense debits in the SAME entry rather than picking one company-wide
+  // account and mis-booking whichever group did not match it.
+  //
+  // The run carries three totals the caller has already computed:
   //
   //   netPayable        the cash the company owes employees   -> Cr payable
   //   employeeInsurance withheld from the employee           -> Cr payable
@@ -635,21 +776,24 @@ class AccountingEventHandler {
   // being held on the employee's behalf until it is remitted. Only the employer
   // share is an additional cost, and only that one is debited to an expense.
   //
-  //   Dr  Salary expense          gross (netPayable + employeeInsurance)
-  //   Dr  Employee benefits       employerInsurance
-  //   Cr  Payroll payable         netPayable + employeeInsurance
+  //   Dr  Salary expense (per account)  gross (netPayable + employeeInsurance)
+  //   Dr  Employee benefits             employerInsurance
+  //   Cr  Payroll payable               netPayable + employeeInsurance
   //
-  // This balances by construction, and `resolveEntry` validates it structurally
-  // anyway before anything is written.
+  // `expenseByAccount` is the pre-grouped split; the caller has already summed
+  // `netPay + employeeInsurance` per account, so the debits sum to the same
+  // gross the single-account version posted. This builder therefore validates
+  // the split against `netPayable + employeeInsurance` rather than recomputing
+  // it — if the two ever disagree, the entry is refused instead of posted with
+  // debits that do not match the credits.
   //
   // The employer line is OMITTED ENTIRELY (not written as zero) when no
   // employer rate is configured, so an unconfigured deployment posts a clean
-  // two-line gross-to-net entry instead of a meaningless zero row.
+  // gross-to-net entry instead of a meaningless zero row.
   private async payrollRun(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
-    const expenseId = s.defaultPayrollExpenseAccountId;
     const payableId = s.defaultPayrollPayableAccountId;
     const benefitsId = s.defaultPayrollBenefitsExpenseAccountId;
-    if (!expenseId || !payableId) return null;
+    if (!payableId) return null;
 
     const netPayable = numberOrZero(d.netPayable);
     const employeeInsurance = numberOrZero(d.employeeInsurance);
@@ -657,20 +801,67 @@ class AccountingEventHandler {
     const gross = netPayable + employeeInsurance;
     if (gross <= 0) return null;
 
-    const expenseAcc = await r(expenseId);
-    const payableAcc = await r(payableId);
+    // Normalise + validate the split BEFORE any write. Accepting only the
+    // documented shape means a malformed `data` payload cannot produce a partial
+    // entry that silently debits less than the payable it credits.
+    const splits: Array<{ accountId: string; costCenterId?: string; amount: number }> = [];
+    const rawSplits = d.expenseByAccount;
+    if (Array.isArray(rawSplits)) {
+      for (const raw of rawSplits) {
+        if (!raw || typeof raw !== 'object') continue;
+        const rec = raw as Record<string, unknown>;
+        const accountId = typeof rec.accountId === 'string' ? rec.accountId.trim() : '';
+        const costCenterId = typeof rec.costCenterId === 'string' ? rec.costCenterId.trim() : '';
+        const amount = numberOrZero(rec.amount);
+        if (!accountId || amount <= 0) continue;
+        splits.push({ accountId, ...(costCenterId ? { costCenterId } : {}), amount });
+      }
+    }
+    if (splits.length === 0) {
+      // No per-account split supplied. Fall back to the company-wide payroll
+      // expense account so a caller that has not adopted per-employee accounts
+      // keeps posting exactly as it did before this field existed — the
+      // failure mode stays "settings not configured", never "silently the wrong
+      // employee".
+      const fallbackId = s.defaultPayrollExpenseAccountId;
+      if (!fallbackId) return null;
+      splits.push({ accountId: fallbackId, amount: gross });
+    }
+
     const runNumber = typeof d.runNumber === 'string' ? d.runNumber : '';
 
-    const lines: Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string }> = [
-      {
-        accountId: expenseId,
-        accountCode: expenseAcc.code,
-        accountName: expenseAcc.name,
-        debit: gross,
+    const lines: Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string }> = [];
+    let splitTotal = 0;
+    for (const split of splits) {
+      const acc = await r(split.accountId);
+      const amount = round2(split.amount);
+      splitTotal = round2(splitTotal + amount);
+      lines.push({
+        accountId: split.accountId,
+        accountCode: acc.code,
+        accountName: acc.name,
+        debit: amount,
         credit: 0,
         description: `كشف رواتب ${runNumber} — الرواتب الإجمالية`,
-      },
-    ];
+        // Per-employee cost centre, aggregated by the caller into one split per
+        // (account, centre). Without this dimension the payroll never appears in
+        // a cost-centre-filtered report, even though the employee carries one.
+        ...(split.costCenterId ? { dimensions: { costCenterId: split.costCenterId } } : {}),
+      });
+    }
+
+    // The credit side is authoritative, so the debit side must add up to it. A
+    // mismatch here means the caller's per-account grouping disagrees with the
+    // run totals — an unbalanced entry is refused by `assertValidJournalLines`
+    // anyway, but failing here names the actual cause.
+    if (Math.abs(splitTotal - gross) > 0.005) {
+      throw new Error(
+        `Payroll run ${runNumber}: per-account salary expense (${splitTotal}) does not match `
+        + `gross payroll (${gross}). The split is out of sync with the run totals.`,
+      );
+    }
+
+    const payableAcc = await r(payableId);
 
     // The employer share needs BOTH its rate AND an expense account to debit.
     // When the rate is non-zero but the account is unset, crediting it anyway
@@ -781,6 +972,37 @@ class AccountingEventHandler {
     return [
       { accountId: fgId, accountCode: fgAcc.code, accountName: fgAcc.name, debit: amount, credit: 0, description: `انحراف إنتاج - ${d.orderNumber} (في صالح)` },
       { accountId: varianceAccountId, accountCode: varianceAcc.code, accountName: varianceAcc.name, debit: 0, credit: amount, description: `انحراف إنتاج - ${d.orderNumber} (في صالح)` },
+    ];
+  }
+
+  // ── Production Scrap: Dr Scrap Expense / Cr WIP ────────────────────
+  // The material consumed on units that did not survive production.
+  //
+  // F1 (material issue) debits WIP for material consumed on good output AND on
+  // scrap, and F4 (finished goods) capitalises it into inventory alongside the
+  // good units. Without this entry the scrap share stays in FG forever and is
+  // only released to COGS whenever those goods happen to sell — possibly a
+  // quarter after the material was physically destroyed — so a factory's scrap
+  // loss never appeared in the period it happened.
+  //
+  // Posting it here (rather than reducing F1) keeps the F1 amount equal to the
+  // material actually relieved from the warehouse, which is the figure the stock
+  // movement and the BOM roll-up both report.
+  private async productionScrap(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const scrapId = s.defaultScrapAccountId;
+    const wipId = s.defaultWorkInProgressAccountId;
+    if (!scrapId || !wipId) return null;
+    if (zeroAmount(d.amount)) return null;
+
+    const scrapAcc = await r(scrapId);
+    const wipAcc = await r(wipId);
+    const amount = d.amount as number;
+    const scrapQuantity = d.scrapQuantity as number | undefined;
+
+    const suffix = scrapQuantity != null ? ` (${scrapQuantity} وحدة هالك)` : '';
+    return [
+      { accountId: scrapId, accountCode: scrapAcc.code, accountName: scrapAcc.name, debit: amount, credit: 0, description: `هالك إنتاج - ${d.orderNumber}${suffix}` },
+      { accountId: wipId, accountCode: wipAcc.code, accountName: wipAcc.name, debit: 0, credit: amount, description: `هالك إنتاج - ${d.orderNumber}${suffix}` },
     ];
   }
 

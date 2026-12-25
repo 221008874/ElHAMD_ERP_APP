@@ -67,6 +67,13 @@ interface PageTemplateProps<TData> {
   totalItems?: number;
   extra?: ReactNode;
   enableColumnResizing?: boolean;
+  /** Rendered above the toolbar, inside the page body (e.g. section tabs). */
+  headerExtra?: ReactNode;
+  /**
+   * Stacked card list for phones (the Stitch mobile variants). Rendered below
+   * `md` in place of the table; the table takes over from `md` up.
+   */
+  mobileList?: ReactNode;
 }
 
 export function PageTemplate<TData>({
@@ -112,6 +119,8 @@ export function PageTemplate<TData>({
   totalItems = -1,
   extra,
   enableColumnResizing = false,
+  headerExtra,
+  mobileList,
 }: PageTemplateProps<TData>) {
   const [searchParams, setSearchParams] = useSearchParams();
   const createRequested = searchParams.get('create') === '1';
@@ -144,6 +153,20 @@ export function PageTemplate<TData>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [createRequested, canCreate]);
 
+  // One create button shared by the page header and the empty state: the same
+  // action with the same label, so the two can never drift apart.
+  const createButton = canCreate ? (
+    /* `whitespace-nowrap`: `createLabel` is caller-supplied Arabic
+       ("إنشاء أمر شراء"), and `PageHeader`'s action row cannot wrap, so
+       a long label used to break mid-word INSIDE the button. */
+    <button
+      onClick={() => { onCreateOpen?.(); handleCreateOpenChange(true); }}
+      className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-warm bg-light-primary dark:bg-dark-primary px-4 text-label-lg text-light-on-primary dark:text-dark-on-primary transition-colors hover:bg-light-primary-container dark:hover:bg-dark-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {createLabel}
+    </button>
+  ) : null;
+
   return (
     <EntityPageLayout
       title={title}
@@ -151,17 +174,7 @@ export function PageTemplate<TData>({
       actions={
         <>
           {actions}
-          {canCreate && (
-            /* `whitespace-nowrap`: `createLabel` is caller-supplied Arabic
-               ("إنشاء أمر شراء"), and `PageHeader`'s action row cannot wrap, so
-               a long label used to break mid-word INSIDE the button. */
-            <button
-              onClick={() => { onCreateOpen?.(); handleCreateOpenChange(true); }}
-              className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {createLabel}
-            </button>
-          )}
+          {createButton}
         </>
       }
     >
@@ -174,6 +187,7 @@ export function PageTemplate<TData>({
         shrink so the table's own `overflow-x-auto` owns the horizontal
         overflow — the only element that should scroll sideways.
       */}
+      {headerExtra}
       <div className="min-w-0">
         <TableToolbar
           searchValue={searchValue}
@@ -202,7 +216,7 @@ export function PageTemplate<TData>({
               value={statusFilter ?? ''}
               onChange={(e) => { onStatusChange(e.target.value); }}
               aria-label="تصفية بالحالة"
-              className="h-9 min-w-[8rem] whitespace-nowrap rounded-md border bg-background px-3 text-sm"
+              className="h-9 min-w-[8rem] whitespace-nowrap rounded-warm border bg-light-surface-container-lowest dark:bg-dark-surface-container px-3 text-sm"
             >
               <option value="">جميع الحالات</option>
               {statusOptions.map((opt) => (
@@ -211,14 +225,32 @@ export function PageTemplate<TData>({
             </select>
           )}
         </TableToolbar>
-        <DataTable
-          table={table}
-          isLoading={isLoading}
-          error={error instanceof Error ? error : null}
-          onRefresh={onRefresh}
-          emptyMessage={emptyMessage}
-          enableColumnResizing={enableColumnResizing}
-        />
+        {mobileList ? (
+          <>
+            <div className="md:hidden">{mobileList}</div>
+            <div className="hidden md:block">
+              <DataTable
+                table={table}
+                isLoading={isLoading}
+                error={error instanceof Error ? error : null}
+                onRefresh={onRefresh}
+                emptyMessage={emptyMessage}
+                emptyAction={createButton}
+                enableColumnResizing={enableColumnResizing}
+              />
+            </div>
+          </>
+        ) : (
+          <DataTable
+            table={table}
+            isLoading={isLoading}
+            error={error instanceof Error ? error : null}
+            onRefresh={onRefresh}
+            emptyMessage={emptyMessage}
+            emptyAction={createButton}
+            enableColumnResizing={enableColumnResizing}
+          />
+        )}
         <PaginationControls
           pageIndex={pageIndex}
           pageCount={pageCount}

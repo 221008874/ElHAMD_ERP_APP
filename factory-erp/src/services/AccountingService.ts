@@ -1,11 +1,11 @@
-import { serverTimestamp, where } from 'firebase/firestore';
+import { serverTimestamp, where, deleteField, doc } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import { AuthorizationService } from './AuthorizationService';
 import { journalService } from './JournalService';
 import { accountBalanceService } from './AccountBalanceService';
-import { runBusinessTransaction } from './TransactionContext';
+import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
 import type {
   Account,
   AccountCreate,
@@ -105,6 +105,7 @@ const SETTING_ACCOUNT_TYPES: Record<string, readonly AccountType[]> = {
   defaultVatReceivableAccountId: ['asset'],
   defaultVatPayableAccountId: ['liability'],
   defaultInventoryAccountId: ['asset'],
+  defaultInventoryAdjustmentAccountId: ['expense'],
   defaultRetainedEarningsAccountId: ['equity'],
   defaultRevenueAccountId: ['revenue'],
   defaultCostOfGoodsSoldAccountId: ['expense'],
@@ -118,6 +119,16 @@ const SETTING_ACCOUNT_TYPES: Record<string, readonly AccountType[]> = {
   defaultDepreciationExpenseAccountId: ['expense'],
   defaultDisposalGainLossAccountId: ['expense', 'revenue'],
   defaultExchangeGainLossAccountId: ['expense', 'revenue'],
+  /**
+   * The payroll trio needs an entry here like every other field. Without it
+   * `expectedTypes` is `[]`, so ANY selected account failed with the
+   * message "نوع الحساب غير متوافق (...)؛ الأنواع المتوقعة: " (an empty list)
+   * and the settings screen could never be saved once a payroll account was
+   * set.
+   */
+  defaultPayrollExpenseAccountId: ['expense'],
+  defaultPayrollBenefitsExpenseAccountId: ['expense'],
+  defaultPayrollPayableAccountId: ['liability'],
 };
 
 /**
@@ -211,6 +222,12 @@ export class AccountingService extends BaseEntityService<Account> {
     const accountType = data.accountType ?? parent?.accountType ?? 'asset';
     if (parent && accountType !== parent.accountType) {
       throw new Error('نوع الحساب يجب أن يطابق نوع الحساب الأب');
+    }
+    // A leaf cannot become a parent: `updateAccount` already refuses to turn a
+    // posting account into a group while it has children, but creation had no
+    // such check, so a posting leaf could acquire children through the form.
+    if (parent && !parent.isGroup) {
+      throw new Error('الحساب الأب يجب أن يكون حساب مجموعة');
     }
     if (isGroup && data.allowPosting) {
       throw new Error('لا يمكن ترحيل القيود على حساب مجموعة');
@@ -347,6 +364,12 @@ export class AccountingService extends BaseEntityService<Account> {
     { collection: COLLECTIONS.PAYMENTS, field: 'accountId', label: 'دفعة' },
     { collection: COLLECTIONS.BANK_STATEMENTS, field: 'bankAccountId', label: 'كشف حساب' },
     { collection: COLLECTIONS.BANK_TRANSACTIONS, field: 'bankAccountId', label: 'حركة بنكية' },
+    // An employee's salary-expense account. NOT an optional nicety: deactivating
+    // or deleting it would leave a payroll-eligible employee pointing at an
+    // account `postEntry` refuses, so the very next payroll approval would fail
+    // on someone else's record — a late, unattributable break, which is exactly
+    // what this guard exists to prevent.
+    { collection: COLLECTIONS.EMPLOYEES, field: 'payrollExpenseAccountId', label: 'موظف' },
   ];
 
   /**
@@ -489,6 +512,11 @@ export class AccountingService extends BaseEntityService<Account> {
    * Seeds the default Chart of Accounts (five classes + example posting
    * accounts) when the chart is empty. Level-by-level creation keeps the
    * parent links correct.
+   *
+   * ONE atomic batch: the previous implementation wrote 40 separate audited
+   * transactions, so a failure halfway left a partial chart -- and the
+   * "chart already has accounts" guard then made a retry impossible. Either
+   * the whole default chart lands or nothing does.
    */
   async seedDefaultChart(userId: string, userEmail: string): Promise<Account[]> {
     // PHASE 4: seeding writes 40 account documents, so it is the highest-impact
@@ -498,34 +526,47 @@ export class AccountingService extends BaseEntityService<Account> {
     const chart = await this.getChart();
     if (chart.length > 0) throw new Error('دليل الحسابات يحتوي بالفعل على حسابات');
 
-    const byCode = new Map<string, Account>();
-    const created: Account[] = [];
     const ordered = [...DEFAULT_CHART].sort((a, b) => a.level - b.level);
 
-    for (const def of ordered) {
-      const parent = def.parentCode ? byCode.get(def.parentCode) : undefined;
-      const payload: Record<string, unknown> = {
-        code: def.code,
-        name: def.name,
-        parentId: parent?.id ?? null,
-        parentCode: parent?.code ?? null,
-        parentName: parent?.name ?? null,
-        accountType: def.accountType,
-        level: def.level,
-        isGroup: def.isGroup,
-        allowPosting: def.allowPosting,
-        isActive: true,
-        deletedAt: null,
-        description: def.description ?? null,
-        category: def.category ?? null,
-        cashFlowCategory: def.cashFlowCategory ?? null,
-        isInventory: def.isInventory ?? null,
-      };
-      const acc = await this.createWithAudit(payload, userId, userEmail);
-      byCode.set(acc.code, acc);
-      created.push(acc);
-    }
-    return created;
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const byCode = new Map<string, { id: string; code: string; name: string }>();
+        const created: Account[] = [];
+        for (const def of ordered) {
+          const parent = def.parentCode ? byCode.get(def.parentCode) : undefined;
+          const ref = doc(ctx.collectionRef(COLLECTIONS.ACCOUNTS));
+          const payload: Record<string, unknown> = {
+            code: def.code,
+            name: def.name,
+            parentId: parent?.id ?? null,
+            parentCode: parent?.code ?? null,
+            parentName: parent?.name ?? null,
+            accountType: def.accountType,
+            level: def.level,
+            isGroup: def.isGroup,
+            allowPosting: def.allowPosting,
+            isActive: true,
+            deletedAt: null,
+            description: def.description ?? null,
+            category: def.category ?? null,
+            cashFlowCategory: def.cashFlowCategory ?? null,
+            isInventory: def.isInventory ?? null,
+          };
+          ctx.set(ref, payload);
+          byCode.set(def.code, { id: ref.id, code: def.code, name: def.name });
+          created.push({ id: ref.id, ...payload } as unknown as Account);
+        }
+        return created;
+      },
+      audit: {
+        action: 'create',
+        resource: COLLECTIONS.ACCOUNTS,
+        resourceId: 'default-chart',
+        metadata: { action: 'SEED_DEFAULT_CHART', accounts: ordered.length },
+        userId,
+        userEmail,
+      },
+    });
   }
 }
 
@@ -549,19 +590,87 @@ export class AccountingSettingsService extends BaseService<AccountingSettings> {
 
   async saveSettings(data: AccountingSettingsUpdate): Promise<AccountingSettings> {
     const auth = await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
+
+    // Service-boundary validation. The settings page's zod schema and the
+    // firestore.rules check some of this, but the SERVICE is the boundary every
+    // caller goes through (scripts, imports, future transports) -- and a bad
+    // value here changes the behaviour of the whole ledger: a currency of '',
+    // a fiscal month of 99 (fiscalYear.ts clamps it silently to January, so
+    // the company's year would change without any error), or a 500% insurance
+    // rate that inflates every payroll entry.
+    const invalidValues: string[] = [];
+    if (data.currency !== undefined
+      && (typeof data.currency !== 'string' || data.currency.trim() === '' || data.currency.trim().length > 5)) {
+      invalidValues.push('رمز العملة غير صالح (مطلوب 1-5 أحرف)');
+    }
+    if (data.fiscalYearStartMonth !== undefined
+      && (!Number.isInteger(data.fiscalYearStartMonth)
+        || data.fiscalYearStartMonth < 1
+        || data.fiscalYearStartMonth > 12)) {
+      invalidValues.push('بداية السنة المالية يجب أن تكون شهراً بين 1 و12');
+    }
+    if (data.autoPostEnabled !== undefined && typeof data.autoPostEnabled !== 'boolean') {
+      invalidValues.push('خيار الترحيل التلقائي غير صالح');
+    }
+    for (const [field, label] of [
+      ['payrollSocialInsuranceEmployeeRate', 'نسبة اشتراك الموظف'],
+      ['payrollSocialInsuranceEmployerRate', 'نسبة اشتراك صاحب العمل'],
+    ] as const) {
+      const value = data[field];
+      if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100)) {
+        invalidValues.push(`${label} يجب أن تكون نسبة بين 0 و100`);
+      }
+    }
+    if (data.payrollOvertimeMultiplier !== undefined
+      && (typeof data.payrollOvertimeMultiplier !== 'number'
+        || !Number.isFinite(data.payrollOvertimeMultiplier)
+        || data.payrollOvertimeMultiplier < 0)) {
+      invalidValues.push('معامل العمل الإضافي غير صالح');
+    }
+    if (data.payrollDeductAbsence !== undefined && typeof data.payrollDeductAbsence !== 'boolean') {
+      invalidValues.push('خيار خصم الغياب غير صالح');
+    }
+    if (invalidValues.length > 0) {
+      throw new Error(invalidValues.join('\n'));
+    }
+
     const raw: Record<string, unknown> = {
       ...data,
       updatedBy: data.updatedBy ?? auth.userId,
     };
-    const update = Object.fromEntries(
-      Object.entries(raw).filter(([, value]) => value !== undefined),
-    ) as Record<string, unknown>;
+    const invalidIncoming = ACCOUNT_SETTING_FIELDS
+      .filter((field) => {
+        const value = raw[field];
+        return value !== undefined && value !== null && typeof value !== 'string';
+      })
+      .map((field) => `قيمة ${ACCOUNT_FIELD_LABELS[field] ?? field} غير صالحة`);
+    if (invalidIncoming.length > 0) {
+      throw new Error(invalidIncoming.join('\n'));
+    }
 
-    for (const field of ACCOUNT_SETTING_FIELDS) {
-      const value = update[field];
-      if (typeof value === 'string') update[field] = value.trim();
-      if (value !== undefined && value !== null && typeof value !== 'string') {
-        throw new Error(`قيمة ${ACCOUNT_FIELD_LABELS[field] ?? field} غير صالحة`);
+    // Clearing a mapping means REMOVING the key, never storing `null`. The
+    // merged-document validator in firestore.rules
+    // (isPostingAccountRef) admits only an ABSENT key or a non-empty
+    // string pointing at a live posting account: a present `null` is neither,
+    // so once a null sneaks onto the singleton, EVERY later save is denied
+    // with "Missing or insufficient permissions" — the write fails before any
+    // application code runs, including the save that was meant to fix the
+    // mapping. `deleteField()` removes the key entirely, which is the only
+    // clearing idiom these rules accept (same as SerialNumberService.release
+    // and MaintenanceService.nextScheduledDate; null was rejected —
+    // `ignoreUndefinedProperties` in src/lib/firebase.ts silently drops
+    // undefined instead of clearing). The mapper (`AccountingEventHandler`) already
+    // treats an absent mapping as "unconfigured and skipped".
+    const update: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(raw)) {
+      if (value === undefined) continue; // keep whatever is stored
+      if (value === null) {
+        if (ACCOUNT_SETTING_FIELDS.includes(key)) update[key] = deleteField();
+        else update[key] = null; // non-account nulls were accepted before
+      } else {
+        update[key] = typeof value === 'string' && ACCOUNT_SETTING_FIELDS.includes(key)
+          ? value.trim()
+          : value;
       }
     }
 
@@ -570,14 +679,61 @@ export class AccountingSettingsService extends BaseService<AccountingSettings> {
         const settingsRef = ctx.docRef(COLLECTIONS.ACCOUNTING_SETTINGS, ACCOUNTING_SETTINGS_ID);
         const snapshot = await ctx.get(settingsRef);
         const before = snapshot.data() as Record<string, unknown> | undefined;
-        const effective = { ...(before ?? {}), ...update };
+        // The REAL sentinel returned by firebase/firestore's deleteField() is a
+        // FieldValue whose only own property is `_methodName: 'deleteField'`.
+        // An earlier check looked for `_isDeleteFieldSentinel`, a property the
+        // SDK never sets (only the unit-test mock did), so every save that
+        // cleared a mapping treated the sentinel as a plain value and refused it
+        // as "invalid" -- making it impossible to clear any account mapping.
+        const isDeleteSentinel = (v: unknown): boolean =>
+          typeof v === 'object'
+          && v !== null
+          && (v as { _methodName?: unknown })._methodName === 'deleteField';
+        const effectiveBefore = before ?? {};
+        // Self-heal legacy data: a singleton written before these rules (or by
+        // a direct console edit) can carry an explicit `null` on a mapping.
+        // That once-legal shape now denies every write, locking the
+        // administrator out of the very screen that fixes it. When this save
+        // can see such a key and the caller did not set it this turn, WRITE
+        // its removal — pruning it only from the in-memory mirror would leave
+        // the stored null in place and the rules would keep denying every
+        // later save. An explicitly-set null went through the deleteField()
+        // branch above.
+        if (before) {
+          for (const field of ACCOUNT_SETTING_FIELDS) {
+            if (effectiveBefore[field] === null && update[field] === undefined) {
+              update[field] = deleteField();
+            }
+          }
+        }
+        const effectiveUpdate = Object.fromEntries(
+          Object.entries(update).filter(([, v]) => !isDeleteSentinel(v)),
+        );
+        const effective = { ...effectiveBefore, ...effectiveUpdate };
+        // Keys `deleteField()` removes are gone from the merged view; drop
+        // any that remain as null from this in-memory mirror so validation and
+        // the audit entry reflect the document as the rules will see it.
+        for (const field of ACCOUNT_SETTING_FIELDS) {
+          if (effective[field] === null) effective[field] = undefined;
+        }
         const configuredFields: Array<{ field: string; accountId: string }> = [];
+        /**
+         * Every problem found in this save, reported TOGETHER.
+         *
+         * The checks below used to `throw` on the first offending mapping, so
+         * an administrator fixing a mis-typed chart saw one error per save:
+         * fix the depreciation account, save, learn the FX account is wrong
+         * too, save, learn the payroll one is... Collecting them turns that
+         * loop into a single actionable list.
+         */
+        const settingIssues: string[] = [];
 
         for (const field of ACCOUNT_SETTING_FIELDS) {
           const value = effective[field];
           if (value === undefined || value === null || value === '') continue;
           if (typeof value !== 'string') {
-            throw new Error(`قيمة ${ACCOUNT_FIELD_LABELS[field] ?? field} غير صالحة`);
+            settingIssues.push(`قيمة ${ACCOUNT_FIELD_LABELS[field] ?? field} غير صالحة`);
+            continue;
           }
           const accountId = value.trim();
           if (accountId) configuredFields.push({ field, accountId });
@@ -598,28 +754,48 @@ export class AccountingSettingsService extends BaseService<AccountingSettings> {
           const label = ACCOUNT_FIELD_LABELS[field] ?? field;
           const accountSnapshot = accountById.get(accountId);
           if (!accountSnapshot?.exists() || !accountSnapshot.data()) {
-            throw new Error(`${label}: الحساب غير موجود (${accountId})`);
+            settingIssues.push(`${label}: الحساب غير موجود (${accountId})`);
+            continue;
           }
           const accountData = accountSnapshot.data() as Record<string, unknown>;
           const account = { id: accountId, ...accountData } as Account;
           if (!account.isActive || account.deletedAt != null) {
-            throw new Error(`${label}: الحساب غير نشط أو محذوف (${accountId})`);
+            settingIssues.push(`${label}: الحساب غير نشط أو محذوف (${accountId})`);
+            continue;
           }
           if (account.isGroup || !account.allowPosting) {
-            throw new Error(`${label}: يجب أن يكون الحساب حساب ترحيل تفصيلي (${accountId})`);
+            settingIssues.push(`${label}: يجب أن يكون الحساب حساب ترحيل تفصيلي (${accountId})`);
+            continue;
           }
           const expectedTypes = SETTING_ACCOUNT_TYPES[field] ?? [];
           if (!expectedTypes.includes(account.accountType)) {
-            throw new Error(
-              `${label}: نوع الحساب غير متوافق (${account.accountType})؛ الأنواع المتوقعة: ${expectedTypes.join('، ')}`,
+            settingIssues.push(
+              `${label}: نوع الحساب غير متوافق (${account.accountType})؛ الأنواع المتوقعة: ${expectedTypes.join('، ') || 'غير محددة'}`,
             );
           }
         }
 
+        if (settingIssues.length > 0) {
+          throw new Error(settingIssues.join('\n'));
+        }
+
+        // A `deleteField()` sentinel is legal only inside ctx.update: on the
+        // update path it rides through as the field remover. On the CREATE
+        // path ctx.set writes the whole document, where a sentinel is illegal,
+        // so it uses the pruned `effective` (which carries no legacy nulls).
+        const writePayload = before
+          ? Object.fromEntries(
+              Object.entries({ ...update, updatedAt: serverTimestamp() }).filter(
+                ([, v]) => v !== undefined,
+              ),
+            )
+          : Object.fromEntries(
+              Object.entries({ ...effective }).filter(([, v]) => v !== undefined),
+            );
         if (before) {
-          ctx.update(settingsRef, { ...update, updatedAt: serverTimestamp() });
+          ctx.update(settingsRef, writePayload as Record<string, unknown>);
         } else {
-          ctx.set(settingsRef, update);
+          ctx.set(settingsRef, writePayload as Record<string, unknown>);
         }
 
         return {

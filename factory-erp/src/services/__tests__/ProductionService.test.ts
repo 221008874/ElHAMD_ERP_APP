@@ -298,10 +298,16 @@ const { materialCostingService } = await import('../MaterialCostingService');
 const { laborCostingService } = await import('../LaborCostingService');
 const { productionVarianceService } = await import('../ProductionVarianceService');
 
-function seedStockLevel(productId: string, warehouseId: string, quantity: number, opts?: { productName?: string; productCode?: string }) {
+function seedStockLevel(productId: string, warehouseId: string, quantity: number, opts?: { productName?: string; productCode?: string; reservedQuantity?: number }) {
   const col = COLLECTIONS.STOCK_LEVELS;
   if (!mockStore.data[col]) mockStore.data[col] = {};
-  const id = 'seed-' + (++mockStore.docCounter);
+  // The DETERMINISTIC id `InventoryTransactionService.stockLevelId` builds, not a
+  // synthetic one. Production resolves a level by trying that id first, so a
+  // synthetic id only worked via the query fallback — which returns an arbitrary
+  // match once a product has more than one level in a warehouse. Using the real
+  // id means a second seed REPLACES the first instead of shadowing it, so a test
+  // can lay down a default and then override it with the quantity it means.
+  const id = `${productId}_${warehouseId}`;
   mockStore.data[col][id] = {
     id,
     productId,
@@ -309,8 +315,10 @@ function seedStockLevel(productId: string, warehouseId: string, quantity: number
     productName: opts?.productName ?? 'Test Material',
     productCode: opts?.productCode ?? 'TM-001',
     quantity,
-    reservedQuantity: 0,
-    availableQuantity: quantity,
+    reservedQuantity: opts?.reservedQuantity ?? 0,
+    availableQuantity: quantity - (opts?.reservedQuantity ?? 0),
+    quarantinedQuantity: 0,
+    blockedQuantity: 0,
     minimumStockLevel: 5,
     createdAt: mockTimestamp,
     updatedAt: mockTimestamp,
@@ -324,17 +332,77 @@ function getAuditLogs(): Record<string, unknown>[] {
   return Object.values(col);
 }
 
-/** Writes an ACTIVE BOM straight into the store (pre-existing fixture, not the code under test). */
+/**
+ * Writes an ACTIVE BOM straight into the store (pre-existing fixture, not the code under test).
+ *
+ * It carries ONE priced component line rather than an empty `items: []`. A BOM with
+ * no component lines is not a recipe — `createProductionOrder` now validates the
+ * BOM it freezes onto the order (an unpriced basis would produce an order that can
+ * never complete), and `normalizeBomItems` refuses an empty list. The old empty
+ * fixture was an artefact of a time when order creation never looked at the BOM's
+ * contents at all.
+ *
+ * `unitCost: 0` keeps these order-lifecycle tests cost-neutral: they assert status
+ * transitions and stage wiring, not material figures, and a zero-cost line means the
+ * fixture cannot accidentally skew an assertion that does sum a cost.
+ */
+/**
+ * A2-iii′: seed the product master for every component these fixtures consume.
+ *
+ * `ProductionService.completeProduction` refuses completion when a BOM line's
+ * `unit` cannot be shown to match the unit its component is STOCKED in, which it
+ * reads from the component's product master. Every component below is stocked in
+ * 'pcs' and every BOM line above declares `unit: 'pcs'`, so the guard is
+ * satisfied and these tests exercise their own subject rather than the guard.
+ *
+ * Called from every `beforeEach` because each one resets `mockStore.data`.
+ */
+function seedComponentStockUnits() {
+  const pcol = COLLECTIONS.PRODUCTS;
+  if (!mockStore.data[pcol]) mockStore.data[pcol] = {};
+  mockStore.data[pcol]!['prod-raw-1'] = {
+    id: 'prod-raw-1', code: 'RMA-001', name: 'Raw Material A', unit: 'pcs',
+    unitPrice: 0, costPrice: 0, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+  mockStore.data[pcol]!['prod-free'] = {
+    id: 'prod-free', code: 'FREE-001', name: 'Free Part', unit: 'pcs',
+    unitPrice: 0, costPrice: 0, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+  mockStore.data[pcol]!['prod-paid'] = {
+    id: 'prod-paid', code: 'PAID-001', name: 'Paid Part', unit: 'pcs',
+    unitPrice: 10, costPrice: 5, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+  // The FINISHED product every BOM/order fixture below targets: createBom /
+  // createProductionOrder validate the product master before writing, so the
+  // recipe's own product must exist too — not just its components.
+  mockStore.data[pcol]!['prod-finished'] = {
+    id: 'prod-finished', code: 'FG-001', name: 'Finished Widget', unit: 'pcs',
+    unitPrice: 0, costPrice: 0, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+
+  // A default stock level for each component, so `startProduction` has something
+  // to take its material hold against. Generous on purpose: tests that care about
+  // a specific balance call `seedStockLevel` afterwards, which REPLACES this
+  // (the id is deterministic) rather than adding a second level.
+  seedStockLevel('prod-raw-1', 'wh-1', 10_000, { productName: 'Raw Material A', productCode: 'RMA-001' });
+  seedStockLevel('prod-free', 'wh-1', 10_000, { productName: 'Free Part', productCode: 'FREE-001' });
+  seedStockLevel('prod-paid', 'wh-1', 10_000, { productName: 'Paid Part', productCode: 'PAID-001' });
+}
+
 function seedActiveBom(id: string, productId: string, overrides: Record<string, unknown> = {}) {
   const col = COLLECTIONS.BOMS;
   if (!mockStore.data[col]) mockStore.data[col] = {};
+  const items = [
+    { productId: 'prod-raw-1', productCode: 'RMA-001', productName: 'Raw Material A', quantity: 1, unit: 'pcs', unitCost: 0, wastePercentage: 0 },
+  ];
+  seedComponentStockUnits();
   mockStore.data[col]![id] = {
     id,
     productId,
     name: 'Seeded BOM',
     version: '1.0',
     status: 'active',
-    items: [],
+    items,
     totalCost: 0,
     createdAt: mockTimestamp,
     updatedAt: mockTimestamp,
@@ -358,8 +426,9 @@ describe('ProductionService', () => {
   };
 
   beforeEach(() => {
-    mockStore.data = {};
-    mockStore.docCounter = 0;
+mockStore.data = {};
+          seedComponentStockUnits();
+          mockStore.docCounter = 0;
     mockStore.calls = [];
     vi.clearAllMocks();
     service = new ProductionService();
@@ -377,12 +446,21 @@ describe('ProductionService', () => {
           productCode: 'RMA-001',
           quantity: 2,
           unit: 'pcs',
+          // This line previously carried NO unitCost and the BOM was created
+          // anyway. `normalizeBomItems` conflated "absent" with "0" via
+          // `item.unitCost ?? 0`, so an absent cost passed validation — and then
+          // `bomTotalCost` read the RAW field and persisted `totalCost: NaN`.
+          // The fixture now states a real cost; the absent-cost case is asserted
+          // to be REFUSED in ProductionCreationGuards.test.ts.
+          unitCost: 5,
           wastePercentage: 10,
         }],
       });
 
       expect(bom.status).toBe('draft');
       expect(bom.productId).toBe('prod-finished');
+      // 2 × 5 × 1.1 = 11 — a real, finite total.
+      expect(bom.totalCost).toBe(11);
 
       const audits = getAuditLogs();
       expect(audits).toHaveLength(1);
@@ -396,6 +474,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         startDate: new Date('2026-06-22'),
         createdBy: 'user-1',
@@ -446,6 +527,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -467,6 +551,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -482,6 +569,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -520,6 +610,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 5,
         createdBy: 'user-1',
       });
@@ -558,9 +651,12 @@ describe('ProductionService', () => {
 
       const movements = Object.values(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS] || {});
       expect(movements).toHaveLength(2);
-      const outMov = movements.find((m: any) => m.movementType === 'out');
-      expect(outMov).toBeDefined();
-      expect((outMov as any).quantity).toBe(10);
+    const outMov = movements.find((m: any) => m.movementType === 'out');
+    expect(outMov).toBeDefined();
+    // Signed by movement type: consuming 10 components moved stock by -10, so
+    // the ledger row must say -10 (it used to record the raw +10, rendering a
+    // green "+10" for an issue).
+    expect((outMov as any).quantity).toBe(-10);
       const inMov = movements.find((m: any) => m.movementType === 'in');
       expect(inMov).toBeDefined();
       expect((inMov as any).quantity).toBe(5);
@@ -583,6 +679,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 1,
         createdBy: 'user-1',
       });
@@ -620,6 +719,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 2,
         createdBy: 'user-1',
       });
@@ -670,6 +772,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -750,6 +855,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 20,
         createdBy: 'user-1',
       });
@@ -814,6 +922,77 @@ describe('ProductionService', () => {
       expect(audits.some((a) => a.action === 'ARCHIVED')).toBeTruthy();
     });
 
+    it('moves the activation claim with an active BOM whose plant changes, so the old key is never orphaned', async () => {
+      // The "one active BOM per product/plant/window" invariant is enforced
+      // through the claim document keyed by product+PLANT. Editing the plant of an
+      // active BOM without moving the claim used to orphan the old claim: archive
+      // looked the claim up by the NEW plant, found nothing, and left the stale
+      // entry behind — after which every future activation for that product+plant
+      // failed with "already has an active BOM" and could never be cleared.
+      const bom = await service.createBom({
+        productId: 'prod-finished',
+        name: 'Widget Assembly',
+        version: '1.0',
+        items: [{ productId: 'prod-raw-1', productName: 'Raw Material A', productCode: 'RMA-001', quantity: 1, unit: 'pcs', unitCost: 0 }],
+      });
+      await service.activateBom(bom.id);
+
+      const claimDocs = () => mockStore.data[COLLECTIONS.BOM_ACTIVATION_CLAIMS] ?? {};
+      expect(Object.keys(claimDocs())).toHaveLength(1);
+
+      await service.updateBom(bom.id, { items: bom.items, plantId: 'wh-2' });
+
+      // The old key is RELEASED (its entry removed), not left holding a stale
+      // claim; the new key holds exactly this BOM.
+      const claims = claimDocs() as Record<string, { plantId: string | null; claims: Array<{ bomId: string }> }>;
+      expect(claims['prod-finished__global']!.claims).toEqual([]);
+      expect(claims['prod-finished__wh-2']!.plantId).toBe('wh-2');
+      expect(claims['prod-finished__wh-2']!.claims.map((c) => c.bomId)).toEqual([bom.id]);
+
+      // And archiving now succeeds, releasing the claim it actually sits under.
+      await service.archiveBom(bom.id);
+      expect((await service.boms.getById(bom.id))!.status).toBe('archived');
+      const after = claimDocs() as Record<string, { claims: Array<{ bomId: string }> }>;
+      expect(Object.values(after).flatMap((d) => d.claims)).toEqual([]);
+    });
+
+    it('refuses to move an active BOM onto a window another active BOM already covers', async () => {
+      const first = await service.createBom({
+        productId: 'prod-finished',
+        name: 'First Recipe',
+        version: '1.0',
+        items: [{ productId: 'prod-raw-1', productName: 'Raw Material A', productCode: 'RMA-001', quantity: 1, unit: 'pcs', unitCost: 0 }],
+      });
+      await service.activateBom(first.id);
+      await service.archiveBom(first.id);
+
+      const second = await service.createBom({
+        productId: 'prod-finished',
+        name: 'Second Recipe',
+        version: '2.0',
+        items: [{ productId: 'prod-raw-1', productName: 'Raw Material A', productCode: 'RMA-001', quantity: 2, unit: 'pcs', unitCost: 0 }],
+      });
+      await service.activateBom(second.id);
+
+      // Widening `second` (already open-ended) is harmless, but planting it on a
+      // different plant while another active BOM holds an unbounded window there
+      // must be refused — the same overlap test `activateBom` applies.
+      const other = await service.createBom({
+        productId: 'prod-finished',
+        name: 'Other Plant Recipe',
+        version: '1.0',
+        plantId: 'wh-2',
+        items: [{ productId: 'prod-raw-1', productName: 'Raw Material A', productCode: 'RMA-001', quantity: 1, unit: 'pcs', unitCost: 0 }],
+      });
+      await service.activateBom(other.id);
+
+      await expect(service.updateBom(second.id, { items: second.items, plantId: 'wh-2' }))
+        .rejects.toThrow(/already has an active BOM covering that plant\/window/);
+
+      // Refused means unchanged: the BOM kept its plant and the claim did not move.
+      expect((await service.boms.getById(second.id))!.plantId).toBeFalsy();
+    });
+
     it('G07: should block archiving when open orders reference the BOM (nothing committed)', async () => {
       const bom = await service.createBom({
         productId: 'prod-finished',
@@ -826,6 +1005,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -854,6 +1036,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -871,6 +1056,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -907,6 +1095,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -929,6 +1120,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -956,6 +1150,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 5,
         createdBy: 'user-1',
       });
@@ -997,6 +1194,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -1011,6 +1211,18 @@ describe('ProductionService', () => {
 
   describe('G08 planned-time snapshot', () => {
     async function seedRoutingAndOrder() {
+      // Work centres must exist for `computeLaborCost` to resolve a rate; without
+      // one it skips the stage and the result is an empty breakdown.
+      mockStore.data[COLLECTIONS.WORK_CENTERS] = {
+        'wc-1': {
+          id: 'wc-1', name: 'Cutting', code: 'WC-1', costPerHour: 120, overheadRate: 60,
+          isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        },
+        'wc-2': {
+          id: 'wc-2', name: 'Assembly', code: 'WC-2', costPerHour: 120, overheadRate: 60,
+          isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        },
+      };
       const routing = await routingService.createRouting({
         productId: 'prod-finished',
         name: 'Widget Routing',
@@ -1025,6 +1237,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -1061,6 +1276,42 @@ describe('ProductionService', () => {
       expect(stages[1]).toMatchObject({ plannedSetupTimeMinutes: 5, plannedRunTimeMinutes: 3 });
       const updatedRouting = await routingService.getById(routing.id);
       expect(updatedRouting!.steps[0]).toMatchObject({ setupTimeMinutes: 99, runTimeMinutes: 99 });
+    });
+
+    it('keeps an in-flight order costing on the frozen snapshot after the routing is edited', async () => {
+      // The stronger half of G08: the stage document is not clobbered (the test
+      // above), AND the costing services actually READ the frozen copy.
+      //
+      // Before this, `computeLaborCost` / `computeOverheadCost` re-read the LIVE
+      // routing, so the 99-minute steps written here silently re-priced an order
+      // that had already been approved against a 5-minute step — the operator had
+      // seen and approved a standard cost for a different recipe.
+      const { routing, order } = await seedRoutingAndOrder();
+
+      const approverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(approverCtx);
+      await service.approveProductionOrder(order.id);
+      await service.startProduction(order.id);
+
+      await routingService.updateRouting(routing.id, {
+        steps: [
+          { stepNumber: 1, name: 'Cutting', workCenterId: 'wc-1', setupTimeMinutes: 99, runTimeMinutes: 99, quantityPerStep: 1 },
+          { stepNumber: 2, name: 'Assembly', workCenterId: 'wc-2', setupTimeMinutes: 99, runTimeMinutes: 99, quantityPerStep: 1 },
+        ],
+      });
+
+      const labor = await laborCostingService.computeLaborCost(order.id);
+      // Step 1 is the only started stage, and it costs at the FROZEN 5+2 = 7
+      // minutes → (7/60) × 120 = 14. The live routing's 198 minutes would be 396.
+      expect(labor.stages).toHaveLength(1);
+      expect(labor.stages[0]).toMatchObject({
+        stepNumber: 1,
+        totalTimeMinutes: 7,
+        timeSource: 'routing_fallback',
+        totalCost: 14,
+      });
+      expect(labor.totalLaborCost).toBe(14);
     });
 
     it('should compute variance as actual − planned, null when either side is missing', async () => {
@@ -1154,6 +1405,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 5,
         createdBy: 'user-1',
       });
@@ -1259,8 +1513,9 @@ describe('ProductionService', () => {
     }
 
     beforeEach(() => {
-      mockStore.data = {};
-      mockStore.docCounter = 0;
+mockStore.data = {};
+        seedComponentStockUnits();
+        mockStore.docCounter = 0;
       mockStore.calls = [];
       vi.clearAllMocks();
       service = new ProductionService();
@@ -1375,8 +1630,9 @@ describe('ProductionService', () => {
     }
 
     beforeEach(() => {
-      mockStore.data = {};
-      mockStore.docCounter = 0;
+mockStore.data = {};
+        seedComponentStockUnits();
+        mockStore.docCounter = 0;
       mockStore.calls = [];
       vi.clearAllMocks();
       service = new ProductionService();
@@ -1423,6 +1679,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 20,
         createdBy: 'user-1',
       });
@@ -1534,6 +1793,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 5,
         createdBy: 'user-1',
       });
@@ -1580,8 +1842,9 @@ describe('ProductionService', () => {
   //   behavior, harmless: its balance postings net to zero).
   describe('completeProduction zero-cost completion - F4 behavior', () => {
     beforeEach(() => {
-      mockStore.data = {};
-      mockStore.docCounter = 0;
+mockStore.data = {};
+        seedComponentStockUnits();
+        mockStore.docCounter = 0;
       mockStore.calls = [];
       vi.clearAllMocks();
       service = new ProductionService();
@@ -1613,6 +1876,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -1706,6 +1972,9 @@ describe('ProductionService', () => {
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 5,
         createdBy: 'user-1',
       });

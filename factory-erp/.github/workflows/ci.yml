@@ -8,6 +8,8 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      NODE_OPTIONS: --max-old-space-size=8192
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -50,6 +52,14 @@ jobs:
         # 'SAR' !== 'EGP', those documents took the foreign-currency conversion
         # branch when posted, translating base-currency amounts.
         run: node scripts/check-currency-defaults.mjs
+      - name: Validation guards (date writes, parent refs, journal account validation)
+        # Audited: 15 methods write a parent id without reading the parent; 44
+        # methods set a date field with no validation. firestore.rules calls
+        # exists() once in 4k lines. This guard catches all three classes:
+        # RULE1: date writes require assertNotInFuture/assertOnOrAfter/etc.
+        # RULE2: foreign keys require readParent/assertParentExists/getById.
+        # RULE3: journal postings require resolvePostingAccounts/getPostingAccounts.
+        run: node scripts/check-validation-guards.mjs
       - name: Read-budget census is published (docs/READ-BUDGET.md)
         run: node audit/static/generate-read-budget-doc.mjs --check
       - name: Offline Firestore-I/O guard (static; no network)

@@ -38,7 +38,7 @@ import {
 } from '@firebase/rules-unit-testing';
 import type { RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import {
-  doc, setDoc, getDoc, deleteDoc, serverTimestamp, Timestamp,
+  doc, setDoc, getDoc, deleteDoc, updateDoc, serverTimestamp, Timestamp,
 } from 'firebase/firestore';
 
 const PROJECT_ID = 'demo-factory-erp';
@@ -182,5 +182,58 @@ describe('PAYROLL RUN - the createDraft payload is accepted by the database', ()
     await assertFails(setDoc(doc(db(), 'payroll_runs', RUN_ID), createDraftPayload({ period: '2026-13-99' })));
     await assertFails(setDoc(doc(db(), 'payroll_runs', RUN_ID), createDraftPayload({ status: 'nonsense' })));
     await assertFails(setDoc(doc(db(), 'payroll_runs', RUN_ID), createDraftPayload({ totals: { netTotal: 1 } })));
+  });
+});
+
+/**
+ * The APPROVAL write must not change what it approves.
+ *
+ * `PayrollService.approveRun` builds the journal entry from a snapshot taken
+ * BEFORE its transaction, then re-reads the run inside. `validPayrollApprovedImmutable`
+ * only guards a run that was already approved, so a draft->approved write used
+ * to be able to carry edited payslips/totals in the same request. These tests
+ * pin the database-side half of the fix.
+ */
+describe('PAYROLL RUN - approval cannot change what it approves', () => {
+  async function seedDraft() {
+    await testEnv!.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'payroll_runs', RUN_ID), createDraftPayload());
+    });
+  }
+
+  const approval = (over: Record<string, unknown> = {}) => ({
+    status: 'approved',
+    approvedBy: OWNER,
+    approvedAt: serverTimestamp(),
+    postedEntryId: 'je-1',
+    entryNumber: 'JE-000001',
+    updatedAt: serverTimestamp(),
+    updatedBy: OWNER,
+    ...over,
+  });
+
+  it('accepts an approval that leaves payslips, totals and pay date untouched', async () => {
+    await seedDraft();
+    await assertSucceeds(updateDoc(doc(db(), 'payroll_runs', RUN_ID), approval()));
+  });
+
+  it('rejects an approval that edits a payslip in the same write', async () => {
+    await seedDraft();
+    const tampered = createDraftPayload().payslips.map((slip) => ({ ...slip, netPay: 999_999 }));
+    await assertFails(updateDoc(doc(db(), 'payroll_runs', RUN_ID), approval({ payslips: tampered })));
+  });
+
+  it('rejects an approval that edits the totals in the same write', async () => {
+    await seedDraft();
+    await assertFails(updateDoc(doc(db(), 'payroll_runs', RUN_ID), approval({
+      totals: { ...createDraftPayload().totals, netTotal: 999_999 },
+    })));
+  });
+
+  it('rejects an approval that moves the pay date in the same write', async () => {
+    await seedDraft();
+    await assertFails(updateDoc(doc(db(), 'payroll_runs', RUN_ID), approval({
+      payDate: Timestamp.fromDate(new Date('2026-11-30T00:00:00Z')),
+    })));
   });
 });

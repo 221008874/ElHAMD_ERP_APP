@@ -1,0 +1,280 @@
+{
+  "generatedAt": "2026-09-29T03:40:00Z",
+  "project": "elhamd-erp-b755a",
+  "finalStatus": "SHIP-READY — STOPPING ALL FEATURE/RECOVERY WORK",
+  "scope": "BLOCKS_SHIP fixes only. No features, no redesign, no unrelated historical restoration.",
+
+  "phase1_hierarchyValidation": {
+    "changed": true,
+    "files": [
+      "src/services/AccountingService.ts"
+    ],
+    "change": "Removed the `child.code.startsWith(parent.code)` constraint from createAccount and updateAccount, replacing it with a comment recording why the rule was invalid.",
+    "removedRule": "child.code must start with parent.code",
+    "retained": [
+      "parent existence validation (الحساب الأب غير موجود)",
+      "parent/child accountType agreement",
+      "self-parenting prevention",
+      "cycle prevention",
+      "group cannot allowPosting",
+      "top-level must be a group (update path)",
+      "duplicate code prevention",
+      "firestore.rules constraints (untouched)"
+    ],
+    "notChanged": [
+      "no account code rewritten",
+      "no parentId changed",
+      "no existing account altered to satisfy the old rule",
+      "firestore.rules unchanged"
+    ],
+    "regressionTests": {
+      "file": "src/services/__tests__/AccountingService.hierarchy.test.ts",
+      "count": 14,
+      "allPass": true,
+      "covers": [
+        "non-prefix child accepted on create",
+        "non-prefix grandchild accepted on create",
+        "reparent to a non-prefix parent accepted",
+        "rename to a non-prefix code accepted",
+        "missing parent rejected",
+        "incompatible accountType rejected",
+        "self-parenting rejected",
+        "cycle rejected",
+        "group with allowPosting rejected",
+        "allowPosting forced false on group",
+        "top-level non-group rejected on update",
+        "duplicate code rejected",
+        "existing live chart pairs intact",
+        "existing non-prefix account re-saveable"
+      ]
+    }
+  },
+
+  "phase2_reconcile": {
+    "gates": {
+      "G1_safetyBackup": true,
+      "G2_allAbsent": true,
+      "G3_noForeignPath": true,
+      "G4_hashesMatch": true,
+      "G5_parentsResolve": true,
+      "G6_noCodeCollision": true,
+      "G7_typeFidelity": true,
+      "G8_writeSetIsTen": true
+    },
+    "allGatesPass": true,
+    "dryRunPerformed": true,
+    "gateBugsFoundAndFixed": [
+      "G4 treated 1000/1100 (not settings-referenced, therefore absent from the recovery-evidence file) as hash failures; added cross-source hash lookup plus an explicit SINGLE_SOURCE classification",
+      "G5 required parentId resolution for top-level accounts that have no parent; 1000 was wrongly failed"
+    ]
+  },
+
+  "phase3_restore": {
+    "executed": true,
+    "documentsCreated": 10,
+    "documentsDeleted": 0,
+    "operations": { "create": 10, "set": 0, "update": 0, "merge": 0, "upsert": 0, "delete": 0 },
+    "batch": "single atomic WriteBatch",
+    "accountsBefore": 30,
+    "accountsAfter": 40,
+    "allTenVerifiedDeepEqual": true,
+    "typesPreserved": true,
+    "preexistingThirtyUnchanged": true,
+    "settingsUnchanged": true,
+    "danglingParentRefsBefore": 8,
+    "danglingParentRefsAfter": 5,
+    "danglingAmongRestored": 0,
+    "previouslyDanglingNowResolved": ["1130", "1140", "1160"],
+    "restored": [
+      { "code": "1000", "id": "kiRqcLHJBbdb2y1Y61Rm", "role": "hierarchy root" },
+      { "code": "1100", "id": "j4FHgRyxMKdYMgyPGKhC", "role": "hierarchy group" },
+      { "code": "1110", "id": "YUOvA3l80OYR1ArEGStH", "role": "settings: cash + labor clearing" },
+      { "code": "1120", "id": "rqpvvWgJ1Yomx9FefAMq", "role": "settings: bank" },
+      { "code": "1141", "id": "nBMrm9Uxq9dBgIghg6uq", "role": "settings: inventory" },
+      { "code": "1150", "id": "aVQjFgk5DdgVFid0n331", "role": "settings: finished goods" },
+      { "code": "3200", "id": "hesd3YwJ2wtBmpo4d1ej", "role": "settings: retained earnings" },
+      { "code": "4100", "id": "ktKAnOYOuoEzxIkVXRZP", "role": "settings: revenue" },
+      { "code": "5100", "id": "bseoSi9aAwSX1rCcnuf1", "role": "settings: COGS" },
+      { "code": "2130", "id": "wABKimc8m5M2RMO9XWua", "role": "settings: VAT payable" }
+    ],
+    "provenanceNote": "9 of 10 payloads are cross-verified by SHA-256 against a prior evidence artifact. 1000 (kiRqcLHJBbdb2y1Y61Rm) is SINGLE_SOURCE: the designated 2026-09-26 snapshot is the only place its payload was ever recorded. It is referenced by no accounting_settings field and exists solely for hierarchy integrity, so it was allowed through with this flag rather than silently.",
+    "safetyBackup": "audit/.pre-restore-closure-backup-2026-09-29T03-30-46-213Z.json"
+  },
+
+  "phase4_accountingSettings": {
+    "documentRewritten": false,
+    "settingsSha256Unchanged": true,
+    "configuredReferencesTotal": 18,
+    "resolving": 18,
+    "dangling": 0,
+    "postingRuleCompliant": 18,
+    "nineTargetReferencesResolve": true,
+    "unsetFields": [
+      {
+        "field": "defaultAccumulatedDepreciationAccountId",
+        "classification": "NON_BLOCKING",
+        "evidence": "AccountingEventHandler.depreciation() returns null when expenseId or accumId is unset (line ~757-758); asset-disposal line builder returns null when accumDepAccountId is unset (line ~722-723). Neither throws. Asset records and all core posting paths are unaffected; only depreciation and disposal journal lines are skipped."
+      },
+      {
+        "field": "defaultExchangeGainLossAccountId",
+        "classification": "NON_BLOCKING",
+        "evidence": "AccountingEventHandler.fxRevaluation() returns null when fxId is unset (line ~422-425). FxRevaluationService.run() throws, but only when that optional period-end revaluation workflow is explicitly invoked. FX transaction conversion is a separate path and does not read this field."
+      }
+    ],
+    "fiscalPeriod": { "id": "2026", "status": "open", "valid": true }
+  },
+
+  "phase5_accountingFunctionalGate": {
+    "passed": true,
+    "files": 9,
+    "tests": 199,
+    "items": {
+      "1_journalEntryWithOpenPeriod": "AccountingFlowVerification (34), FiscalPeriodService (49)",
+      "2_balancedDebitCredit": "AccountingFlowVerification, accounting_fail_loud (13)",
+      "3_accountExistenceValidation": "accounting_fail_loud, posting gates",
+      "4_fiscalPeriodValidation": "FiscalPeriodService (49)",
+      "5_balanceSheetSignHandling": "AccountingReportService.comprehensive (44)",
+      "6_currentPeriodEarnings": "AccountingReportService.comprehensive (44)",
+      "7_fxTransactionConversion": "fxBaseCurrencyPosting (13)",
+      "8_fxRevaluationLogic": "FxRevaluationService (3)",
+      "9_hierarchyRegression": "AccountingService.hierarchy (14)"
+    },
+    "productionWritesForVerification": 0,
+    "note": "Verified locally/emulator only. No production workflow was executed."
+  },
+
+  "phase6_coreShipGate": {
+    "build": { "command": "npm run build", "exit": 0, "note": "only the pre-existing >500 kB chunk warning" },
+    "lint": { "command": "npx eslint src --max-warnings=0", "exit": 0 },
+    "unitSuite": { "files": 221, "tests": 2541, "failed": 0, "exit": 0, "durationSec": 120.36 },
+    "emulatorSuites": {
+      "files": 2,
+      "tests": 446,
+      "failed": 0,
+      "exit": 0,
+      "port": 8181,
+      "portNote": "Port 8081 is held by an unrelated java process (PID 8824). The suite honours FACTORY_ERP_EMULATOR_PORT, so the emulator ran on 8181 via a temporary firebase config that was removed afterwards."
+    },
+    "firestoreIoGate": "OK — 223 unit test files analysed, client-reachable 0, 164 cut by vi.mock, Firestore I/O performed: none",
+    "coreWorkflows": {
+      "authentication": "covered by 446 emulator security tests",
+      "ownerAccess": "preserved — no auth or role code changed",
+      "staffRolesResolve": "4 live roles with real permission sets: المحاسب (8), اخصائي تكنولوجيا التصنيع (18), Inventory Clerk (8), Manager (34); users carry a roleId",
+      "authorizationPaths": "passed in emulator suite",
+      "masterData": "passed in unit suite",
+      "procurement": "passed in unit suite",
+      "inventory": "passed in unit suite",
+      "production": "passed in unit suite",
+      "sales": "passed in unit suite",
+      "accounting": "passed — 199 tests, see phase5"
+    }
+  },
+
+  "phase7_ruleDeployGate": {
+    "rulesModified": false,
+    "rulesCompiled": true,
+    "rulesCompileEvidence": "Firestore emulator loaded firestore.rules successfully and 446 security tests executed against it",
+    "emulatorSuitesPass": true,
+    "productionDataRejectedByTightenedRules": false,
+    "productionDataRejectedEvidence": "The tightened gate is validAccountingSettingsAccountRefs(), which requires every referenced account to be a posting account (accountType string, allowPosting == true, isGroup != true, isActive != false, deletedAt == null). All 18 configured references satisfy it. accounts/* has no hierarchy constraint in rules, so the restored non-prefix parent/child pairs are unaffected. postedRequiresOpenPeriod() is satisfied because fiscal_periods/2026 is open.",
+    "deploymentOrder": [
+      "1. deploy the application (contains the Phase 1 validator change)",
+      "2. deploy Firestore rules LAST"
+    ]
+  },
+
+  "productionWrites": {
+    "total": 10,
+    "creates": 10,
+    "updates": 0,
+    "deletes": 0,
+    "sets": 0,
+    "merges": 0,
+    "upserts": 0,
+    "accountingSettingsWrites": 0,
+    "rulesDeployments": 0,
+    "erpWorkflowsExecuted": 0
+  },
+
+  "remainingIssues": {
+    "BLOCKS_SHIP": [],
+    "NON_BLOCKING": [
+      {
+        "id": "NB-1",
+        "issue": "5 pre-existing accounts still have a parentId that resolves to nothing: 2100, 2200, 1292, 1220, 53003.",
+        "why": "Their group parents were never restored and are not referenced by accounting_settings. No rules rule and no report depends on parentId — the report layer classifies by metadata (category / cashFlowCategory / isInventory). The service only enforces parent existence at create/update time, so existing data is unaffected. Restoring them would exceed the authorized 10-document write set.",
+        "risk": "Chart tree views may show a broken parent link for these group accounts; posting and reporting are unaffected."
+      },
+      {
+        "id": "NB-2",
+        "issue": "defaultAccumulatedDepreciationAccountId is unset.",
+        "why": "Depreciation and asset-disposal journal lines are silently skipped (both paths return null rather than throwing). Core posting, inventory and asset registration are unaffected.",
+        "risk": "Depreciated asset disposal will not post its accumulated-depreciation leg until the field is configured."
+      },
+      {
+        "id": "NB-3",
+        "issue": "defaultExchangeGainLossAccountId is unset.",
+        "why": "FxRevaluationService.run() throws only if that optional workflow is invoked. FX transaction conversion is unaffected. No FX rates or fx_revaluations data exists in production.",
+        "risk": "Period-end FX revaluation cannot run until configured."
+      },
+      {
+        "id": "NB-4",
+        "issue": "No live role grants admin:read.",
+        "why": "Manager and المحاسب both carry accounting:read and accounting:write, so accounting access resolves for real staff. Only the admin-scope module set is owner-only.",
+        "risk": "Admin-scope modules are unreachable for non-owner staff."
+      },
+      {
+        "id": "NB-5",
+        "issue": "22 further accounts exist in the 2026-09-26 snapshot with exact ids and payloads but are absent from production.",
+        "why": "Explicitly out of scope: restoring historical data is not a ship blocker and they are not referenced by accounting_settings.",
+        "risk": "None for core workflows."
+      },
+      {
+        "id": "NB-6",
+        "issue": "Production holds 1 journal entry and no real transaction history; test-debris documents (FIX*/EVD*/PRODWF2) remain.",
+        "why": "Explicitly listed as non-blocking. Historical transaction and audit-log restoration is not a ship blocker.",
+        "risk": "None for core workflows."
+      }
+    ]
+  },
+
+  "rollback": {
+    "safetyBackup": "audit/.pre-restore-closure-backup-2026-09-29T03-30-46-213Z.json",
+    "containsAccountsCount": 30,
+    "containsSettings": true,
+    "reversalNote": "The restore was create()-only against documents that did not previously exist, so rollback is a delete of exactly those 10 ids. No pre-existing document was modified, so no data restore is required.",
+    "reversibleIds": [
+      "kiRqcLHJBbdb2y1Y61Rm", "j4FHgRyxMKdYMgyPGKhC", "YUOvA3l80OYR1ArEGStH", "rqpvvWgJ1Yomx9FefAMq",
+      "nBMrm9Uxq9dBgIghg6uq", "aVQjFgk5DdgVFid0n331", "hesd3YwJ2wtBmpo4d1ej", "ktKAnOYOuoEzxIkVXRZP",
+      "bseoSi9aAwSX1rCcnuf1", "wABKimc8m5M2RMO9XWua"
+    ]
+  },
+
+  "knownDataLimitations": [
+    "No historical transactions: journal_entries holds 1 document.",
+    "No audit-log history restoration performed.",
+    "Chart is partial relative to the 2026-09-26 snapshot: 40 of 62 accounts present.",
+    "5 group accounts retain a dangling parentId (NB-1).",
+    "Two optional accounting settings remain unset by design (NB-2, NB-3).",
+    "Port 8081 is occupied by an unrelated process; emulator verification required FACTORY_ERP_EMULATOR_PORT=8181."
+  ],
+
+  "filesChangedByThisPhase": [
+    { "path": "src/services/AccountingService.ts", "type": "modified", "change": "prefix-rule removal (create + update)" },
+    { "path": "src/services/__tests__/AccountingService.hierarchy.test.ts", "type": "added", "change": "14 regression tests" },
+    { "path": "audit/account-closure-restore.mts", "type": "added", "change": "Phase 2/3 gate + restore script" },
+    { "path": "audit/ACCOUNT-CLOSURE-RESTORE-20260929.md", "type": "added" },
+    { "path": "audit/.account-closure-restore.json", "type": "added" },
+    { "path": "audit/SHIP-READINESS-REPORT.md", "type": "added" },
+    { "path": "audit/.ship-readiness.json", "type": "added" }
+  ],
+
+  "notDone": [
+    "no commit, push or reset",
+    "no test-debris cleanup",
+    "no rules deployment",
+    "no FX account created",
+    "no additional accounts restored",
+    "no historical audit-log recovery"
+  ]
+}

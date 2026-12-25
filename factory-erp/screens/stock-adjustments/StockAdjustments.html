@@ -1,0 +1,639 @@
+<!DOCTYPE html><html lang="ar" dir="rtl" class="overflow-x-clip"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>التسويات — ELHAMD ERP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="b17b34dfc7c028c1===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#903F00',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B45309',
+        'light-on-primary-container': '#FFF1EB',
+        'light-secondary': '#006A63',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#99EFE5',
+        'light-on-secondary-container': '#006F67',
+        'light-tertiary': '#56565D',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#6F6E76',
+        'light-on-tertiary-container': '#F4F2FB',
+        'light-error': '#B91C1C',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000B',
+        'light-background': '#FFF8F5',
+        'light-on-background': '#1F1B17',
+        'light-surface': '#FFF8F5',
+        'light-surface-dim': '#E2D8D2',
+        'light-surface-bright': '#FFF8F5',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FCF2EB',
+        'light-surface-container': '#F6ECE6',
+        'light-surface-container-high': '#F0E6E0',
+        'light-surface-container-highest': '#EAE1DA',
+        'light-on-surface': '#1F1B17',
+        'light-surface-variant': '#FADDCE',
+        'light-on-surface-variant': '#564338',
+        'light-outline': '#897267',
+        'light-outline-variant': '#DDC1B3',
+        'light-inverse-surface': '#342F2B',
+        'light-inverse-on-surface': '#F9EFE8',
+        'light-inverse-primary': '#FFB68E',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'light-success': '#006D30',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#95F8A7',
+        'light-on-success-container': '#00210A',
+        'light-warning': '#AC3400',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FFDBD0',
+        'light-on-warning-container': '#390C00',
+        'light-info': '#006399',
+        'light-on-info': '#FFFFFF',
+        'light-info-container': '#CDE5FF',
+        'light-on-info-container': '#001D32',
+        'dark-primary': '#FFB68E',
+        'dark-on-primary': '#532200',
+        'dark-primary-container': '#B45309',
+        'dark-on-primary-container': '#FFF1EB',
+        'dark-secondary': '#80D5CB',
+        'dark-on-secondary': '#003733',
+        'dark-secondary-container': '#007068',
+        'dark-on-secondary-container': '#9AF0E5',
+        'dark-tertiary': '#C7C5CE',
+        'dark-on-tertiary': '#303037',
+        'dark-tertiary-container': '#6F6E76',
+        'dark-on-tertiary-container': '#F4F2FB',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000B',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#17130F',
+        'dark-on-background': '#EAE1DA',
+        'dark-surface': '#17130F',
+        'dark-surface-dim': '#17130F',
+        'dark-surface-bright': '#3E3834',
+        'dark-surface-container-lowest': '#110D0A',
+        'dark-surface-container-low': '#1F1B17',
+        'dark-surface-container': '#231F1B',
+        'dark-surface-container-high': '#2E2925',
+        'dark-surface-container-highest': '#393430',
+        'dark-on-surface': '#EAE1DA',
+        'dark-surface-variant': '#564338',
+        'dark-on-surface-variant': '#DDC1B3',
+        'dark-outline': '#A48C7F',
+        'dark-outline-variant': '#564338',
+        'dark-inverse-surface': '#EAE1DA',
+        'dark-inverse-on-surface': '#342F2B',
+        'dark-inverse-primary': '#9B4500',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+        'dark-success': '#79DB8D',
+        'dark-on-success': '#003916',
+        'dark-success-container': '#005323',
+        'dark-on-success-container': '#95F8A7',
+        'dark-warning': '#FFB59D',
+        'dark-on-warning': '#5D1800',
+        'dark-warning-container': '#832600',
+        'dark-on-warning-container': '#FFDBD0',
+        'dark-info': '#94CCFF',
+        'dark-on-info': '#003352',
+        'dark-info-container': '#004B74',
+        'dark-on-info-container': '#CDE5FF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alexandria"', 'sans-serif'],
+        'headline': ['"Alexandria"', 'sans-serif'],
+        'title': ['"Noto Sans Arabic"', 'sans-serif'],
+        'body': ['"Noto Sans Arabic"', 'sans-serif'],
+        'label': ['"Noto Sans Arabic"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '0px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body min-h-screen flex overflow-x-clip">
+
+  <!-- Canonical App Sidebar -->
+  <aside id="app-sidebar" class="w-[264px] shrink-0 min-h-screen border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low hidden lg:flex flex-col justify-between">
+    <div class="flex flex-col">
+      <div class="h-16 px-gutter-lg flex items-center border-b border-light-outline-variant dark:border-dark-outline-variant">
+        <div class="flex items-center gap-gutter-sm">
+          <div class="w-8 h-8 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary flex items-center justify-center font-headline text-title-md" aria-hidden="true">ح</div>
+          <div>
+            <div class="font-headline text-title-sm text-light-on-surface dark:text-dark-on-surface">ELHAMD ERP</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">v4.2 PLANT</div>
+          </div>
+        </div>
+      </div>
+
+      <nav aria-label="القائمة الرئيسية" class="p-gutter-md flex flex-col gap-gutter-lg">
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الرئيسية</div>
+          <a href="../dashboard/Dashboard.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
+            <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">dashboard</span>
+            <span class="font-body text-body-md">لوحة التحكم</span>
+          </a>
+        </div>
+
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">العمليات التصنيعية</div>
+          <div class="flex flex-col gap-1">
+            <a href="../products/Products.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">dataset</span><span class="font-body text-body-md">البيانات الأساسية</span></a>
+
+            <!-- Expanded & Active Inventory Module -->
+            <div class="flex flex-col gap-1 rounded-md bg-light-surface-container/60 dark:bg-dark-surface-container/60 p-1">
+              <a href="../inventory-dashboard/InventoryDashboard.html" class="flex items-center justify-between px-gutter-sm py-gutter-sm rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary">
+                <span class="flex items-center gap-gutter-sm"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">inventory_2</span><span class="font-label text-label-md">المخزون</span></span>
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">expand_less</span>
+              </a>
+              <div class="flex flex-col gap-0.5 pr-4 border-r border-light-outline-variant dark:border-dark-outline-variant mr-3">
+                <a href="../inventory-dashboard/InventoryDashboard.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">ملخص المخزون</a>
+                <a href="../inventory-stock/InventoryStock.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">الأرصدة والتحويلات</a>
+                <a href="../stock-movements/StockMovements.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">حركات المخزون</a>
+                <a href="#" aria-current="page" class="px-gutter-sm py-1.5 rounded font-label text-label-sm text-light-primary dark:text-dark-primary bg-light-primary/10 dark:bg-dark-primary/15">التسويات</a>
+                <a href="../lots/Lots.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">الدفعات</a>
+                <a href="../serial-numbers/SerialNumbers.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">الأرقام التسلسلية</a>
+                <a href="../warehouse-layout/WarehouseLayout.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">خريطة المستودع</a>
+                <a href="../stocktakes/Stocktakes.html" class="px-gutter-sm py-1.5 rounded font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">الجرد الفعلي</a>
+              </div>
+            </div>
+
+            <a href="../procurement-list/ProcurementList.html" class="flex items-center justify-between px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
+              <span class="flex items-center gap-gutter-sm"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">shopping_cart</span><span class="font-body text-body-md">المشتريات</span></span>
+              <span class="px-gutter-xs rounded-full bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container font-mono text-mono-sm" dir="ltr">5</span>
+            </a>
+            <a href="../production-orders/ProductionOrders.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">precision_manufacturing</span><span class="font-body text-body-md">الإنتاج</span></a>
+            <a href="../sales-orders/SalesOrders.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">storefront</span><span class="font-body text-body-md">المبيعات</span></a>
+            <a href="../quality-ncr/QualityNCR.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">verified</span><span class="font-body text-body-md">الجودة</span></a>
+            <a href="../maintenance-work-orders/MaintenanceWorkOrders.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">build</span><span class="font-body text-body-md">الأصول والصيانة</span></a>
+          </div>
+        </div>
+
+        <div>
+          <div class="px-gutter-sm mb-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">المالية والإدارة</div>
+          <div class="flex flex-col gap-1">
+            <a href="../accounting-ledger/AccountingLedger.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">account_balance</span><span class="font-body text-body-md">المحاسبة</span></a>
+            <a href="../production-inventory-report/ProductionInventoryReport.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">analytics</span><span class="font-body text-body-md">التقارير</span></a>
+            <a href="../users-roles/UsersRoles.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">admin_panel_settings</span><span class="font-body text-body-md">المستخدمون والصلاحيات</span></a>
+          </div>
+        </div>
+      </nav>
+    </div>
+
+    <div class="p-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="material-symbols-outlined text-[20px] text-light-secondary dark:text-dark-secondary" aria-hidden="true">shield_person</span>
+        <div>
+          <div class="font-label text-label-sm">دور: مدير المصنع</div>
+          <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">13 / 14 وحدة مفعّلة</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Mobile Sidebar Drawer -->
+  <div id="mobile-drawer" hidden class="fixed inset-0 z-50 lg:hidden flex">
+    <div class="fixed inset-0 bg-black/50" onclick="toggleMobileNav()"></div>
+    <div class="relative w-[264px] max-w-[85vw] bg-light-surface-container-low dark:bg-dark-surface-container-low min-h-screen p-gutter-md flex flex-col gap-gutter-md z-10">
+      <div class="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-gutter-sm">
+        <span class="font-headline text-title-sm">ELHAMD ERP</span>
+        <button type="button" onclick="toggleMobileNav()" aria-label="إغلاق القائمة" class="w-9 h-9 rounded flex items-center justify-center border border-light-outline-variant dark:border-dark-outline-variant">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+      <nav class="flex flex-col gap-1">
+        <a href="../inventory-dashboard/InventoryDashboard.html" class="px-gutter-sm py-2 rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container">ملخص المخزون</a>
+        <a href="../inventory-stock/InventoryStock.html" class="px-gutter-sm py-2 rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container">الأرصدة والتحويلات</a>
+        <a href="../stock-movements/StockMovements.html" class="px-gutter-sm py-2 rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container">حركات المخزون</a>
+        <a href="#" class="px-gutter-sm py-2 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label">التسويات</a>
+        <a href="../lots/Lots.html" class="px-gutter-sm py-2 rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container">الدفعات</a>
+        <a href="../serial-numbers/SerialNumbers.html" class="px-gutter-sm py-2 rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container">الأرقام التسلسلية</a>
+        <a href="../warehouse-layout/WarehouseLayout.html" class="px-gutter-sm py-2 rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container">خريطة المستودع</a>
+        <a href="../stocktakes/Stocktakes.html" class="px-gutter-sm py-2 rounded hover:bg-light-surface-container dark:hover:bg-dark-surface-container">الجرد الفعلي</a>
+      </nav>
+    </div>
+  </div>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex flex-col min-w-0">
+    <header class="h-16 px-gutter-md sm:px-gutter-xl border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex items-center justify-between gap-gutter-md sticky top-0 z-20">
+      <div class="flex items-center gap-gutter-sm min-w-0">
+        <button type="button" onclick="toggleMobileNav()" aria-label="فتح القائمة" class="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+        </button>
+        <nav aria-label="مسار التنقل" class="flex items-center gap-gutter-xs font-label text-label-md flex-wrap">
+          <a href="../dashboard/Dashboard.html" class="text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary">الرئيسية</a>
+          <span class="text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">›</span>
+          <a href="../inventory-dashboard/InventoryDashboard.html" class="text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary">المخزون</a>
+          <span class="text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">›</span>
+          <span>التسويات</span>
+        </nav>
+      </div>
+      <div class="flex items-center gap-gutter-md shrink-0">
+        <button type="button" onclick="document.documentElement.classList.toggle(&#39;dark&#39;)" aria-label="تبديل الوضع" class="inline-flex items-center justify-center w-10 h-10 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">contrast</span>
+        </button>
+        <div class="flex items-center gap-gutter-sm pr-gutter-sm border-r border-light-outline-variant dark:border-dark-outline-variant">
+          <div class="w-8 h-8 rounded-full bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container flex items-center justify-center font-label text-label-md">طم</div>
+          <div class="hidden sm:block">
+            <div class="font-label text-label-sm">م. طارق المنصور</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">EMP-1042</div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="p-gutter-md sm:p-gutter-xl pb-24 flex flex-col gap-gutter-lg">
+      <!-- Page Header -->
+      <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div>
+          <h1 class="font-headline text-headline-lg" data-design-text-token="headline-lg">التسويات</h1>
+          <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-md">تسوية أرصدة المخزون بالزيادة أو العجز مع الترحيل الآلي إلى دفتر حركات المخزون</p>
+        </div>
+        <button type="button" onclick="openAdjustmentModal()" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-lg rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">tune</span>
+          <span>تعديل جديد</span>
+        </button>
+      </div>
+
+      <!-- Search & Filter Toolbar -->
+      <section aria-label="أدوات البحث والتصفية" class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex-1 min-w-[240px] relative">
+          <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true">search</span>
+          <input id="search-input" type="search" oninput="renderTable()" placeholder="بحث في التسويات بالمنتج أو المرجع أو المستودع..." class="w-full min-h-[44px] pr-10 pl-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body text-body-md focus:border-light-primary dark:focus:border-dark-primary">
+        </div>
+        <div class="flex items-center gap-gutter-sm">
+          <select id="type-filter" onchange="renderTable()" aria-label="تصفية حسب النوع" class="min-h-[44px] px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body text-body-md">
+            <option value="all">جميع الأنواع</option>
+            <option value="زيادة">زيادة مخزنية</option>
+            <option value="عجز">عجز مخزني</option>
+            <option value="جرد">تسوية جرد</option>
+          </select>
+        </div>
+      </section>
+
+      <!-- Adjustments Table -->
+      <section aria-label="جدول التسويات" class="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-right border-collapse min-w-[1080px]">
+            <thead>
+              <tr class="border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <th class="py-3 px-4 whitespace-nowrap">النوع</th>
+                <th class="py-3 px-4 whitespace-nowrap">المنتج</th>
+                <th class="py-3 px-4 whitespace-nowrap">المستودع</th>
+                <th class="py-3 px-4 whitespace-nowrap">التغيير</th>
+                <th class="py-3 px-4 whitespace-nowrap">قبل → بعد</th>
+                <th class="py-3 px-4 whitespace-nowrap">نوع المرجع</th>
+                <th class="py-3 px-4 whitespace-nowrap">رقم المرجع</th>
+                <th class="py-3 px-4 whitespace-nowrap">ملاحظات</th>
+                <th class="py-3 px-4 whitespace-nowrap">بواسطة</th>
+                <th class="py-3 px-4 whitespace-nowrap">التاريخ</th>
+              </tr>
+            </thead>
+            <tbody id="table-body" class="divide-y divide-light-outline-variant dark:divide-dark-outline-variant font-body text-body-md"></tbody>
+          </table>
+        </div>
+        <div class="px-4 py-3 border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low flex flex-wrap items-center justify-between gap-gutter-sm">
+          <span id="table-count" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">عرض 6 تسويات</span>
+          <div class="flex items-center gap-1">
+            <button type="button" class="min-h-[36px] px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm">السابق</button>
+            <button type="button" class="min-h-[36px] px-3 rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-mono text-mono-sm" dir="ltr">1</button>
+            <button type="button" class="min-h-[36px] px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm">التالي</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Create Adjustment Modal -->
+  <div id="adjustment-modal" hidden role="dialog" aria-modal="true" aria-labelledby="adj-modal-title" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+    <div class="w-full max-w-xl rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low shadow-xl overflow-hidden">
+      <div class="px-gutter-lg py-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+        <h2 id="adj-modal-title" class="font-headline text-title-lg">تعديل مخزني جديد</h2>
+        <button type="button" onclick="closeModal(&#39;adjustment-modal&#39;)" aria-label="إغلاق" class="w-9 h-9 rounded flex items-center justify-center hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+      <form onsubmit="saveAdjustment(event)" class="p-gutter-lg flex flex-col gap-gutter-md">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+          <label class="flex flex-col gap-1.5">
+            <span class="font-label text-label-md">المنتج <span class="text-light-error dark:text-dark-error">*</span></span>
+            <select id="adj-product" onchange="updateAdjustmentPreview()" required class="min-h-[44px] px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-body text-body-md">
+              <option value="RM-STL-304">صفيح ستانلس ستيل 304 (RM-STL-304)</option>
+              <option value="RM-COP-012">أسلاك نحاس معزول 12مم (RM-COP-012)</option>
+              <option value="FG-PMP-500">مضخة طرد مركزي 5 حصان (FG-PMP-500)</option>
+              <option value="PK-CRT-088">كراتين تغليف مقوى 50×40 (PK-CRT-088)</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1.5">
+            <span class="font-label text-label-md">المستودع <span class="text-light-error dark:text-dark-error">*</span></span>
+            <select id="adj-warehouse" onchange="updateAdjustmentPreview()" required class="min-h-[44px] px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-body text-body-md">
+              <option value="المستودع الرئيسي - العاشر">المستودع الرئيسي - العاشر</option>
+              <option value="مستودع الخامات أ">مستودع الخامات أ</option>
+              <option value="مستودع المنتج التام">مستودع المنتج التام</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+          <label class="flex flex-col gap-1.5">
+            <span class="font-label text-label-md">الكمية الجديدة <span class="text-light-error dark:text-dark-error">*</span></span>
+            <input id="adj-new-qty" type="number" min="0" step="1" oninput="updateAdjustmentPreview()" required class="min-h-[44px] px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-mono text-body-md" dir="ltr" value="255">
+          </label>
+          <label class="flex flex-col gap-1.5">
+            <span class="font-label text-label-md">سبب التسوية <span class="text-light-error dark:text-dark-error">*</span></span>
+            <select id="adj-reason" required class="min-h-[44px] px-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-body text-body-md">
+              <option value="فرق جرد فعلي">فرق جرد فعلي</option>
+              <option value="تلف أثناء المناولة">تلف أثناء المناولة</option>
+              <option value="خطأ إدخال سابق">خطأ إدخال سابق</option>
+              <option value="عينة فحص جودة">عينة فحص جودة</option>
+              <option value="فائض إنتاج">فائض إنتاج</option>
+            </select>
+          </label>
+        </div>
+
+        <!-- Live Preview Box -->
+        <div class="p-gutter-md rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container grid grid-cols-3 gap-gutter-sm text-center">
+          <div>
+            <div class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الكمية الحالية</div>
+            <div id="preview-current" class="font-mono text-title-md mt-1" dir="ltr">240</div>
+          </div>
+          <div class="border-x border-light-outline-variant dark:border-dark-outline-variant">
+            <div class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">الفرق</div>
+            <div id="preview-diff" class="font-mono text-title-md mt-1 text-light-success dark:text-dark-success" dir="ltr">+15</div>
+          </div>
+          <div>
+            <div class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">سيتم ترحيل حركة</div>
+            <div id="preview-movement" class="font-label text-label-md mt-1 text-light-primary dark:text-dark-primary">وارد تسوية (+15)</div>
+          </div>
+        </div>
+
+        <label class="flex flex-col gap-1.5">
+          <span class="font-label text-label-md">ملاحظات</span>
+          <textarea id="adj-notes" rows="2" placeholder="أدخل سبب التسوية أو مرجع الاعتماد..." class="p-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-body text-body-md"></textarea>
+        </label>
+
+        <div class="flex items-center justify-end gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant dark:border-dark-outline-variant">
+          <button type="button" onclick="closeModal(&#39;adjustment-modal&#39;)" class="min-h-[44px] px-gutter-lg rounded border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-md">إلغاء</button>
+          <button type="submit" id="adj-submit-btn" class="min-h-[44px] px-gutter-lg rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-md">حفظ وترحيل التسوية</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" hidden class="fixed bottom-6 left-6 z-50 px-4 py-3 rounded-md bg-light-on-surface text-light-surface dark:bg-dark-on-surface dark:text-dark-surface shadow-lg font-label text-label-md flex items-center gap-2">
+    <span class="material-symbols-outlined text-[20px]">check_circle</span>
+    <span id="toast-msg"></span>
+  </div>
+
+  <script>
+    const stockMap = {
+      'RM-STL-304|المستودع الرئيسي - العاشر': 240,
+      'RM-STL-304|مستودع الخامات أ': 185,
+      'RM-STL-304|مستودع المنتج التام': 0,
+      'RM-COP-012|المستودع الرئيسي - العاشر': 92,
+      'RM-COP-012|مستودع الخامات أ': 140,
+      'RM-COP-012|مستودع المنتج التام': 12,
+      'FG-PMP-500|المستودع الرئيسي - العاشر': 34,
+      'FG-PMP-500|مستودع الخامات أ': 0,
+      'FG-PMP-500|مستودع المنتج التام': 68,
+      'PK-CRT-088|المستودع الرئيسي - العاشر': 520,
+      'PK-CRT-088|مستودع الخامات أ': 310,
+      'PK-CRT-088|مستودع المنتج التام': 150
+    };
+
+    const productNames = {
+      'RM-STL-304': 'صفيح ستانلس ستيل 304',
+      'RM-COP-012': 'أسلاك نحاس معزول 12مم',
+      'FG-PMP-500': 'مضخة طرد مركزي 5 حصان',
+      'PK-CRT-088': 'كراتين تغليف مقوى 50×40'
+    };
+
+    const adjustments = [
+      { type: 'زيادة', sku: 'RM-STL-304', name: 'صفيح ستانلس ستيل 304', warehouse: 'المستودع الرئيسي - العاشر', delta: 15, before: 225, after: 240, refType: 'جرد فعلي', refId: 'STK-2026-014', notes: 'فائض ألواح غير مسجلة في الرف A3', by: 'م. طارق المنصور', date: '2026-12-19 14:20' },
+      { type: 'عجز', sku: 'RM-COP-012', name: 'أسلاك نحاس معزول 12مم', warehouse: 'مستودع الخامات أ', delta: -8, before: 148, after: 140, refType: 'تقرير تلف', refId: 'ADJ-2026-089', notes: 'تلف عزل خارجي أثناء النقل بالرافعة', by: 'أ. سارة محمود', date: '2026-12-18 11:05' },
+      { type: 'جرد', sku: 'FG-PMP-500', name: 'مضخة طرد مركزي 5 حصان', warehouse: 'مستودع المنتج التام', delta: 2, before: 66, after: 68, refType: 'جرد فعلي', refId: 'STK-2026-013', notes: 'إرجاع وحدتين من قسم الاختبار', by: 'م. طارق المنصور', date: '2026-12-17 16:40' },
+      { type: 'عجز', sku: 'PK-CRT-088', name: 'كراتين تغليف مقوى 50×40', warehouse: 'المستودع الرئيسي - العاشر', delta: -30, before: 550, after: 520, refType: 'تسوية يدوية', refId: 'ADJ-2026-084', notes: 'تلف رطوبة في المنصة السفلية', by: 'أ. كريم فتحي', date: '2026-12-15 09:15' },
+      { type: 'زيادة', sku: 'RM-COP-012', name: 'أسلاك نحاس معزول 12مم', warehouse: 'المستودع الرئيسي - العاشر', delta: 12, before: 80, after: 92, refType: 'فحص جودة', refId: 'NCR-2026-031', notes: 'قبول لفة معاد فحصها وإضافتها للرصيد', by: 'م. هدى الشاذلي', date: '2026-12-14 13:50' },
+      { type: 'عجز', sku: 'RM-STL-304', name: 'صفيح ستانلس ستيل 304', warehouse: 'مستودع الخامات أ', delta: -5, before: 190, after: 185, refType: 'تسوية يدوية', refId: 'ADJ-2026-079', notes: 'سحب عينات اختبار صلابة للمختبر', by: 'م. طارق المنصور', date: '2026-12-12 10:30' }
+    ];
+
+    function toggleMobileNav() {
+      document.getElementById('mobile-drawer').toggleAttribute('hidden');
+    }
+
+    function openModal(id) {
+      document.getElementById(id).removeAttribute('hidden');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).setAttribute('hidden', '');
+    }
+
+    function openAdjustmentModal() {
+      updateAdjustmentPreview();
+      openModal('adjustment-modal');
+    }
+
+    function updateAdjustmentPreview() {
+      const sku = document.getElementById('adj-product').value;
+      const wh = document.getElementById('adj-warehouse').value;
+      const current = stockMap[`${sku}|${wh}`] ?? 0;
+      const newQtyRaw = document.getElementById('adj-new-qty').value;
+      const newQty = newQtyRaw === '' ? current : Number(newQtyRaw);
+      const diff = newQty - current;
+
+      document.getElementById('preview-current').textContent = current;
+      const diffEl = document.getElementById('preview-diff');
+      const movEl = document.getElementById('preview-movement');
+
+      if (diff > 0) {
+        diffEl.textContent = `+${diff}`;
+        diffEl.className = 'font-mono text-title-md mt-1 text-light-success dark:text-dark-success';
+        movEl.textContent = `وارد تسوية (+${diff})`;
+        movEl.className = 'font-label text-label-md mt-1 text-light-success dark:text-dark-success';
+      } else if (diff < 0) {
+        diffEl.textContent = `${diff}`;
+        diffEl.className = 'font-mono text-title-md mt-1 text-light-error dark:text-dark-error';
+        movEl.textContent = `صادر تسوية (${diff})`;
+        movEl.className = 'font-label text-label-md mt-1 text-light-error dark:text-dark-error';
+      } else {
+        diffEl.textContent = '0';
+        diffEl.className = 'font-mono text-title-md mt-1 text-light-on-surface-variant dark:text-dark-on-surface-variant';
+        movEl.textContent = 'لا يوجد تغيير';
+        movEl.className = 'font-label text-label-md mt-1 text-light-on-surface-variant dark:text-dark-on-surface-variant';
+      }
+    }
+
+    function saveAdjustment(e) {
+      e.preventDefault();
+      const sku = document.getElementById('adj-product').value;
+      const wh = document.getElementById('adj-warehouse').value;
+      const current = stockMap[`${sku}|${wh}`] ?? 0;
+      const newQty = Number(document.getElementById('adj-new-qty').value);
+      const diff = newQty - current;
+      const reason = document.getElementById('adj-reason').value;
+      const notes = document.getElementById('adj-notes').value.trim() || reason;
+
+      if (diff === 0) {
+        showToast('الكمية الجديدة مطابقة للكمية الحالية، لم يتم ترحيل حركة.');
+        closeModal('adjustment-modal');
+        return;
+      }
+
+      stockMap[`${sku}|${wh}`] = newQty;
+      const nextNum = 90 + adjustments.length;
+      adjustments.unshift({
+        type: diff > 0 ? 'زيادة' : 'عجز',
+        sku,
+        name: productNames[sku],
+        warehouse: wh,
+        delta: diff,
+        before: current,
+        after: newQty,
+        refType: reason,
+        refId: `ADJ-2026-0${nextNum}`,
+        notes,
+        by: 'م. طارق المنصور',
+        date: '2026-12-20 09:12'
+      });
+
+      closeModal('adjustment-modal');
+      document.getElementById('adj-notes').value = '';
+      renderTable();
+      showToast(`تم ترحيل التسوية (${diff > 0 ? '+' + diff : diff}) وتحديث الرصيد.`);
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      t.removeAttribute('hidden');
+      setTimeout(() => t.setAttribute('hidden', ''), 3200);
+    }
+
+    function renderBadge(type) {
+      if (type === 'زيادة') {
+        return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container font-label text-label-sm"><span class="material-symbols-outlined text-[14px]">trending_up</span>زيادة مخزنية</span>`;
+      }
+      if (type === 'عجز') {
+        return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container font-label text-label-sm"><span class="material-symbols-outlined text-[14px]">trending_down</span>عجز مخزني</span>`;
+      }
+      return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-light-info-container text-light-on-info-container dark:bg-dark-info-container dark:text-dark-on-info-container font-label text-label-sm"><span class="material-symbols-outlined text-[14px]">fact_check</span>تسوية جرد</span>`;
+    }
+
+    function renderTable() {
+      const q = document.getElementById('search-input').value.trim().toLowerCase();
+      const typeFilter = document.getElementById('type-filter').value;
+      const filtered = adjustments.filter(row => {
+        const matchType = typeFilter === 'all' || row.type === typeFilter;
+        const matchQ = !q || row.name.toLowerCase().includes(q) || row.sku.toLowerCase().includes(q) || row.warehouse.toLowerCase().includes(q) || row.refId.toLowerCase().includes(q) || row.notes.toLowerCase().includes(q);
+        return matchType && matchQ;
+      });
+
+      const tbody = document.getElementById('table-body');
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="10" class="py-12 text-center text-light-on-surface-variant dark:text-dark-on-surface-variant">لا توجد تسويات مطابقة لمعايير البحث.</td></tr>`;
+      } else {
+        tbody.innerHTML = filtered.map(row => {
+          const signStr = row.delta > 0 ? `+${row.delta}` : `${row.delta}`;
+          const signClass = row.delta > 0 ? 'text-light-success dark:text-dark-success' : 'text-light-error dark:text-dark-error';
+          const refTarget = row.refId.startsWith('STK') ? '../stocktakes/Stocktakes.html' : '../stock-movements/StockMovements.html';
+          return `
+            <tr class="hover:bg-light-surface-container-low/70 dark:hover:bg-dark-surface-container/50">
+              <td class="py-3 px-4 whitespace-nowrap">${renderBadge(row.type)}</td>
+              <td class="py-3 px-4">
+                <div class="font-label text-label-md">${row.name}</div>
+                <div class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">${row.sku}</div>
+              </td>
+              <td class="py-3 px-4 whitespace-nowrap">${row.warehouse}</td>
+              <td class="py-3 px-4 whitespace-nowrap font-mono font-semibold ${signClass}" dir="ltr">${signStr}</td>
+              <td class="py-3 px-4 whitespace-nowrap font-mono text-mono-sm" dir="ltr">${row.before} → ${row.after}</td>
+              <td class="py-3 px-4 whitespace-nowrap">${row.refType}</td>
+              <td class="py-3 px-4 whitespace-nowrap">
+                <a href="${refTarget}" class="font-mono text-mono-sm text-light-primary dark:text-dark-primary underline underline-offset-2" dir="ltr">${row.refId}</a>
+              </td>
+              <td class="py-3 px-4 max-w-[220px] truncate" title="${row.notes}">${row.notes}</td>
+              <td class="py-3 px-4 whitespace-nowrap">${row.by}</td>
+              <td class="py-3 px-4 whitespace-nowrap font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">${row.date}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+      document.getElementById('table-count').textContent = `عرض ${filtered.length} من ${adjustments.length} تسويات`;
+    }
+
+    renderTable();
+  </script>
+
+
+</body></html>

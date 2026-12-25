@@ -33,9 +33,24 @@ import {
 } from './theme';
 import { buildFacts, buildFooter, buildLetterhead } from './chrome';
 import { verificationFields, type FactoryDocumentIdentity } from './identity';
-import type { CanonicalDocumentModel } from './model';
+import {
+  defaultAlign,
+  type CanonicalDocumentModel,
+  type DocumentColumn,
+} from './model';
 
 const ARABIC_SHEET_SAFE = /[\\/*?:[\]]/g;
+
+/**
+ * Excel refuses a sheet name containing `\ / ? * [ ] :` (or longer than 31
+ * chars), and the document title is user/business data: "تقرير المبيعات/المشتريات"
+ * would throw at workbook-build time. The filename was already sanitised; the
+ * sheet name was not.
+ */
+function safeSheetName(name: string): string {
+  const cleaned = name.replace(ARABIC_SHEET_SAFE, '-').trim().slice(0, 31);
+  return cleaned || 'تقرير';
+}
 
 /** Excel column letters: 0 -> A, 25 -> Z, 26 -> AA. */
 function columnLetter(index: number): string {
@@ -92,14 +107,24 @@ export function buildXlsxWorkbook(
   workbook.creator = identity.user?.displayName ?? 'ELHAMD';
   workbook.lastModifiedBy = identity.user?.displayName ?? 'ELHAMD';
   workbook.created = new Date(identity.generatedAt);
+  // Document properties are what a file manager, an e-mail attachment list and
+  // Excel's own "Info" panel show. Without them the file is anonymous once it
+  // leaves the app, even though the sheet itself is fully attributed.
+  workbook.title = model.title;
+  workbook.subject = model.subtitle ?? model.title;
+  workbook.company = identity.company?.name ?? 'ELHAMD';
+  workbook.keywords = identity.exportId;
+  workbook.description = `ELHAMD ERP · ${identity.exportId} · SHA-256 ${identity.sha256}`;
 
   const geometry = pageGeometry(model.orientation);
-  const colCount = model.columns.length;
-  const lastCol = columnLetter(Math.max(colCount - 1, 0));
+  // A document with no columns would make every merge below span 0 columns;
+  // one column keeps the title block and the table rectangular.
+  const colCount = Math.max(model.columns.length, 1);
+  const lastCol = columnLetter(colCount - 1);
 
   // ── Sheet 1: the business data ────────────────────────────────────────────
-  const business = workbook.addWorksheet(model.title.slice(0, 31) || 'تقرير', {
-    views: [{ rightToLeft: true, showGridLines: false }],
+  const business = workbook.addWorksheet(safeSheetName(model.title), {
+    // `views` is (re)assigned once more below, with the frozen header.
     pageSetup: {
       paperSize: geometry.paperSize as PaperSize,
       orientation: geometry.orientation,
@@ -119,9 +144,14 @@ export function buildXlsxWorkbook(
   });
 
   model.columns.forEach((column, i) => {
-    const width = column.width ?? estimateWidth(column.label, model, i);
+    const width = column.width ?? estimateWidth(column, model, i);
     business.getColumn(i + 1).width = width;
   });
+
+  /** Merge a title-block row across the table, unless there is one column. */
+  const mergeAcross = (sheet: Worksheet, atRow: number) => {
+    if (colCount > 1) sheet.mergeCells(atRow, 1, atRow, colCount);
+  };
 
   let row = 1;
 
@@ -129,7 +159,7 @@ export function buildXlsxWorkbook(
   const letterhead = buildLetterhead(identity);
   if (letterhead.name) {
     const start = business.getCell(row, 1);
-    business.mergeCells(row, 1, row, colCount);
+    mergeAcross(business, row);
     start.value = letterhead.name;
     start.font = { name: fontFamily, size: typeScale.letterheadName, bold: true, color: { argb: palette.ink } };
     start.alignment = align('right');
@@ -138,7 +168,7 @@ export function buildXlsxWorkbook(
 
     for (const line of letterhead.details) {
       const detailCell = business.getCell(row, 1);
-      business.mergeCells(row, 1, row, colCount);
+      mergeAcross(business, row);
       detailCell.value = line;
       detailCell.font = { name: fontFamily, size: typeScale.letterheadDetail, color: { argb: palette.muted } };
       detailCell.alignment = align('right');
@@ -149,7 +179,7 @@ export function buildXlsxWorkbook(
 
   // ── 2. What this document is ─────────────────────────────────────────────
   const titleCell = business.getCell(row, 1);
-  business.mergeCells(row, 1, row, colCount);
+  mergeAcross(business, row);
   titleCell.value = model.title;
   titleCell.font = { name: fontFamily, size: typeScale.docTitle, bold: true, color: { argb: palette.ink } };
   titleCell.alignment = align('center');
@@ -158,7 +188,7 @@ export function buildXlsxWorkbook(
 
   if (model.subtitle) {
     const sub = business.getCell(row, 1);
-    business.mergeCells(row, 1, row, colCount);
+    mergeAcross(business, row);
     sub.value = model.subtitle;
     sub.font = { name: fontFamily, size: typeScale.docSubtitle, color: { argb: palette.body } };
     sub.alignment = align('center');
@@ -169,7 +199,7 @@ export function buildXlsxWorkbook(
   const facts = buildFacts(model, identity);
   if (facts.length > 0) {
     const bandCell = business.getCell(row, 1);
-    business.mergeCells(row, 1, row, colCount);
+    mergeAcross(business, row);
     bandCell.value = facts.map((f) => `${f.label}: ${f.value}`).join('     •     ');
     bandCell.font = { name: fontFamily, size: typeScale.factValue, color: { argb: palette.body } };
     bandCell.alignment = align('center');
@@ -196,7 +226,8 @@ export function buildXlsxWorkbook(
   const firstDataRow = row;
   model.rows.forEach((modelRow, r) => {
     const sheetRow = business.getRow(row);
-    sheetRow.height = 18;
+    // No explicit height: wrapped text cells then auto-fit when the file is
+    // opened. A fixed 18pt row clipped every long description to one line.
     const zebra = r % 2 === 1;
     model.columns.forEach((column, i) => {
       const cell = sheetRow.getCell(i + 1);
@@ -214,12 +245,27 @@ export function buildXlsxWorkbook(
       }
       cell.font = { name: fontFamily, size: 10, color: { argb: palette.body } };
       cell.border = thinBorder();
-      cell.alignment = align(rtlAlign(canonical.align));
+      // Text wraps (a description is prose); numbers and dates never need to.
+      cell.alignment = align(rtlAlign(canonical.align), canonical.type === 'text');
       if (zebra) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: palette.zebraFill } };
     });
     row += 1;
   });
   const lastDataRow = row - 1;
+
+  // An empty report used to be a header row followed by nothing, which reads as
+  // a truncated file. The message sits inside the table's column span but
+  // outside the autofilter (which stops at `lastDataRow`).
+  if (model.rows.length === 0) {
+    const emptyRow = business.getRow(row);
+    if (colCount > 1) business.mergeCells(row, 1, row, colCount);
+    const emptyCell = emptyRow.getCell(1);
+    emptyCell.value = 'لا توجد بيانات لعرضها';
+    emptyCell.font = { name: fontFamily, size: 10, italic: true, color: { argb: palette.muted } };
+    emptyCell.alignment = align('center');
+    emptyCell.border = thinBorder();
+    row += 1;
+  }
 
   // ── Totals ────────────────────────────────────────────────────────────────
   if (model.totals) {
@@ -228,10 +274,16 @@ export function buildXlsxWorkbook(
     model.columns.forEach((column, i) => {
       const cell = totalsRow.getCell(i + 1);
       const text = column.key === model.columns[0]?.key ? model.totals?.label ?? '' : model.totals?.byKey[column.key] ?? '';
-      const canonical = model.rows[0]?.byKey[column.key];
-      const numFmt = xlsxNumberFormat(canonical?.type ?? 'text');
-      if (numFmt && numFmt !== '@' && /^-?[\d,]+\.?\d*$/.test(text) && text !== '') {
-        cell.value = Number(text.replace(/,/g, ''));
+      // The COLUMN's own type, not the first data row's: with zero rows there
+      // is no first row, and a totals row would silently lose its number format.
+      const columnType = model.columns.find((c) => c.key === column.key)?.type;
+      const numFmt = xlsxNumberFormat(columnType ?? 'text');
+      // Percent totals carry a trailing `%` ("30.00%") and thousands-grouped
+      // figures carry commas; strip both before the numeric test, or every
+      // percent total is written back as text.
+      const numericText = text.replace(/%$/, '').replace(/,/g, '').trim();
+      if (numFmt && numFmt !== '@' && numericText !== '' && /^-?\d+(\.\d+)?$/.test(numericText)) {
+        cell.value = Number(numericText);
         cell.numFmt = numFmt;
       } else {
         cell.value = text;
@@ -242,7 +294,7 @@ export function buildXlsxWorkbook(
         ...thinBorder(),
         top: { style: 'double', color: { argb: palette.ink } },
       };
-      cell.alignment = align(rtlAlign(canonical?.align ?? 'start'));
+      cell.alignment = align(rtlAlign(column.align ?? defaultAlign(column.type ?? 'text')));
     });
     row += 1;
   }
@@ -275,13 +327,13 @@ export function buildXlsxWorkbook(
   const stripStart = row;
   const footer = buildFooter(identity);
   const strip = business.getCell(row, 1);
-  business.mergeCells(row, 1, row, colCount);
+  mergeAcross(business, row);
   strip.value = `✓ ${footer.status}   •   ${footer.exportIdLabel}: ${footer.exportId}   •   ${footer.hashLabel}: ${footer.hash}`;
   strip.font = { name: fontFamily, size: typeScale.footerRef, color: { argb: palette.muted } };
   strip.alignment = align('right');
   row += 1;
   const stripNote = business.getCell(row, 1);
-  business.mergeCells(row, 1, row, colCount);
+  mergeAcross(business, row);
   stripNote.value = footer.note;
   stripNote.font = { name: fontFamily, size: typeScale.footerNote, bold: true, color: { argb: palette.ink } };
   stripNote.alignment = align('right');
@@ -301,15 +353,31 @@ export function buildXlsxWorkbook(
   return workbook;
 }
 
-/** Approximate width so long Arabic headers are not clipped. */
-function estimateWidth(label: string, model: CanonicalDocumentModel, index: number): number {
-  const declared = model.columns[index]?.width;
-  if (declared) return declared;
+/**
+ * Approximate width so long Arabic headers are not clipped.
+ *
+ * Numeric and date tokens are predictable, so they get a fixed, tight width:
+ * sizing them from the header text (or from one wide value) only wastes
+ * horizontal space that the prose columns need. Text columns are measured from
+ * their longest rendered value, with the cap raised so a description is not
+ * forced into a permanent overflow.
+ */
+function estimateWidth(column: DocumentColumn, model: CanonicalDocumentModel, index: number): number {
+  if (column.width) return column.width;
+  switch (column.type) {
+    case 'integer': return 12;
+    case 'number':
+    case 'currency': return 16;
+    case 'percent': return 10;
+    case 'date': return 12;
+    case 'datetime': return 18;
+    default: break;
+  }
   const longestCell = model.rows.reduce((max, row) => {
     const text = row.byKey[model.columns[index]?.key ?? '']?.text ?? '';
     return Math.max(max, text.length);
   }, 0);
-  return Math.min(Math.max(label.length + 4, longestCell + 2, 10), 42);
+  return Math.min(Math.max(column.label.length + 4, longestCell + 2, 12), 48);
 }
 
 function addMetadataSheet(
@@ -384,6 +452,16 @@ function addMetadataSheet(
   for (const field of verificationFields(identity).filter((f) => f.label !== 'verify')) {
     pair(field.label, field.value, true);
   }
+
+  blank();
+  // The issue record the printed sheet and the PDF both carry. A spreadsheet
+  // has no signature area on the data sheet (it would pollute the table range),
+  // so it lives here with the rest of the document's provenance.
+  section('بيانات الإصدار');
+  pair('أصدره', identity.user?.displayName ?? 'النظام');
+  if (identity.user?.email) pair('البريد الإلكتروني', identity.user.email);
+  pair('تاريخ الإصدار', identity.generatedAtLabel);
+  pair('الاعتماد (ختم حي)', '.........................');
 
   blank();
   section('التحقق والتوثيق');

@@ -1,0 +1,331 @@
+{
+  "classification": "MEASURED PRODUCTION EVIDENCE / AUDIT SNAPSHOT - NOT APPLICATION DATA. Document counts only: no field values, no customer data, no credentials. Committed on purpose because scripts/check-read-scopes.mjs reads it as an INPUT, so a registry entry cannot claim a ceiling the live data already passes, and so a measuredCount nobody re-checked fails the build. The other audit/*.json files in this directory are untracked local run artifacts and are deliberately NOT committed.",
+  "capturedAt": "2026-10-04T04:51:46.794Z",
+  "project": "elhamd-erp-b755a",
+  "method": "v1 listDocuments with mask.fieldPaths=__name__ (ids only), all pages followed",
+  "note": "Service-account read, so rules do not filter these numbers. Evidence for READ_SCOPE_REGISTRY ceilings - supporting evidence, never the justification: every ceiling is argued structurally in src/services/readScopes.ts.",
+  "regenerate": "Re-capture with a service-account listDocuments pass over src/constants/collections.ts (ids only), then refresh any measuredCount that moved. Until it is re-captured, a collection that outgrows its ceiling is only caught by the guard comparing measuredCount to the live capture.",
+  "containsApplicationData": false,
+  "counts": {
+    "users": {
+      "total": 4,
+      "pages": 1
+    },
+    "roles": {
+      "total": 5,
+      "pages": 1
+    },
+    "role_permission_index": {
+      "total": 1,
+      "pages": 1
+    },
+    "products": {
+      "total": 40,
+      "pages": 1
+    },
+    "categories": {
+      "total": 4,
+      "pages": 1
+    },
+    "suppliers": {
+      "total": 2,
+      "pages": 1
+    },
+    "customers": {
+      "total": 6,
+      "pages": 1
+    },
+    "warehouses": {
+      "total": 4,
+      "pages": 1
+    },
+    "locations": {
+      "total": 3,
+      "pages": 1
+    },
+    "stock_levels": {
+      "total": 36,
+      "pages": 1
+    },
+    "stock_bin_balances": {
+      "total": 0,
+      "pages": 1
+    },
+    "stocktakes": {
+      "total": 0,
+      "pages": 1
+    },
+    "stock_movements": {
+      "total": 37,
+      "pages": 1
+    },
+    "stock_transfers": {
+      "total": 1,
+      "pages": 1
+    },
+    "inventory_reservations": {
+      "total": 0,
+      "pages": 1
+    },
+    "stock_lots": {
+      "total": 0,
+      "pages": 1
+    },
+    "serial_numbers": {
+      "total": 0,
+      "pages": 1
+    },
+    "warehouse_zones": {
+      "total": 0,
+      "pages": 1
+    },
+    "warehouse_bins": {
+      "total": 0,
+      "pages": 1
+    },
+    "bom_revisions": {
+      "total": 1,
+      "pages": 1
+    },
+    "work_centers": {
+      "total": 0,
+      "pages": 1
+    },
+    "production_routings": {
+      "total": 0,
+      "pages": 1
+    },
+    "production_stages": {
+      "total": 0,
+      "pages": 1
+    },
+    "mrp_runs": {
+      "total": 1,
+      "pages": 1
+    },
+    "mrp_results": {
+      "total": 0,
+      "pages": 1
+    },
+    "mrp_planned_orders": {
+      "total": 0,
+      "pages": 1
+    },
+    "demand_forecasts": {
+      "total": 0,
+      "pages": 1
+    },
+    "quality_inspections": {
+      "total": 0,
+      "pages": 1
+    },
+    "inspection_plans": {
+      "total": 0,
+      "pages": 1
+    },
+    "ncrs": {
+      "total": 0,
+      "pages": 1
+    },
+    "capas": {
+      "total": 0,
+      "pages": 1
+    },
+    "quality_metrics": {
+      "total": 0,
+      "pages": 1
+    },
+    "assets": {
+      "total": 0,
+      "pages": 1
+    },
+    "maintenance_plans": {
+      "total": 0,
+      "pages": 1
+    },
+    "maintenance_work_orders": {
+      "total": 0,
+      "pages": 1
+    },
+    "spare_parts": {
+      "total": 0,
+      "pages": 1
+    },
+    "spare_part_usage": {
+      "total": 0,
+      "pages": 1
+    },
+    "purchase_requisitions": {
+      "total": 1,
+      "pages": 1
+    },
+    "purchase_orders": {
+      "total": 2,
+      "pages": 1
+    },
+    "blanket_orders": {
+      "total": 0,
+      "pages": 1
+    },
+    "rfqs": {
+      "total": 0,
+      "pages": 1
+    },
+    "supplier_prices": {
+      "total": 0,
+      "pages": 1
+    },
+    "goods_receipts": {
+      "total": 5,
+      "pages": 1
+    },
+    "purchase_returns": {
+      "total": 0,
+      "pages": 1
+    },
+    "boms": {
+      "total": 2,
+      "pages": 1
+    },
+    "bom_activation_claims": {
+      "total": 1,
+      "pages": 1
+    },
+    "production_orders": {
+      "total": 1,
+      "pages": 1
+    },
+    "quotations": {
+      "total": 0,
+      "pages": 1
+    },
+    "sales_orders": {
+      "total": 0,
+      "pages": 1
+    },
+    "deliveries": {
+      "total": 0,
+      "pages": 1
+    },
+    "sales_returns": {
+      "total": 0,
+      "pages": 1
+    },
+    "delivery_return_ledgers": {
+      "total": 0,
+      "pages": 1
+    },
+    "pick_lists": {
+      "total": 0,
+      "pages": 1
+    },
+    "documents": {
+      "total": 8,
+      "pages": 1
+    },
+    "audit_logs": {
+      "total": 172,
+      "pages": 1
+    },
+    "notifications": {
+      "total": 9,
+      "pages": 1
+    },
+    "settings": {
+      "total": 0,
+      "pages": 1
+    },
+    "document_counters": {
+      "total": 12,
+      "pages": 1
+    },
+    "accounts": {
+      "total": 43,
+      "pages": 1
+    },
+    "accounting_settings": {
+      "total": 1,
+      "pages": 1
+    },
+    "journal_entries": {
+      "total": 3,
+      "pages": 1
+    },
+    "fiscal_periods": {
+      "total": 1,
+      "pages": 1
+    },
+    "account_balances": {
+      "total": 4,
+      "pages": 1
+    },
+    "supplier_invoices": {
+      "total": 1,
+      "pages": 1
+    },
+    "customer_invoices": {
+      "total": 0,
+      "pages": 1
+    },
+    "customer_credit_reservations": {
+      "total": 0,
+      "pages": 1
+    },
+    "credit_notes": {
+      "total": 0,
+      "pages": 1
+    },
+    "dunning_notices": {
+      "total": 0,
+      "pages": 1
+    },
+    "tax_codes": {
+      "total": 0,
+      "pages": 1
+    },
+    "cost_centers": {
+      "total": 1,
+      "pages": 1
+    },
+    "fx_rates": {
+      "total": 0,
+      "pages": 1
+    },
+    "fx_revaluations": {
+      "total": 0,
+      "pages": 1
+    },
+    "price_lists": {
+      "total": 0,
+      "pages": 1
+    },
+    "payments": {
+      "total": 0,
+      "pages": 1
+    },
+    "bank_statements": {
+      "total": 0,
+      "pages": 1
+    },
+    "bank_transactions": {
+      "total": 0,
+      "pages": 1
+    },
+    "depreciation_runs": {
+      "total": 0,
+      "pages": 1
+    },
+    "employees": {
+      "total": 1,
+      "pages": 1
+    },
+    "employee_attendance": {
+      "total": 0,
+      "pages": 1
+    },
+    "payroll_runs": {
+      "total": 0,
+      "pages": 1
+    }
+  }
+}

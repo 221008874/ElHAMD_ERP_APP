@@ -77,6 +77,80 @@ describe('print sheet', () => {
     expect(table.querySelector('thead')).not.toBeNull();
   });
 
+  it('states the total in words (تفقيط) when the document has one monetary column', async () => {
+    const { model, identity } = await sheet();
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    // The fixture has a single numeric column (`debit`), whose derived total is 200.
+    expect(container.textContent).toContain('تفقيط الإجمالي');
+    expect(container.textContent).toContain('فقط مائتان لا غير');
+  });
+
+  it('carries the currency into the words when the caller knows it', async () => {
+    const { model, identity } = await sheet();
+    const { container } = render(
+      <DocumentPrintSheet model={model} identity={identity} currencyName="جنيه مصري" />,
+    );
+    expect(container.textContent).toContain('فقط مائتان جنيه مصري لا غير');
+  });
+
+  it('reads the currency from a MONETARY column when the caller does not pass one', async () => {
+    const model = buildCanonicalDocument({
+      ...data(),
+      columns: [{ key: 'amount', label: 'المبلغ', type: 'currency', currencyName: 'جنيه مصري' }],
+      rows: [{ amount: 200 }],
+    });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    expect(container.textContent).toContain('فقط مائتان جنيه مصري لا غير');
+  });
+
+  it('never borrows a currency name for a non-monetary total', async () => {
+    // A quantity column may carry the field, but speaking it as money would be
+    // a confident wrong claim.
+    const model = buildCanonicalDocument({
+      ...data(),
+      columns: [{ key: 'qty', label: 'الكمية', type: 'number', currencyName: 'جنيه مصري' }],
+      rows: [{ qty: 200 }],
+    });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    expect(container.textContent).toContain('فقط مائتان لا غير');
+  });
+
+  it('honours declared column widths with a colgroup', async () => {
+    const model = buildCanonicalDocument({
+      ...data(),
+      columns: [
+        { key: 'code', label: 'الكود', width: 30 },
+        { key: 'name', label: 'الحساب', width: 10 },
+      ],
+      rows: [{ code: '1141', name: 'المواد الخام' }],
+    });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    const cols = [...container.querySelectorAll('colgroup col')] as HTMLElement[];
+    expect(cols).toHaveLength(2);
+    expect(cols[0]?.style.width).toBe('75%');
+    expect(cols[1]?.style.width).toBe('25%');
+  });
+
+  it('omits the words when the total is ambiguous (two monetary columns)', async () => {
+    const model = buildCanonicalDocument({
+      ...data(),
+      columns: [
+        { key: 'code', label: 'رقم الحساب' },
+        { key: 'debit', label: 'مدين', type: 'number' },
+        { key: 'credit', label: 'دائن', type: 'number' },
+      ],
+      rows: [{ code: '1141', debit: 200, credit: 200 }],
+    });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    // Two numeric columns: which one is "the" total is unknowable, so nothing
+    // is stated in words rather than stating the wrong figure.
+    expect(container.textContent).not.toContain('تفقيط الإجمالي');
+  });
+
   it('repeats the header and never splits a row, via print CSS in the stylesheet', async () => {
     const { model, identity } = await sheet();
     render(<DocumentPrintSheet model={model} identity={identity} />);
@@ -366,5 +440,23 @@ describe('export format picker', () => {
     fireEvent.click(screen.getByRole('button', { name: /تصدير/ }));
     fireEvent.click(await screen.findByRole('menuitem', { name: /^ملف CSV/ }));
     await waitFor(() => expect(auditPosts).toHaveLength(0));
+  });
+
+  it('awaits an async data resolver before auditing', async () => {
+    // Paginated reports read the remaining pages at export time; the audit
+    // must happen after that read, on the complete data.
+    render(<DocumentExportMenu getData={async () => data()} />);
+    fireEvent.click(screen.getByRole('button', { name: /تصدير/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^طباعة/ }));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    expect(auditPosts).toHaveLength(1);
+  });
+
+  it('reports a failed async resolver and exports nothing', async () => {
+    render(<DocumentExportMenu getData={async () => { throw new Error('offline'); }} />);
+    fireEvent.click(screen.getByRole('button', { name: /تصدير/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^ملف CSV/ }));
+    await waitFor(() => expect(surfaces.length).toBeGreaterThan(0));
+    expect(auditPosts).toHaveLength(0);
   });
 });

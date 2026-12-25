@@ -164,11 +164,23 @@ const { ProductionService } = await import('../ProductionService');
 
 const MS = (iso: string) => ({ toDate: () => new Date(iso), valueOf: () => new Date(iso).getTime() });
 
+/**
+ * A seeded ACTIVE BOM.
+ *
+ * It carries ONE priced component line rather than an empty `items: []`. A BOM with
+ * no component lines is not a recipe, and `createProductionOrder` now validates the
+ * BOM it freezes onto the order — an unpriced or empty basis would produce an order
+ * that can never complete. `unitCost: 0` keeps these guard assertions cost-neutral:
+ * they are about which BOM is accepted or refused, not about material figures.
+ */
 function seedBom(id: string, overrides: Record<string, unknown> = {}) {
   if (!mockStore.data[COLLECTIONS.BOMS]) mockStore.data[COLLECTIONS.BOMS] = {};
   mockStore.data[COLLECTIONS.BOMS]![id] = {
     id, productId: 'prod-fg', name: 'BOM', version: '1.0', status: 'active',
-    items: [], totalCost: 0, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    items: [
+      { productId: 'prod-raw', productCode: 'RAW-1', productName: 'Raw', quantity: 1, unit: 'pcs', unitCost: 0, wastePercentage: 0 },
+    ],
+    totalCost: 0, createdAt: mockTimestamp, updatedAt: mockTimestamp,
     ...overrides,
   };
   return mockStore.data[COLLECTIONS.BOMS]![id]!;

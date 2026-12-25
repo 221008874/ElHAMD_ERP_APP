@@ -14,7 +14,7 @@ function sidebarSection(page: import('@playwright/test').Page, name: string) {
 test.describe('RBAC scoping', () => {
   test('procurement officer sees only procurement scope', async ({ page }) => {
     await login(page, USERS.officer);
-    await expect(page.getByText('مرحباً بعودتك، Procurement Officer')).toBeVisible();
+    await expect(page.getByText(USERS.officer.displayName).first()).toBeVisible();
 
     await expect(sidebarSection(page, 'المشتريات')).toBeVisible();
     await expect(page.getByRole('link', { name: 'الموردون' })).toBeVisible();
@@ -29,7 +29,7 @@ test.describe('RBAC scoping', () => {
 
   test('inventory clerk sees only inventory scope', async ({ page }) => {
     await login(page, USERS.clerk);
-    await expect(page.getByText('مرحباً بعودتك، Inventory Clerk')).toBeVisible();
+    await expect(page.getByText(USERS.clerk.displayName).first()).toBeVisible();
 
     await expect(sidebarSection(page, 'المخزون')).toBeVisible();
     await expect(page.getByRole('link', { name: 'المنتجات' })).toBeVisible();

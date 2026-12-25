@@ -38,9 +38,9 @@
 | Read | ✓ | Self | Self | Self | Self | Self |
 | Create | ✓ | — | — | — | — | — |
 | Update | ✓ | Self | Self | Self | Self | Self |
-| Delete | ✓ | — | — | — | — | — |
+| Delete | — | — | — | — | — | — |
 
-Notes: Non-admin users can only read/update their own profile. User creation is admin-only.
+Notes: Non-admin users can only read/update their own profile. User creation is admin-only. Users are never hard-deleted: offboarding is a soft delete (`deletedAt`, guarded by `users:delete`) that can be restored.
 
 #### `roles`
 
@@ -234,7 +234,26 @@ happens inside the run's own transaction together with the account-balance
 upsert, the payslips and the audit entry. Once `status == 'approved'`,
 `payslips`, `totals`, `payDate` and `currency` are immutable
 (`validPayrollApprovedImmutable`) so the detail can never drift from the posted
-entry. `period` and `runNumber` are immutable from creation.
+entry. The APPROVAL write itself must leave those same fields untouched
+(`validPayrollApprovalTransition`), because the service builds the journal entry
+from a snapshot taken before its transaction. A later settlement update
+(`paidAt`, `paymentEntryId`, …) is allowed: those fields feed neither entry.
+`period` and `runNumber` are immutable from creation.
+
+#### `payroll_period_claims`
+
+| Operation | Admin | Manager | Viewer | Others |
+|-----------|-------|---------|--------|--------|
+| Read | ✓ | ✓ | ✓ | — |
+| Create / Update | ✓ | ✓ | — | — |
+| Delete | — | — | — | — |
+
+Notes: contention documents used by `PayrollService.approveRun` to serialise
+"one approved run per period" inside a transaction. The client SDK cannot read a
+collection query transactionally, so a query-based uniqueness check can be raced
+by two concurrent approvals; both transactions read and write the SAME
+`payroll_period_claims/{YYYY-MM}` document instead, and Firestore serialises
+them. Service-owned: written only by approval, never by hand, never deleted.
 
 ---
 

@@ -28,6 +28,10 @@ const FANOUT_CAPABILITY_PERMISSIONS = new Set([
   'accounting:post',
   'inventory:transfer',
   'inventory:write',
+  // HR staff must be able to announce an unsaved attendance day to the HR
+  // audience; without this an hr:write-only role gets a 403 and the reminder
+  // silently never reaches anyone.
+  'hr:write',
   'procurement:approve',
   'procurement:write',
   'production:approve',

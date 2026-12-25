@@ -75,7 +75,23 @@ vi.mock('firebase-admin/auth', () => ({
 vi.mock('firebase-admin/firestore', () => ({
   FieldValue: { serverTimestamp: () => ({ __serverTimestamp: true }) },
   getFirestore: () => ({
-    collection: (name: string) => ({ doc: (id?: string) => refFor(name, id ?? `${name}-auto`) }),
+    collection: (name: string) => ({
+      doc: (id?: string) => refFor(name, id ?? `${name}-auto`),
+      // Equality-only query shim, enough for the owner floor in update-role.
+      where: (field: string, op: string, value: unknown) => ({
+        get: async () => {
+          const docs = [...store.docs.entries()]
+            .filter(([key, d]) => key.startsWith(`${name}/`) && d.exists)
+            .filter(([, d]) => (op === '==' ? d.data[field] === value : true))
+            .map(([key, d]) => ({
+              id: key.slice(name.length + 1),
+              exists: true,
+              data: () => d.data,
+            }));
+          return { docs, size: docs.length, empty: docs.length === 0 };
+        },
+      }),
+    }),
     runTransaction: async (fn: (t: unknown) => Promise<void>) => {
       const staged: Array<{ name: string; id: string; data: Record<string, unknown> }> = [];
       const tx = {
@@ -552,6 +568,28 @@ describe('POST /api/users/create', () => {
     expect(userDoc('uid-new')?.phone).toBe('+20 100 123 4567');
   });
 
+  it('stores the phone trimmed, as validated', async () => {
+    const captured = await invoke(createHandler, { ...validBody, phone: '  01001234567  ' });
+    expect(captured.status).toBe(201);
+    expect(userDoc('uid-new')?.phone).toBe('01001234567');
+  });
+
+  it('rejects a whitespace-only display name', async () => {
+    const captured = await invoke(createHandler, { ...validBody, displayName: '   ' });
+    expect(captured.status).toBe(400);
+    expect(captured.body).toMatchObject({ error: 'Display name is required' });
+    expect(adminAuthState.createUser).not.toHaveBeenCalled();
+  });
+
+  it('trims the display name before writing it to Auth and Firestore', async () => {
+    const captured = await invoke(createHandler, { ...validBody, displayName: '  New User  ' });
+    expect(captured.status).toBe(201);
+    expect(adminAuthState.createUser).toHaveBeenCalledWith(
+      expect.objectContaining({ displayName: 'New User' }),
+    );
+    expect(userDoc('uid-new')?.displayName).toBe('New User');
+  });
+
   it('rejects a phone number that is not a number', async () => {
     const captured = await invoke(createHandler, { ...validBody, phone: 'call me maybe' });
     expect(captured.status).toBe(400);
@@ -721,6 +759,65 @@ describe('POST /api/users/update-role', () => {
     expect(store.claims.has('actor-1')).toBe(false);
     expect(userDoc('actor-1')?.roleId).toBe('admin-role');
     expect(store.auditWrites).toHaveLength(0);
+  });
+
+  // ── Offboarding floor on the role-change path ─────────────────────────────
+  //
+  // `owner` is bootstrap-only, so demoting the last one is as unrecoverable as
+  // deactivating or deleting it - and the client-side floor in UsersService
+  // does not see role changes. `evaluateRoleAssignment` checks only the role
+  // being assigned, so without this guard a delegated role manager could
+  // demote the last owner.
+  describe('last-owner floor', () => {
+    const seedOwner = (id: string, extra: Record<string, unknown> = {}) =>
+      writeDoc('users', id, {
+        firebaseUid: id, email: `${id}@example.com`, displayName: id,
+        roleId: 'owner', isActive: true, deletedAt: null, ...extra,
+      }, false);
+
+    it('refuses to demote the last active owner', async () => {
+      seedOwner('owner-1');
+
+      const captured = await invoke(updateRoleHandler, { uid: 'owner-1', roleId: 'viewer-role' });
+
+      expect(captured.status).toBe(409);
+      expect(String(captured.body.error)).toMatch(/last active owner/);
+      // Nothing was written: no claim, no document change, no audit entry.
+      expect(store.claims.has('owner-1')).toBe(false);
+      expect(userDoc('owner-1')?.roleId).toBe('owner');
+      expect(store.auditWrites).toHaveLength(0);
+    });
+
+    it('allows the demotion when another active owner remains', async () => {
+      seedOwner('owner-1');
+      seedOwner('owner-2');
+
+      const captured = await invoke(updateRoleHandler, { uid: 'owner-1', roleId: 'viewer-role' });
+
+      expect(captured.status).toBe(200);
+      expect(store.claims.get('owner-1')).toEqual({ roleId: 'viewer-role' });
+      expect(userDoc('owner-1')?.roleId).toBe('viewer-role');
+    });
+
+    it('does not count an INACTIVE owner as a remaining owner', async () => {
+      seedOwner('owner-1');
+      seedOwner('owner-2', { isActive: false });
+
+      expect((await invoke(updateRoleHandler, { uid: 'owner-1', roleId: 'viewer-role' })).status).toBe(409);
+    });
+
+    it('does not count a SOFT-DELETED owner as a remaining owner', async () => {
+      seedOwner('owner-1');
+      seedOwner('owner-2', { deletedAt: { __ts: 1 } });
+
+      expect((await invoke(updateRoleHandler, { uid: 'owner-1', roleId: 'viewer-role' })).status).toBe(409);
+    });
+
+    it('does not block demoting an owner that is already inactive', async () => {
+      seedOwner('owner-1', { isActive: false });
+
+      expect((await invoke(updateRoleHandler, { uid: 'owner-1', roleId: 'viewer-role' })).status).toBe(200);
+    });
   });
 
   it('is idempotent: replaying the same request converges without duplicating the document', async () => {

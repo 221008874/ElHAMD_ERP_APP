@@ -1,5 +1,6 @@
 import { doc, serverTimestamp, where, type QueryConstraint } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
+import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import type { Permission } from '../constants/permissions';
 import { runBusinessTransaction } from './TransactionContext';
@@ -19,22 +20,14 @@ export function normalizeMasterCode(value: unknown, label = 'Code'): string {
   return value.trim().toUpperCase();
 }
 
-export async function requireActiveReference(
-  ctx: TransactionContext,
-  collection: string,
-  value: unknown,
-  label: string,
-): Promise<void> {
-  const id = typeof value === 'string' ? value.trim() : '';
-  if (!id) {
-    throw new Error(`${label} is required`);
-  }
-  const snapshot = await ctx.get(ctx.docRef(collection, id));
-  const data = snapshot.data() ?? {};
-  if (!snapshot.exists() || data.deletedAt != null || data.isActive === false) {
-    throw new Error(`Invalid ${label} reference: ${id}`);
-  }
-}
+/**
+ * Re-exported from `parentDocument` so there is ONE implementation of the
+ * master-reference check. It moved there because that module is the home of the
+ * parent-document guards, and a second copy is exactly how the open-order status
+ * vocabulary came to disagree three times over. Re-exported rather than removed
+ * so every existing importer keeps working unchanged.
+ */
+export { requireActiveReference } from './parentDocument';
 
 function editableMasterData<T>(before: T, data: Record<string, unknown>): Record<string, unknown> {
   const editableData = { ...data };
@@ -99,6 +92,27 @@ export abstract class MasterDataService<T extends { id: string }> extends BaseEn
     await AuthorizationService.requirePermission(this.writePermission);
   }
 
+  /**
+   * Refuse a delete while `collection` still has a document with
+   * `field == value`.
+   *
+   * Shared so every master-data usage guard is ONE read shape (a single
+   * equality, capped at one row) instead of each service inventing its own
+   * query and its own limit. Throws with the caller's message.
+   */
+  protected async assertNotReferencedBy(
+    collection: string,
+    field: string,
+    value: string,
+    message: string,
+  ): Promise<void> {
+    const rows = await new BaseService<{ id: string }>(collection).query({
+      constraints: [where(field, '==', value)],
+      limitCount: 1,
+    });
+    if (rows.length > 0) throw new Error(message);
+  }
+
   protected async validateCreateData(_data: Record<string, unknown>, _ctx: TransactionContext): Promise<void> {
     return;
   }
@@ -154,11 +168,14 @@ export abstract class MasterDataService<T extends { id: string }> extends BaseEn
   /**
    * One bounded, ordered page of selectable rows.
    *
-   * The `isActive` test is a BROWSER-side drop, not a `where()` clause: adding
-   * `where('isActive','==',true)` alongside `where('deletedAt','==',null)` and
-   * `orderBy(name)` needs an `(isActive, deletedAt, name)` composite that has
-   * never been deployed, which failed the whole read and left every dropdown
-   * empty. See `./referencePicker` and `docs/FIRESTORE-INDEXES.md`.
+   * The `isActive` test is a BROWSER-side drop, not a `where()` clause. A
+   * search term adds a name range on top of `deletedAt`, and the deployed
+   * composites differ per collection (see
+   * `scripts/deployed-indexes.snapshot.json`): `(isActive, deletedAt, name)`
+   * exists for products/warehouses/categories, but the range combinations are
+   * not uniform, so the equality could still fail the whole read and leave
+   * every dropdown empty. It would also change the read shape for every caller
+   * at once. See `./referencePicker` and `docs/FIRESTORE-INDEXES.md`.
    */
   override async listActive(options?: {
     pageSize?: number;
@@ -231,6 +248,15 @@ export abstract class MasterDataService<T extends { id: string }> extends BaseEn
     return result ?? ({ id: ref.id, ...data, deletedAt: null } as unknown as T);
   }
 
+  override async softDeleteWithAudit(
+    id: string,
+    userId: string,
+    userEmail: string,
+  ): Promise<void> {
+    await this.assertCanWrite();
+    await super.softDeleteWithAudit(id, userId, userEmail);
+  }
+
   override async updateWithAudit(
     id: string,
     data: Record<string, unknown>,
@@ -262,6 +288,63 @@ export abstract class MasterDataService<T extends { id: string }> extends BaseEn
         userEmail,
       },
     });
+  }
+
+  /**
+   * Activate or deactivate a master-data record.
+   *
+   * Why this exists next to `updateWithAudit`: that one deliberately STRIPS a
+   * reactivation from a routine edit (`editableMasterData` drops
+   * `isActive: true` when the record was inactive), so an inactive record could
+   * never come back through the normal form. That guard is right — a stale edit
+   * must not silently revive a record — but it left no way at all to reverse a
+   * deactivation. This is the explicit, audited path for the status change, and
+   * it is the only one that writes `isActive`.
+   *
+   * Subclasses can veto a direction through `validateActiveChange` (a product
+   * cannot be reactivated while its category is inactive).
+   */
+  async setActive(
+    id: string,
+    isActive: boolean,
+    _userId: string,
+    _userEmail: string,
+  ): Promise<void> {
+    await this.assertCanWrite();
+    const ref = this.getDocRef(id);
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const snapshot = await ctx.get(ref);
+        if (!snapshot.exists()) {
+          throw new Error(`${this.entityLabel} not found: ${id}`);
+        }
+        const before = { id: snapshot.id, ...snapshot.data() } as T;
+        const previous = (before as { isActive?: boolean }).isActive === true;
+        // Idempotent: a second click (or a retry) is a no-op, not a second
+        // audit. The audit is written from inside the operation for exactly
+        // that reason — the `audit` option of the transaction is unconditional.
+        if (previous === isActive) return;
+        const after = { ...before, isActive } as T;
+        await this.validateActiveChange(id, before, after, ctx);
+        ctx.update(ref, { isActive, updatedBy: ctx.userId, updatedAt: serverTimestamp() });
+        ctx.addAuditEntry(
+          isActive ? 'activate' : 'deactivate',
+          this.collectionName,
+          id,
+          { before: { isActive: previous }, after: { isActive } },
+        );
+      },
+    });
+  }
+
+  /** Hook for subclasses: refuse an activation whose references are not usable. */
+  protected async validateActiveChange(
+    _id: string,
+    _before: T,
+    _after: T,
+    _ctx: TransactionContext,
+  ): Promise<void> {
+    return;
   }
 }
 
@@ -295,34 +378,48 @@ export abstract class CodedMasterDataService<T extends { id: string; code: strin
     }
   }
 
+  /**
+   * Create a coded master-data record.
+   *
+   * `ctx` joins the write to a CALLER'S transaction (used by CRM conversion so
+   * the customer and the lead link commit together). When it is given, the
+   * caller owns the audit entry and the write commits or rolls back with its
+   * operation; the default path is unchanged.
+   */
   override async createWithAudit(
     data: Record<string, unknown>,
     userId: string,
     userEmail: string,
+    ctx?: TransactionContext,
   ): Promise<T> {
     await this.assertCanWrite();
     const code = normalizeMasterCode(data.code, this.codeLabel);
     await this.assertCodeAvailable(code);
 
+    const write = async (tx: TransactionContext): Promise<T> => {
+      const ref = tx.docRef(this.collectionName, code);
+      const existing = await tx.get(ref);
+      if (existing.exists()) {
+        throw new Error(codeTakenMessage(this.codeLabel, code));
+      }
+      await this.validateCreateData(data, tx);
+      const payload = {
+        ...withRequiredDefaults(data),
+        code,
+        deletedAt: null,
+      };
+      tx.set(ref, payload);
+      return { id: code, ...payload } as unknown as T;
+    };
+
+    if (ctx) return write(ctx);
+
     await runBusinessTransaction({
-      operation: async (ctx) => {
-        const ref = ctx.docRef(this.collectionName, code);
-        const existing = await ctx.get(ref);
-        if (existing.exists()) {
-          throw new Error(codeTakenMessage(this.codeLabel, code));
-        }
-        await this.validateCreateData(data, ctx);
-        ctx.set(ref, {
-          ...withRequiredDefaults(data),
-          code,
-          deletedAt: null,
-        });
-        return code;
-      },
+      operation: write,
       audit: {
         action: 'create',
         resource: this.collectionName,
-        resourceId: (result) => result,
+        resourceId: () => code,
         metadata: { data: { ...data, code } },
         userId,
         userEmail,
