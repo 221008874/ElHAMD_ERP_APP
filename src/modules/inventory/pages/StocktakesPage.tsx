@@ -1,4 +1,6 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { useReactTable, getCoreRowModel, getSortedRowModel, flexRender, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
@@ -19,6 +21,7 @@ import {
   useCancelStocktake,
 } from '../hooks/useInventory';
 import type { Stocktake, StocktakeStatus } from '../../../types/firebase/stocktakes';
+import { stocktakeCreateSchema, type StocktakeCreateData } from '../../../schemas/stocktakeRoleRequisitionSchema';
 
 // Filter labels read from the SHARED map so this screen cannot drift from the
 // badges. `counted`/`approved` used to read 'مُحصى'/'معتمد' here and
@@ -162,18 +165,19 @@ const isOwnStocktake = (t: Stocktake) =>
   const cancelTake = useCancelStocktake();
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [createWarehouseId, setCreateWarehouseId] = useState('');
-  const [createNotes, setCreateNotes] = useState('');
+  const form = useForm<StocktakeCreateData>({
+    resolver: zodResolver(stocktakeCreateSchema),
+    defaultValues: { warehouseId: '', notes: '' },
+  });
   const [createError, setCreateError] = useState<string | null>(null);
   const defaultWarehouseId = useDefaultWarehouseId();
 
   // Prefill the configured default warehouse (General Settings) on every open.
-  const openCreate = () => {
-    setCreateWarehouseId(defaultWarehouseId ?? '');
-    setCreateNotes('');
+  const openCreate = useCallback(() => {
+    form.reset({ warehouseId: defaultWarehouseId ?? '', notes: '' });
     setCreateError(null);
     setCreateOpen(true);
-  };
+  }, [form, defaultWarehouseId, setCreateOpen]);
 
   const [countTarget, setCountTarget] = useState<Stocktake | null>(null);
   const [countInputs, setCountInputs] = useState<Record<string, string>>({});
@@ -200,22 +204,16 @@ const isOwnStocktake = (t: Stocktake) =>
     [warehousesMap],
   );
 
-  const handleCreate = () => {
-    // Was `if (!createWarehouseId) return;` — a silent no-op. The warehouse
-    // select's own first option is the empty placeholder and the save button
-    // stays enabled, so clicking 'إنشاء' without choosing left the dialog open
-    // with NO toast, NO inline error and NO focus move: indistinguishable from
-    // a frozen screen.
-    if (!createWarehouseId) {
-      setCreateError('اختر المستودع أولاً — يُنشأ الجرد من أرصدة مستودع واحد.');
-      return;
-    }
+  const handleCreate = useCallback(async () => {
+    const valid = await form.trigger();
+    if (!valid) return;
+    const { warehouseId, notes } = form.getValues();
     setCreateError(null);
     createTake.mutate(
-      { data: { warehouseId: createWarehouseId, notes: createNotes.trim() || undefined } },
-      { onSuccess: () => { setCreateOpen(false); setCreateNotes(''); setCreateWarehouseId(''); } },
+      { data: { warehouseId, notes: notes.trim() || undefined } },
+      { onSuccess: () => { setCreateOpen(false); form.reset({ warehouseId: '', notes: '' }); } },
     );
-  };
+  }, [form, createTake, setCreateOpen]);
 
   const openCount = (take: Stocktake) => {
     setCountTarget(take);
@@ -614,15 +612,16 @@ const isOwnStocktake = (t: Stocktake) =>
         <div className="space-y-3">
           <SelectField
             label="المستودع"
-            value={createWarehouseId}
-            onChange={(e) => { setCreateWarehouseId(e.target.value); if (createError) setCreateError(null); }}
+            {...form.register('warehouseId')}
             options={[{ value: '', label: 'اختر مستودعاً…' }, ...warehouseOptions]}
           />
+          {form.formState.errors.warehouseId && (
+            <p className="text-xs text-light-error dark:text-dark-error mt-1">{form.formState.errors.warehouseId.message}</p>
+          )}
           <TextAreaField
             label="ملاحظات الجرد"
             rows={3}
-            value={createNotes}
-            onChange={(e) => setCreateNotes(e.target.value)}
+            {...form.register('notes')}
             placeholder="سبب الجرد / نطاق خاص…"
           />
         </div>

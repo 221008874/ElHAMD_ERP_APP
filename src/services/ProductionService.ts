@@ -25,6 +25,7 @@ import { resolveActorLabel } from './actorIdentity';
 import { COLLECTIONS } from '../constants/collections';
 import type { Bom, BomCreate, BomItem, BomActivationClaim, BomActivationClaimEntry } from '../types/firebase/boms';
 import type { ProductionOrder, ProductionOrderCreate } from '../types/firebase/production_orders';
+import type { ScrapReasonCode, ScrapDisposition } from '../types/firebase/common';
 import type { ProductionLot } from '../types/firebase/production_lots';
 import { lotAllocatedQuantities } from '../types/firebase/production_lots';
 import type { LotComponentLine } from '../types/firebase/production_lots';
@@ -772,6 +773,44 @@ export class ProductionService {
     // to the same warehouse, so the hold and the draw cannot diverge.
     const reservation = await ProductionService.prepareReservation(order, true);
 
+    // ── Forward flush pre-computation (outside transaction) ────────────────
+    // JE numbers and accounting entry resolution must happen outside the
+    // Firebase transaction: documentNumberService starts its own transaction,
+    // and accountingEventHandler.resolveEntry reads config/accounts via
+    // non-transactional service calls. Follow the completeProduction pattern:
+    // resolve everything read-only here, write inside the transaction below.
+    let f1JeNumber: string | undefined;
+    let f1ResolvedEntry:
+      | { name: string; eventType: string; lines: Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string; dimensions?: Record<string, string> }>; currency: string }
+      | undefined;
+    let f1PeriodId: string | undefined;
+    let f1EntryDate: Date | undefined;
+    let f1TotalMaterialCost: number | undefined;
+    if (order.flushingMethod === 'forward' && reservation) {
+      f1TotalMaterialCost = await materialCostingService.computeMaterialCost(order.id, order.quantity ?? 0);
+      if (f1TotalMaterialCost <= 0) {
+        throw new Error(`Forward flush material cost is zero for order ${order.orderNumber} — cannot post F1`);
+      }
+      const costCenterId = (order as unknown as { costCenterId?: string })?.costCenterId;
+      const f1Description = order.orderNumber;
+      const resolved = await accountingEventHandler.resolveEntry({
+        eventType: 'MATERIAL_ISSUE',
+        sourceDocumentId: order.id,
+        sourceModule: 'production',
+        description: `إنتاج Material Issue (F1) لأمر ${order.orderNumber}`,
+        entryDate: new Date(),
+        data: { orderNumber: f1Description, amount: f1TotalMaterialCost, costCenterId, items: [], producedQuantity: 0 },
+      } as import('../types/firebase/accounting_events').AccountingEvent);
+      if (!resolved) {
+        throw new Error(`Accounting resolution failed for F1 on order ${order.orderNumber}. Check auto-posting and account configuration.`);
+      }
+      f1ResolvedEntry = resolved;
+      f1JeNumber = await documentNumberService.next('JE');
+      const period = await fiscalPeriodService.requireOpenPeriod(new Date());
+      f1PeriodId = period.id;
+      f1EntryDate = new Date();
+    }
+
     await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
@@ -838,7 +877,10 @@ export class ProductionService {
         // F1 journal entry immediately. The reservation is released because the
         // material is now consumed, not merely held.
         if (order.flushingMethod === 'forward' && reservation) {
-          await ProductionService.postForwardMaterialIssue(ctx, order, reservation, data.quantity ?? 0, reservation.warehouseId);
+          await ProductionService.postForwardMaterialIssue(
+            ctx, order, reservation, data.quantity ?? 0, reservation.warehouseId,
+            f1JeNumber!, f1ResolvedEntry!, f1PeriodId!, f1EntryDate!, f1TotalMaterialCost!,
+          );
         }
       },
       audit: {
@@ -950,8 +992,12 @@ async completeProduction(
     opts: {
       scrapQuantity?: number;
       scrapReason?: string;
+      scrapReasonCode?: ScrapReasonCode;
+      scrapDisposition?: ScrapDisposition;
       reworkQuantity?: number;
       reworkNotes?: string;
+      reworkLinkedOrderId?: string;
+      reworkLinkedOutputId?: string;
       /**
        * Explicit, reasoned permission to let good output + scrap exceed the
        * order quantity. Requires `production:approve`; the reason is audited.
@@ -989,6 +1035,23 @@ async completeProduction(
     if (scrapQty < 0 || reworkQty < 0) throw new Error('Scrap and rework quantities cannot be negative');
     if (scrapQty > 0 && !opts.scrapReason?.trim()) {
       throw new Error('A scrap reason is required when recording scrap');
+    }
+    if (scrapQty > 0 && !opts.scrapReasonCode) {
+      throw new Error('A scrap reason code is required when recording scrap');
+    }
+    const validReasonCodes = ['material_defect', 'operator_error', 'machine_failure', 'tooling_wear', 'process_deviation', 'contamination', 'dimensional_out_of_spec', 'other'];
+    if (opts.scrapReasonCode && !validReasonCodes.includes(opts.scrapReasonCode)) {
+      throw new Error(`Invalid scrap reason code: ${opts.scrapReasonCode}`);
+    }
+    if (scrapQty > 0 && !opts.scrapDisposition) {
+      throw new Error('A scrap disposition is required when recording scrap');
+    }
+    const validDispositions = ['scrap', 'rework', 'use_as_is', 'return_to_supplier'];
+    if (opts.scrapDisposition && !validDispositions.includes(opts.scrapDisposition)) {
+      throw new Error(`Invalid scrap disposition: ${opts.scrapDisposition}`);
+    }
+    if (reworkQty > 0 && !opts.reworkLinkedOrderId && !opts.reworkLinkedOutputId) {
+      throw new Error('Rework must reference an original work order or output lot for traceability');
     }
     // A completion must record SOMETHING: good output or scrap. Refusing an
     // all-scrap batch used to leave the operator no path at all: the material
@@ -1842,6 +1905,10 @@ async completeProduction(
           scrappedQuantity: (orderData.scrappedQuantity ?? 0) + scrapQty,
           reworkQuantity: (orderData.reworkQuantity ?? 0) + reworkQty,
           reworkNotes: opts.reworkNotes ?? orderData.reworkNotes,
+          scrapReasonCode: opts.scrapReasonCode ?? orderData.scrapReasonCode,
+          scrapDisposition: opts.scrapDisposition ?? orderData.scrapDisposition,
+          reworkLinkedOrderId: opts.reworkLinkedOrderId ?? orderData.reworkLinkedOrderId,
+          reworkLinkedOutputId: opts.reworkLinkedOutputId ?? orderData.reworkLinkedOutputId,
           totalMaterialCost: (orderData.totalMaterialCost ?? 0) + totalMaterialCost,
           totalLaborCost: (orderData.totalLaborCost ?? 0) + totalLaborCost,
           totalOverheadCost: (orderData.totalOverheadCost ?? 0) + totalOverheadCost,
@@ -1894,7 +1961,11 @@ async completeProduction(
           producedQuantity,
           scrapQuantity: scrapQty,
           scrapReason: opts.scrapReason,
+          scrapReasonCode: opts.scrapReasonCode,
+          scrapDisposition: opts.scrapDisposition,
           reworkQuantity: reworkQty,
+          reworkLinkedOrderId: opts.reworkLinkedOrderId,
+          reworkLinkedOutputId: opts.reworkLinkedOutputId,
           cumulativeProduced: newProducedTotal,
         });
 
@@ -2712,15 +2783,20 @@ async completeProduction(
     _reservation: Awaited<ReturnType<typeof ProductionService.prepareReservation>>,
     quantity: number,
     warehouseId: string,
+    f1JeNumber: string,
+    f1ResolvedEntry: { name: string; eventType: string; lines: Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string; dimensions?: Record<string, string> }>; currency: string },
+    f1PeriodId: string,
+    f1EntryDate: Date,
+    _f1TotalMaterialCost: number,
   ): Promise<void> {
     const basis = await resolveOrderCostBasis(order, () => new ProductionService().boms.getById(order.bomId!));
     const unitFactorByProduct = await materialCostingService.assertBomUnitsResolvable(basis, basis.items);
 
     const lines = ProductionService.reservationLines(basis, quantity, unitFactorByProduct);
 
-    // Decrement stock and post F1 for each component.
+    // Decrement stock for each component.
     for (const line of lines) {
-      const { id: _stockLevelId } = await InventoryTransactionService.resolveStockLevelId(line.productId, warehouseId);
+      await InventoryTransactionService.resolveStockLevelId(line.productId, warehouseId);
       await InventoryTransactionService.createMovement(
         ctx,
         {
@@ -2735,19 +2811,37 @@ async completeProduction(
       );
     }
 
-    // Compute material cost for validation — forward flush aborts if costing
-    // fails, so FG is not received at cost 0.
-    try {
-      await materialCostingService.computeMaterialCost(order.id, quantity);
-    } catch {
-      // Material costing failure aborts forward flush: FG receipt at cost 0
-      // would misstate inventory value and COGS.
-      throw new Error(`Forward flush material costing failed for order ${order.orderNumber}`);
-    }
-
     // Post F1 journal: Dr WIP / Cr Inventory.
-    // The accounting event handler needs the entry; we build minimal lines.
-    // Using the accounting service directly to create the journal entry.
+    const jeRef = ctx.docRef(COLLECTIONS.JOURNAL_ENTRIES);
+    const linesWithId = f1ResolvedEntry.lines.map((l, idx) => ({ ...l, id: `line-${idx + 1}` }));
+    const totalDebit = linesWithId.reduce((sum, l) => sum + l.debit, 0);
+    const totalCredit = linesWithId.reduce((sum, l) => sum + l.credit, 0);
+    const postedAt = Timestamp.now();
+
+    ctx.set(jeRef, {
+      entryNumber: f1JeNumber,
+      entryDate: Timestamp.fromDate(f1EntryDate),
+      status: 'posted' as JournalEntryStatus,
+      sourceModule: 'production',
+      sourceDocumentId: order.id,
+      sourceDocumentType: f1ResolvedEntry.eventType.toLowerCase(),
+      description: f1ResolvedEntry.lines[0]?.description ?? `Production Material Issue (F1) for ${order.orderNumber}`,
+      currency: f1ResolvedEntry.currency,
+      lines: linesWithId,
+      totalDebit,
+      totalCredit,
+      periodId: f1PeriodId,
+      postedBy: ctx.userId,
+      postedAt,
+      createdAt: postedAt,
+      updatedAt: postedAt,
+      deletedAt: undefined,
+    });
+
+    // Record the F1 entry id on the order for audit/reversal traceability.
+    ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, order.id), {
+      materialIssueEntryId: jeRef.id,
+    });
   }
 
   /**
@@ -2768,6 +2862,8 @@ async completeProduction(
     opts: {
       scrapQuantity?: number;
       scrapReason?: string;
+      scrapReasonCode?: ScrapReasonCode;
+      scrapDisposition?: ScrapDisposition;
       completionKey?: string;
     } = {},
   ): Promise<void> {
@@ -2783,6 +2879,20 @@ async completeProduction(
     if (scrapQty < 0) throw new Error('Scrap quantity cannot be negative');
     if (scrapQty > 0 && !opts.scrapReason?.trim()) {
       throw new Error('A scrap reason is required when recording scrap');
+    }
+    if (scrapQty > 0 && !opts.scrapReasonCode) {
+      throw new Error('A scrap reason code is required when recording scrap');
+    }
+    const validReasonCodes = ['material_defect', 'operator_error', 'machine_failure', 'tooling_wear', 'process_deviation', 'contamination', 'dimensional_out_of_spec', 'other'];
+    if (opts.scrapReasonCode && !validReasonCodes.includes(opts.scrapReasonCode)) {
+      throw new Error(`Invalid scrap reason code: ${opts.scrapReasonCode}`);
+    }
+    if (scrapQty > 0 && !opts.scrapDisposition) {
+      throw new Error('A scrap disposition is required when recording scrap');
+    }
+    const validDispositions = ['scrap', 'rework', 'use_as_is', 'return_to_supplier'];
+    if (opts.scrapDisposition && !validDispositions.includes(opts.scrapDisposition)) {
+      throw new Error(`Invalid scrap disposition: ${opts.scrapDisposition}`);
     }
     if (!(producedQuantity > 0) && scrapQty === 0) {
       throw new Error('Record good output or scrap');
@@ -2853,7 +2963,7 @@ async completeProduction(
           );
 
           for (const ci of consumptionItems) {
-            const { id: _stockLevelId } = await InventoryTransactionService.resolveStockLevelId(ci.item.productId, warehouseId);
+      await InventoryTransactionService.resolveStockLevelId(ci.item.productId, warehouseId);
             await InventoryTransactionService.createMovement(
               ctx,
               {
@@ -2887,6 +2997,8 @@ async completeProduction(
         ctx.update(ref, {
           producedQuantity: newProduced,
           scrappedQuantity: newScrapped,
+          scrapReasonCode: opts.scrapReasonCode ?? order.scrapReasonCode,
+          scrapDisposition: opts.scrapDisposition ?? order.scrapDisposition,
           status: newStatus,
           updatedAt: serverTimestamp(),
           updatedBy: ctx.userId,
@@ -2924,40 +3036,113 @@ async completeProduction(
       Permissions.ACCOUNTING_POST,
     ]);
 
+    // ── Pre-computation outside transaction ──────────────────────────────
+    // Labor/overhead costing and accounting entry resolution must happen
+    // outside the Firebase transaction (they use service reads that may issue
+    // queries). Follow the completeProduction pattern: resolve read-only here,
+    // write inside the transaction below.
+    let totalLaborCost = 0;
+    let totalOverheadCost = 0;
+    try {
+      const laborCost = await laborCostingService.computeLaborCost(id);
+      totalLaborCost = laborCost.totalLaborCost;
+    } catch {
+      // Degrade to 0 when no labor costing config.
+    }
+    try {
+      const overheadCost = await overheadAllocationService.computeOverheadCost(id);
+      totalOverheadCost = overheadCost.totalOverheadCost;
+    } catch {
+      // Same for overhead.
+    }
+
+    const totalMaterialCost = order.totalMaterialCost ?? 0;
+    const totalProductionCost = roundCost(totalMaterialCost + totalLaborCost + totalOverheadCost);
+    const unitCost = order.quantity > 0 ? roundCost(totalProductionCost / order.quantity) : 0;
+
+    // Expected vs actual variance.
+    const expected = order.expectedProductionCost ?? 0;
+    const productionVariance = roundCost(totalProductionCost - expected);
+
+    let f5JeNumber: string | undefined;
+    let f5ResolvedEntry:
+      | { name: string; eventType: string; lines: Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string; dimensions?: Record<string, string> }>; currency: string }
+      | undefined;
+    let f5PeriodId: string | undefined;
+    let f5EntryDate: Date | undefined;
+
+    // Only post F5 when there is a meaningful variance to book. A zero variance
+    // produces a null resolution from the accounting handler (0/0 journal is
+    // meaningless), so skip both the resolution and the JE creation.
+    if (productionVariance !== 0 && order.expectedProductionCost != null) {
+      const costCenterId = (order as unknown as { costCenterId?: string })?.costCenterId;
+      const resolved = await accountingEventHandler.resolveEntry({
+        eventType: 'PRODUCTION_VARIANCE',
+        sourceDocumentId: order.id,
+        sourceModule: 'production',
+        description: `إنتاج Production Variance (F5) لأمر ${order.orderNumber}`,
+        entryDate: new Date(),
+        data: {
+          orderNumber: order.orderNumber,
+          amount: productionVariance,
+          costCenterId,
+          actualTotalCost: totalProductionCost,
+          expectedTotalCost: order.expectedProductionCost ?? 0,
+          direction: productionVariance >= 0 ? 'unfavorable' : 'favorable',
+        },
+      } as import('../types/firebase/accounting_events').AccountingEvent);
+      if (!resolved) {
+        throw new Error(`Accounting resolution failed for F5 on order ${order.orderNumber}. Check auto-posting and account configuration.`);
+      }
+      f5ResolvedEntry = resolved;
+      f5JeNumber = await documentNumberService.next('JE');
+      const period = await fiscalPeriodService.requireOpenPeriod(new Date());
+      f5PeriodId = period.id;
+      f5EntryDate = new Date();
+    }
+
     await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
         const snap = await ctx.get(ref);
         const data = snap.data();
         if (!data) throw new Error('Production order not found');
-
-        // Compute actual labor and overhead cost.
-        let totalLaborCost = 0;
-        let totalOverheadCost = 0;
-        try {
-          const laborCost = await laborCostingService.computeLaborCost(id);
-          totalLaborCost = laborCost.totalLaborCost;
-        } catch {
-          // Degrade to 0 when no labor costing config — no accounting figure
-          // depends on it until expected costs exist.
-        }
-        try {
-          const overheadCost = await overheadAllocationService.computeOverheadCost(id);
-          totalOverheadCost = overheadCost.totalOverheadCost;
-        } catch {
-          // Same for overhead.
+        if (data.status !== 'reported_finished') {
+          throw new Error('Only reported_finished orders can be ended');
         }
 
-        const totalMaterialCost = data.totalMaterialCost ?? 0;
-        const totalProductionCost = roundCost(totalMaterialCost + totalLaborCost + totalOverheadCost);
-        const unitCost = order.quantity > 0 ? roundCost(totalProductionCost / order.quantity) : 0;
+        // Post F5 production variance journal entry inside the transaction.
+        if (f5ResolvedEntry && f5JeNumber && f5PeriodId && f5EntryDate) {
+          const jeRef = ctx.docRef(COLLECTIONS.JOURNAL_ENTRIES);
+          const linesWithId = f5ResolvedEntry.lines.map((l, idx) => ({ ...l, id: `line-${idx + 1}` }));
+          const totalDebit = linesWithId.reduce((sum, l) => sum + l.debit, 0);
+          const totalCredit = linesWithId.reduce((sum, l) => sum + l.credit, 0);
+          const postedAt = Timestamp.now();
 
-        // Expected vs actual variance.
-        const expected = data.expectedProductionCost ?? 0;
-        const productionVariance = roundCost(totalProductionCost - expected);
+          ctx.set(jeRef, {
+            entryNumber: f5JeNumber,
+            entryDate: Timestamp.fromDate(f5EntryDate),
+            status: 'posted' as JournalEntryStatus,
+            sourceModule: 'production',
+            sourceDocumentId: order.id,
+            sourceDocumentType: f5ResolvedEntry.eventType.toLowerCase(),
+            description: f5ResolvedEntry.lines[0]?.description ?? `Production Variance (F5) for ${order.orderNumber}`,
+            currency: f5ResolvedEntry.currency,
+            lines: linesWithId,
+            totalDebit,
+            totalCredit,
+            periodId: f5PeriodId,
+            postedBy: ctx.userId,
+            postedAt,
+            createdAt: postedAt,
+            updatedAt: postedAt,
+            deletedAt: undefined,
+          });
 
-        // Post F5 production variance entry.
-        // (F1-F3 already posted at material issue / stage completion.)
+          ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, order.id), {
+            varianceEntryId: jeRef.id,
+          });
+        }
 
         ctx.update(ref, {
           totalLaborCost,

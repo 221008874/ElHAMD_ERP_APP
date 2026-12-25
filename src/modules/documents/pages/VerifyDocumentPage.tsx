@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { Link, useSearchParams } from 'react-router-dom';
 import { parseVerificationPayload, type VerificationPayload } from '../../../lib/document/verificationLink';
 import { isPhoneDevice } from '../../../lib/device';
 import { arDateTime, fmtNum } from '../../../lib/arLocale';
 import { verifyDocument, type DocumentVerifyResult } from '../services/documentVerifyApi';
 import { toUserMessage } from '../../../lib/errorMessages';
+import { verifyDocumentSchema, type VerifyDocumentData } from '../../../schemas/stocktakeRoleRequisitionSchema';
 
 /**
  * PUBLIC document verification.
@@ -96,7 +99,10 @@ function Verdict({ phase }: { phase: Phase }) {
 
 export default function VerifyDocumentPage() {
   const [searchParams] = useSearchParams();
-  const [input, setInput] = useState('');
+  const form = useForm<VerifyDocumentData>({
+    resolver: zodResolver(verifyDocumentSchema),
+    defaultValues: '',
+  });
   const phone = isPhoneDevice();
 
   // The deep link from the printed QR is DERIVED, not stored:
@@ -121,7 +127,7 @@ export default function VerifyDocumentPage() {
   });
   const autoRan = useRef(false);
 
-  const parsed = useMemo(() => parseVerificationPayload(input), [input]);
+  const parsed = useMemo(() => parseVerificationPayload(form.watch('value')), [form]);
 
   const verify = useCallback(async (payload: VerificationPayload) => {
     try {
@@ -141,8 +147,10 @@ export default function VerifyDocumentPage() {
     void verify(deepLink);
   }, [deepLink, verify]);
 
-  const handleSubmit = (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    const valid = await form.trigger();
+    if (!valid) return;
     if (!parsed) return;
     setPhase({ kind: 'checking' });
     void verify(parsed);
@@ -182,12 +190,11 @@ export default function VerifyDocumentPage() {
           <textarea
             id="verify-input"
             rows={3}
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
+            {...form.register('value')}
             placeholder="الصق رابط التحقق، أو نص الرمز، أو البصمة المطبوعة…"
             className="w-full rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-xs text-light-on-surface placeholder:text-light-on-surface-variant focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus-visible:ring-dark-primary"
           />
-          {input.trim() !== '' && (
+          {form.watch('value').trim() !== '' && (
             parsed ? (
               <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 تم التعرف على {parsed.exportId ? <>رقم التصدير <bdi dir="ltr" className="font-mono">{parsed.exportId}</bdi> · </> : null}

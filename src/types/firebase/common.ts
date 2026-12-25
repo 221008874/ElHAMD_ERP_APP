@@ -109,3 +109,32 @@ export interface ContactInfo {
   phone: string;
   mobile?: string;
 }
+
+// -- Scrap & Rework ------------------------------------------------------
+export type ScrapReasonCode =
+  | 'material_defect'
+  | 'operator_error'
+  | 'machine_failure'
+  | 'tooling_wear'
+  | 'process_deviation'
+  | 'contamination'
+  | 'dimensional_out_of_spec'
+  | 'other';
+
+export type ScrapDisposition = 'scrap' | 'rework' | 'use_as_is' | 'return_to_supplier';
+
+// -- Quality Inspection --------------------------------------------------
+export type InspectionPoint = 'receipt' | 'in_process' | 'final_output' | 'pre_dispatch';
+export type InspectionResult = 'pass' | 'fail' | 'conditional' | 'pending';
+
+// -- Cycle Counting ------------------------------------------------------
+export type CycleCountStatus = 'planned' | 'in_progress' | 'completed' | 'cancelled';
+export type CycleCountMethod = 'abc' | 'random' | 'zone' | 'full';
+
+// -- Lot Genealogy -------------------------------------------------------
+export interface LotGenealogyEdge {
+  parentLotId: string;
+  childLotId: string;
+  consumedQuantity: number;
+  workOrderId?: string;
+}

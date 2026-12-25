@@ -228,6 +228,8 @@ export default function DeliveriesPage() {
   const [shipTarget, setShipTarget] = useState<Delivery | null>(null);
   const [carrier, setCarrier] = useState('');
   const [trackingNumber, setTrackingNumber] = useState('');
+  const [pickedBy, setPickedBy] = useState('');
+  const [packedBy, setPackedBy] = useState('');
   const [returnTarget, setReturnTarget] = useState<Delivery | null>(null);
   const [returnReason, setReturnReason] = useState('');
   const [returnQuantities, setReturnQuantities] = useState<Record<number, number>>({});
@@ -475,7 +477,7 @@ export default function DeliveriesPage() {
             {canWrite && d.status === 'pending' && (
               <button
                 type="button"
-                onClick={() => { setShipTarget(d); setCarrier(d.carrier ?? ''); setTrackingNumber(d.trackingNumber ?? ''); }}
+                onClick={() => { setShipTarget(d); setCarrier(d.carrier ?? ''); setTrackingNumber(d.trackingNumber ?? ''); setPickedBy(d.pickedBy ?? ''); setPackedBy(d.packedBy ?? ''); }}
                 disabled={shipDelivery.isPending}
                 className={cn(actionCls, 'border-transparent bg-light-primary text-light-on-primary hover:bg-light-primary-container dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container')}
               >
@@ -572,7 +574,7 @@ export default function DeliveriesPage() {
   const handleShip = async () => {
     if (!shipTarget) return;
     try {
-      await shipDelivery.mutateAsync({ id: shipTarget.id, carrier: carrier || undefined, trackingNumber: trackingNumber || undefined });
+      await shipDelivery.mutateAsync({ id: shipTarget.id, carrier: carrier || undefined, trackingNumber: trackingNumber || undefined, pickedBy: pickedBy || undefined, packedBy: packedBy || undefined });
       toast({ type: 'success', title: 'تم الشحن', description: `تم شحن التوصيل ${shipTarget.deliveryNumber}.` });
       setShipTarget(null);
       setCarrier('');
@@ -1055,7 +1057,7 @@ export default function DeliveriesPage() {
       {/* Ship delivery: carrier + tracking */}
       <DeliveryDialog
         open={!!shipTarget}
-        onOpenChange={(open) => { if (!open) { setShipTarget(null); setCarrier(''); setTrackingNumber(''); } }}
+        onOpenChange={(open) => { if (!open) { setShipTarget(null); setCarrier(''); setTrackingNumber(''); setPickedBy(''); setPackedBy(''); } }}
         title="شحن التوصيل"
         description={shipTarget ? `شحن التوصيل ${shipTarget.deliveryNumber} — أدخل بيانات الناقل` : ''}
         isLoading={shipDelivery.isPending}
@@ -1090,6 +1092,28 @@ export default function DeliveriesPage() {
               placeholder="TRK-..."
               dir="ltr"
               className={cn(deliveryFieldClass, 'font-warm-mono text-end')}
+            />
+          </div>
+          <div>
+            <label htmlFor="ship-picked-by" className={deliveryFieldLabelClass}>تم الانتقاء بواسطة</label>
+            <input
+              id="ship-picked-by"
+              value={pickedBy}
+              onChange={(e) => setPickedBy(e.target.value)}
+              placeholder="اسم الشخص الذي قام بالانتقاء"
+              dir="ltr"
+              className={deliveryFieldClass}
+            />
+          </div>
+          <div>
+            <label htmlFor="ship-packed-by" className={deliveryFieldLabelClass}>تم التعبئة بواسطة</label>
+            <input
+              id="ship-packed-by"
+              value={packedBy}
+              onChange={(e) => setPackedBy(e.target.value)}
+              placeholder="اسم الشخص الذي قام بالتعبئة"
+              dir="ltr"
+              className={deliveryFieldClass}
             />
           </div>
         </div>

@@ -21,6 +21,21 @@ export interface Delivery extends Timestamps, BusinessDocumentAudit {
   trackingNumber?: string;
   shippedBy?: string;
   shippedAt?: Timestamp;
+  // -- Delivery Tracking (best practice: pick, pack, ship events) --
+  /** Pick list ID associated with this delivery. */
+  pickListId?: string;
+  /** Picked by (user ID). */
+  pickedBy?: string;
+  pickedAt?: Timestamp;
+  /** Packed by (user ID). */
+  packedBy?: string;
+  packedAt?: Timestamp;
+  /** Lot numbers shipped in this delivery (for traceability). */
+  shippedLotNumbers?: string[];
+  /** Delivery attempt number (for re-delivery tracking). */
+  attemptNumber?: number;
+  /** Delivery confirmation signature/receipt reference. */
+  receiptReference?: string;
 }
 
 export interface DeliveryCreate {

@@ -1,6 +1,6 @@
 import type { Timestamp } from 'firebase/firestore';
 import type { BusinessDocumentAudit } from './business_document';
-import type { Timestamps } from './common';
+import type { CycleCountStatus, CycleCountMethod, Timestamps } from './common';
 
 export type StocktakeStatus = 'draft' | 'frozen' | 'counted' | 'approved' | 'cancelled';
 
@@ -21,17 +21,25 @@ export interface Stocktake extends Timestamps, BusinessDocumentAudit {
   takeNumber: string;
   warehouseId: string;
   status: StocktakeStatus;
+  cycleCountMethod?: CycleCountMethod;
+  cycleCountStatus?: CycleCountStatus;
+  abcClass?: 'A' | 'B' | 'C';
   lines: StocktakeLine[];
   notes?: string;
   createdBy: string;
   frozenAt?: Timestamp;
   countedAt?: Timestamp;
+  completedAt?: Timestamp;
 }
 
 export interface StocktakeCreate {
   warehouseId: string;
   /** Scope: explicit products, or all stocked products when omitted. */
   productIds?: string[];
+  /** Cycle counting method: abc/random/zone/full. */
+  cycleCountMethod?: CycleCountMethod;
+  /** ABC class filter (only count A/B/C class items). */
+  abcClass?: 'A' | 'B' | 'C';
   notes?: string;
 }
 

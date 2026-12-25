@@ -1,4 +1,7 @@
-import { useState, useEffect, useId, useRef, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { forgotPasswordSchema, type ForgotPasswordFormData } from '../../../schemas/authSchema';
 import { createPortal } from 'react-dom';
 import { authService } from '../../../services/AuthService';
 import {
@@ -16,7 +19,6 @@ interface ForgotPasswordModalProps {
 }
 
 export default function ForgotPasswordModal({ open, onOpenChange }: ForgotPasswordModalProps) {
-  const [email, setEmail] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
@@ -24,6 +26,60 @@ export default function ForgotPasswordModal({ open, onOpenChange }: ForgotPasswo
   const emailRef = useRef<HTMLInputElement>(null);
   const uid = useId();
   const titleId = `forgot-password-title-${uid}`;
+
+  const { register, handleSubmit, formState: { errors }, reset } = useForm<ForgotPasswordFormData>({
+    resolver: zodResolver(forgotPasswordSchema),
+    defaultValues: { email: '' },
+  });
+
+  const handleClose = () => {
+    if (isSending) return;
+    onOpenChange(false);
+  };
+
+  const onSubmit = async (data: ForgotPasswordFormData) => {
+    setError(null);
+    setIsSending(true);
+    try {
+      const { db } = await import('../../../lib/firebase');
+      const { collection, query, where, getDocs, addDoc, serverTimestamp, Timestamp } = await import('firebase/firestore');
+      const requestsRef = collection(db, 'password_reset_requests');
+
+      // Rate limit: one request per day per email
+      const oneDayAgo = new Date();
+      oneDayAgo.setHours(oneDayAgo.getHours() - 24);
+      const recentQuery = query(
+        requestsRef,
+        where('email', '==', data.email),
+        where('requestedAt', '>=', Timestamp.fromDate(oneDayAgo)),
+      );
+      const recentSnap = await getDocs(recentQuery);
+      if (!recentSnap.empty) {
+        setError('لقد تم إرسال طلب بالفعل. يُسمح بطلب واحد فقط كل 24 ساعة.');
+        setIsSending(false);
+        return;
+      }
+
+      await addDoc(requestsRef, {
+        email: data.email,
+        status: 'pending',
+        requestedAt: serverTimestamp(),
+        adminEmail: 'bedoboda22222@gmail.com',
+      });
+      setSent(true);
+    } catch (err) {
+      setError(toUserMessage(err, { fallback: 'تعذر إرسال طلب إعادة التعيين.' }));
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const handleDialogClose = () => {
+    reset();
+    setError(null);
+    setSent(false);
+    onOpenChange(false);
+  };
 
   // Mirrored into refs so the Escape listener does not have to re-bind on every
   // render (callers pass an inline arrow, and `isSending` flips mid-flight).
@@ -145,9 +201,9 @@ export default function ForgotPasswordModal({ open, onOpenChange }: ForgotPasswo
           {sent ? (
             <div className="space-y-4">
               <div className="rounded-warm bg-light-secondary-container p-4 font-warm-body text-warm-body-sm text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container">
-                تم إرسال بريد إعادة تعيين كلمة المرور.
+                تم إرسال طلب إعادة تعيين كلمة المرور إلى المسؤول.
                 <br />
-                يرجى التحقق من بريدك الإلكتروني واتباع التعليمات.
+                سيقوم المسؤول بتعيين كلمة مرور جديدة وإرسالها إليك.
               </div>
               <div className="flex justify-end">
                 <button
@@ -159,7 +215,7 @@ export default function ForgotPasswordModal({ open, onOpenChange }: ForgotPasswo
               </div>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               {error && (
                 <div role="alert" className="rounded-warm bg-light-error-container p-3 font-warm-body text-warm-body-sm text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container">
                   {error}
@@ -174,13 +230,14 @@ export default function ForgotPasswordModal({ open, onOpenChange }: ForgotPasswo
                   id="reset-email"
                   ref={emailRef}
                   type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  {...register('email')}
                   className="flex h-11 w-full rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-warm-mono text-warm-mono-md text-light-on-surface placeholder:text-light-on-surface-variant/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/30 disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant/70"
                   placeholder="name@example.com"
-                  required
                   autoComplete="email"
                 />
+                {errors.email && (
+                  <p className="text-warm-body-sm text-light-error dark:text-dark-error">{errors.email.message}</p>
+                )}
               </div>
 
               {/*
@@ -201,7 +258,7 @@ export default function ForgotPasswordModal({ open, onOpenChange }: ForgotPasswo
                 </button>
                 <button
                   type="submit"
-                  disabled={isSending || !email}
+                  disabled={isSending}
                   className="inline-flex h-10 flex-1 items-center justify-center whitespace-nowrap rounded-warm bg-light-primary px-4 py-2 font-warm-label text-warm-label-md text-light-on-primary transition-colors hover:bg-light-primary-container hover:text-light-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40 disabled:pointer-events-none disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:hover:text-dark-on-primary-container sm:flex-none"
                 >
                   {isSending ? (
