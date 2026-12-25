@@ -41,12 +41,26 @@ export default function ForgotPasswordModal({ open, onOpenChange }: ForgotPasswo
     setError(null);
     setIsSending(true);
     try {
-      // Create a password reset request for the admin instead of sending
-      // a direct reset email. The admin (bedoboda22222@gmail.com) will
-      // receive the request and set a new password.
       const { db } = await import('../../../lib/firebase');
-      const { collection, addDoc, serverTimestamp } = await import('firebase/firestore');
-      await addDoc(collection(db, 'password_reset_requests'), {
+      const { collection, query, where, getDocs, addDoc, serverTimestamp, Timestamp } = await import('firebase/firestore');
+      const requestsRef = collection(db, 'password_reset_requests');
+
+      // Rate limit: one request per day per email
+      const oneDayAgo = new Date();
+      oneDayAgo.setHours(oneDayAgo.getHours() - 24);
+      const recentQuery = query(
+        requestsRef,
+        where('email', '==', data.email),
+        where('requestedAt', '>=', Timestamp.fromDate(oneDayAgo)),
+      );
+      const recentSnap = await getDocs(recentQuery);
+      if (!recentSnap.empty) {
+        setError('لقد تم إرسال طلب بالفعل. يُسمح بطلب واحد فقط كل 24 ساعة.');
+        setIsSending(false);
+        return;
+      }
+
+      await addDoc(requestsRef, {
         email: data.email,
         status: 'pending',
         requestedAt: serverTimestamp(),

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { requirePermission } from '../_lib/auth.js';
 import { respond, errorMessage, readJsonBody } from '../_lib/http.js';
+import { consumeRateLimit } from '../_lib/rateLimit.js';
 import { getApps, initializeApp, cert } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 
@@ -16,6 +17,14 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   } catch (err: unknown) {
     const status = err instanceof Error && err.message.startsWith('Forbidden') ? 403 : 401;
     respond(res, status, { error: 'Unauthorized' });
+    return;
+  }
+
+  // Rate limit: 10 password resets per minute per admin
+  const limit = consumeRateLimit(`reset-password:${auth.uid}`, 10, 60_000);
+  if (!limit.allowed) {
+    res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+    respond(res, 429, { error: 'Too many password resets. Try again shortly.' });
     return;
   }
 
