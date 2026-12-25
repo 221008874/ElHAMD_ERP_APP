@@ -1287,7 +1287,7 @@ export class SalesService {
   }
 
   /** Dispatch step: pending → shipped (records carrier/tracking). */
-  async shipDelivery(id: string, shipment: { carrier?: string; trackingNumber?: string } = {}): Promise<void> {
+  async shipDelivery(id: string, shipment: { carrier?: string; trackingNumber?: string; pickedBy?: string; packedBy?: string } = {}): Promise<void> {
     const delivery = await this.deliveries.getById(id);
     if (!delivery) throw new Error('Delivery not found');
     if (delivery.status !== 'pending') throw new Error('Only pending deliveries can be shipped');
@@ -1303,6 +1303,8 @@ export class SalesService {
           status: 'shipped',
           carrier: shipment.carrier,
           trackingNumber: shipment.trackingNumber,
+          pickedBy: shipment.pickedBy,
+          packedBy: shipment.packedBy,
           shippedBy: ctx.userId,
           shippedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),

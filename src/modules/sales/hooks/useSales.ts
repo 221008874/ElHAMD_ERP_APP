@@ -254,8 +254,8 @@ export function useCreateDelivery() {
 export function useShipDelivery() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, carrier, trackingNumber }: { id: string; carrier?: string; trackingNumber?: string }) =>
-      salesService.shipDelivery(id, { carrier, trackingNumber }),
+    mutationFn: ({ id, carrier, trackingNumber, pickedBy, packedBy }: { id: string; carrier?: string; trackingNumber?: string; pickedBy?: string; packedBy?: string }) =>
+      salesService.shipDelivery(id, { carrier, trackingNumber, pickedBy, packedBy }),
     onSuccess: () => qc.invalidateQueries({ queryKey: QK.deliveries() }),
   });
 }
