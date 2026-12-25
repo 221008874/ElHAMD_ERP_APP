@@ -113,7 +113,6 @@ Produced by `node scripts/check-read-scopes.mjs --json`. Regenerate with
 | Unscoped, unbounded (the remediation backlog) | **133** = 54 that grow with the business + 79 bounded by construction |
 | Ratchet baseline (REMEDIATE only — must never rise) | **54** @ 2026-12-23 |
 | Registered scopes | 3 |
-| Measured cardinality evidence | `audit/.collection-cardinality.json` (2026-10-04) |
 
 ### Buckets, and what each one is allowed to do
 
