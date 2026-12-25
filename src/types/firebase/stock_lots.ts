@@ -34,6 +34,33 @@ export interface StockLot extends Timestamps {
    * from this lot, these take precedence over product.uomConversions.
    */
   uomConversions?: UomConversion[];
+  // ── Lot specifications (best practice: flexible attributes) ──
+  /** Supplier's lot/batch number (separate from internal lot number). */
+  supplierLotNumber?: string;
+  /** Manufacturer name or code. */
+  manufacturer?: string;
+  /** Country/region of origin. */
+  origin?: string;
+  /** Quality grade (e.g. A, B, Premium, Industrial). */
+  grade?: string;
+  /** Color descriptor. */
+  color?: string;
+  /** Heat number (for metals/metallurgy). */
+  heatNumber?: string;
+  /** Physical dimensions / size. */
+  size?: string;
+  /** Length (numeric, in base UOM). */
+  length?: number;
+  /** Width (numeric, in base UOM). */
+  width?: number;
+  /** Thickness (numeric, in base UOM). */
+  thickness?: number;
+  /** Weight per unit (numeric). */
+  weightPerUnit?: number;
+  /** Volume per unit (numeric). */
+  volumePerUnit?: number;
+  /** Flexible key-value specifications (sector-specific attributes). */
+  specifications?: Record<string, string | number>;
 }
 
 export interface StockLotCreate {
@@ -56,6 +83,20 @@ export interface StockLotCreate {
   locationZone?: string;
   locationBin?: string;
   uomConversions?: UomConversion[];
+  // Lot specifications
+  supplierLotNumber?: string;
+  manufacturer?: string;
+  origin?: string;
+  grade?: string;
+  color?: string;
+  heatNumber?: string;
+  size?: string;
+  length?: number;
+  width?: number;
+  thickness?: number;
+  weightPerUnit?: number;
+  volumePerUnit?: number;
+  specifications?: Record<string, string | number>;
 }
 
 export interface StockLotUpdate {
@@ -69,6 +110,19 @@ export interface StockLotUpdate {
   certificateOfAnalysis?: string;
   locationZone?: string;
   locationBin?: string;
+  supplierLotNumber?: string;
+  manufacturer?: string;
+  origin?: string;
+  grade?: string;
+  color?: string;
+  heatNumber?: string;
+  size?: string;
+  length?: number;
+  width?: number;
+  thickness?: number;
+  weightPerUnit?: number;
+  volumePerUnit?: number;
+  specifications?: Record<string, string | number>;
 }
 
 export interface StockLotListParams {
