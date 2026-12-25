@@ -41,10 +41,20 @@ export default function ForgotPasswordModal({ open, onOpenChange }: ForgotPasswo
     setError(null);
     setIsSending(true);
     try {
-      await authService.sendPasswordReset(data.email);
+      // Create a password reset request for the admin instead of sending
+      // a direct reset email. The admin (bedoboda22222@gmail.com) will
+      // receive the request and set a new password.
+      const { db } = await import('../../../lib/firebase');
+      const { collection, addDoc, serverTimestamp } = await import('firebase/firestore');
+      await addDoc(collection(db, 'password_reset_requests'), {
+        email: data.email,
+        status: 'pending',
+        requestedAt: serverTimestamp(),
+        adminEmail: 'bedoboda22222@gmail.com',
+      });
       setSent(true);
     } catch (err) {
-      setError(toUserMessage(err, { fallback: 'تعذر إرسال بريد إعادة التعيين.' }));
+      setError(toUserMessage(err, { fallback: 'تعذر إرسال طلب إعادة التعيين.' }));
     } finally {
       setIsSending(false);
     }
@@ -177,9 +187,9 @@ export default function ForgotPasswordModal({ open, onOpenChange }: ForgotPasswo
           {sent ? (
             <div className="space-y-4">
               <div className="rounded-warm bg-light-secondary-container p-4 font-warm-body text-warm-body-sm text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container">
-                تم إرسال بريد إعادة تعيين كلمة المرور.
+                تم إرسال طلب إعادة تعيين كلمة المرور إلى المسؤول.
                 <br />
-                يرجى التحقق من بريدك الإلكتروني واتباع التعليمات.
+                سيقوم المسؤول بتعيين كلمة مرور جديدة وإرسالها إليك.
               </div>
               <div className="flex justify-end">
                 <button
