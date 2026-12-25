@@ -10,14 +10,10 @@
  * clipped on a narrow screen and nothing reflows at desktop widths.
  */
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import {
-  exportBusinessDocument,
-  prepareGovernedExport,
-  type ExportFormat,
-} from '../../lib/document/exportDocument';
+import { useId } from 'react';
+import { useGovernedExport } from '../../lib/document/useGovernedExport';
 import { DocumentPrintDialog } from '../../lib/document/DocumentPrintDialog';
-import type { GovernedExport } from '../../lib/document/exportDocument';
+import type { ExportFormat } from '../../lib/document/exportDocument';
 import type { BusinessReportData } from '../../lib/document/model';
 
 interface Choice {
@@ -45,61 +41,17 @@ export function DocumentExportMenu({
    * asynchronously, so capturing it during render would either export nothing
    * or export a stale snapshot.
    */
-  getData: () => BusinessReportData | null | undefined;
+  getData: () => BusinessReportData | null | undefined | Promise<BusinessReportData | null | undefined>;
   canExport?: boolean;
   disabledReason?: string;
   onExported?: (format: ExportFormat, ok: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState<ExportFormat | null>(null);
-  const [printDoc, setPrintDoc] = useState<GovernedExport | null>(null);
   const menuId = useId();
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  const choose = useCallback(
-    async (format: ExportFormat) => {
-      setOpen(false);
-      if (!canExport) return;
-      const data = getData();
-      if (!data) return;
-      setBusy(format);
-      try {
-        if (format === 'print') {
-          // Print goes through the same fail-closed audit gate, then renders
-          // the governed model rather than downloading a file.
-          const governed = await prepareGovernedExport(data, 'print');
-          if (governed) {
-            setPrintDoc(governed);
-            onExported?.(format, true);
-          } else {
-            onExported?.(format, false);
-          }
-          return;
-        }
-        const outcome = await exportBusinessDocument(data, format);
-        onExported?.(format, outcome.ok);
-      } finally {
-        setBusy(null);
-      }
-    },
-    [canExport, getData, onExported],
-  );
+  const { open, toggle, busy, choose, printDoc, closePrint, containerRef } = useGovernedExport({
+    getData,
+    canExport,
+    onExported,
+  });
 
   const label = busy
     ? CHOICES.find((c) => c.format === busy)?.label ?? 'جارٍ التصدير…'
@@ -109,13 +61,13 @@ export function DocumentExportMenu({
     <div ref={containerRef} className="relative inline-block">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
         disabled={!canExport || busy !== null}
         title={canExport ? 'تصدير التقرير (Excel / PDF / CSV / طباعة)' : disabledReason}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        className="inline-flex h-9 min-w-[5.5rem] items-center justify-center gap-1.5 rounded-md border bg-card px-3 text-sm font-medium transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+        className="inline-flex h-9 min-w-[5.5rem] items-center justify-center gap-1.5 rounded-warm border border-transparent bg-light-primary px-3 font-warm-label text-warm-label-lg text-light-on-primary shadow-sm transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary"
       >
         <span aria-hidden="true">⇩</span>
         <span className="truncate">{label}</span>
@@ -126,7 +78,7 @@ export function DocumentExportMenu({
           id={menuId}
           role="menu"
           aria-label="صيغة التصدير"
-          className="absolute end-0 z-50 mt-1 w-[min(20rem,calc(100vw-1.5rem))] overflow-hidden rounded-md border bg-popover p-1 shadow-lg"
+          className="absolute end-0 z-50 mt-1 w-[min(20rem,calc(100vw-1.5rem))] overflow-hidden rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-1 font-warm-body shadow-lg dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface"
         >
           {CHOICES.map((choice) => (
             <button
@@ -134,14 +86,14 @@ export function DocumentExportMenu({
               type="button"
               role="menuitem"
               onClick={() => void choose(choice.format)}
-              className="flex w-full items-start gap-2 rounded px-2 py-2 text-start text-sm hover:bg-accent"
+              className="flex w-full items-start gap-2 rounded-warm px-2 py-2 text-start font-warm-body text-warm-body-sm text-light-on-surface transition-colors hover:bg-light-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
             >
               <span aria-hidden="true" className="mt-0.5 w-4 shrink-0 text-center">
                 {choice.icon}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block font-medium">{choice.label}</span>
-                <span className="block truncate text-xs text-muted-foreground">{choice.hint}</span>
+                <span className="block font-warm-label text-warm-label-lg">{choice.label}</span>
+                <span className="block truncate text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{choice.hint}</span>
               </span>
             </button>
           ))}
@@ -153,7 +105,7 @@ export function DocumentExportMenu({
           open
           model={printDoc.model}
           identity={printDoc.identity}
-          onClose={() => setPrintDoc(null)}
+          onClose={closePrint}
         />
       )}
     </div>

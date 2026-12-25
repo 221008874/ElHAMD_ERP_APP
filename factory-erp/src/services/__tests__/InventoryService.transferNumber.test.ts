@@ -228,6 +228,11 @@ describe('InventoryService.createTransfer transferNumber', () => {
     mockStore.docCounter = 0;
     mockStore.calls = [];
     vi.clearAllMocks();
+    // Parent docs the create-time warehouse guards now require.
+    mockStore.data[COLLECTIONS.WAREHOUSES] = {
+      'wh-source': { id: 'wh-source', name: 'Source WH', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      'wh-dest': { id: 'wh-dest', name: 'Dest WH', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    };
     service = new InventoryService();
   });
 

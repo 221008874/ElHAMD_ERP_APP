@@ -292,7 +292,12 @@ const STATUS_AR: Readonly<Record<string, string>> = {
   'partially received': 'مستلمة جزئياً',
   delivered: 'مسلَّمة',
   'partially delivered': 'مسلَّمة جزئياً',
-  pending: 'معلَّقة',
+  // Was `معلَّقة`, which in Arabic business register means *on hold / suspended* —
+  // so "Only pending orders can be approved" rendered as "…إلا في حالة «معلّقة»",
+  // telling the operator to put the order into a state it can never be in. The
+  // badge and the status filter both say «قيد الانتظار»; this now agrees, and the
+  // phrase carries no gender so it fits every entity.
+  pending: 'قيد الانتظار',
   cancelled: 'ملغاة',
   completed: 'مكتملة',
   'partially completed': 'مكتملة جزئياً',
@@ -775,7 +780,11 @@ function translateCannot(raw: string): string | null {
   if (!m) return null;
   const verb = ACTION_AR[m[1]!.toLowerCase()];
   if (!verb) return null;
-  return `لا يمكن ${verb} في الحالة الحالية. راجع حالة السجل ثم أعد المحاولة.`;
+  // `السجل` is not decoration: the verbs in `ACTION_AR` are masdars (إلغاء،
+  // اعتماد، ترحيل، …), which are TRANSITIVE in Arabic. Emitting the bare masdar
+  // produced "لا يمكن إلغاء في الحالة الحالية" — a verb with no object, i.e. a
+  // broken sentence. Naming the object makes it grammatical for every entry.
+  return `لا يمكن ${verb} السجل في الحالة الحالية. راجع حالة السجل ثم أعد المحاولة.`;
 }
 
 /**
@@ -801,6 +810,10 @@ const BUSINESS_RULES: ReadonlyArray<(raw: string) => string | null> = [
       ? 'لا يمكن استعادة الحساب: الدور المرتبط به غير موجود أو معطّل. أسند دوراً صالحاً أولاً.'
       : null,
   // Accounting: the most repeated bespoke family (11 sites).
+  (raw) =>
+    /^credit limit exceeded/i.test(raw)
+      ? 'تجاوز هذا العميل حد الائتمان المسموح به. راجع حد الائتمان في ملف العميل أو سجّل دفعة لتخفيض المديونية قبل الترحيل.'
+      : null,
   (raw) =>
     /^auto-posting is disabled/i.test(raw)
       ? 'الترحيل التلقائي معطّل. فعّله من إعدادات المحاسبة، أو رحّل القيد المحاسبي يدوياً.'
@@ -983,6 +996,34 @@ const BUSINESS_RULES: ReadonlyArray<(raw: string) => string | null> = [
     const thing = lookupEntity(m[2]!);
     if (!thing) return null;
     return `يجب أن يحتوي السجل على ${thing} واحد على الأقل.`;
+  },
+
+  // A cancel that consumed material. The service names the correct remedy
+  // ("Use short-close to abandon the unproduced remainder") and the in-dialog
+  // warning names it too — and this generic fallback used to throw both away,
+  // leaving the operator with a sentence that named neither the reason nor the
+  // fix. Kept ahead of `translateCannot` for exactly that reason.
+  (raw) => {
+    if (!/^cannot\s+cancel\b/i.test(raw)) return null;
+    if (!/use\s+short-?close/i.test(raw)) return null;
+    const order = /production order ([A-Za-z0-9-]+)/i.exec(raw)?.[1];
+    return `لا يمكن إلغاء أمر الإنتاج${order ? ` ${order}` : ''} لأنه استهلك مواد واستلم منتجات. الإلغاء سيترك المواد المصروفة والمنتجات المستلمة بلا تبرير. استخدم «الإغلاق المبكر» للتخلّي عن الكمية غير المنتجة.`;
+  },
+
+  // A cancel blocked because shop-floor time was recorded against the order.
+  (raw) => {
+    if (!/^cannot\s+cancel\b/i.test(raw)) return null;
+    if (!/work has been recorded/i.test(raw)) return null;
+    return 'لا يمكن إلغاء أمر الإنتاج لأنه مسجَّل عليه وقت عمل فعلي. الإلغاء سيُسقط ذلك الوقت من التكلفة دون قيد ولا عكس. أكمل الأمر، أو اعكس وقت المرحلة أولاً.';
+  },
+
+  // A stage edit that tries to carry a lifecycle transition.
+  (raw) => {
+    if (!/^updateStage cannot change a stage's status/i.test(raw)) return null;
+    const move = /status\s+([a-z_]+)\s*→\s*([a-z_]+)/i.exec(raw);
+    return move
+      ? `لا يمكن تغيير حالة المرحلة مباشرة (${move[1]} ← ${move[2]}). استخدم بدء المرحلة أو إكمالها أو فشلها أو تخطيها — فهي التي تفرض قواعد دورة الحياة.`
+      : 'لا يمكن تغيير حالة المرحلة مباشرة. استخدم بدء المرحلة أو إكمالها أو فشلها أو تخطيها.';
   },
 
   // "Cannot <verb> …" with a known verb but an unknown object.

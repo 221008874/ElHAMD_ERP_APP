@@ -135,12 +135,12 @@ describe('DocPrintDialog verification QR', () => {
       footerLabel: documentData.footerLabel,
     });
     const qr = screen.getByRole('img', { name: 'رمز التحقق من المستند' });
-    expect(JSON.parse(qr.getAttribute('data-value') ?? '{}')).toEqual({
-      type: 'factory-erp-document-verification',
-      version: 1,
-      exportId: verification.exportId,
-      sha256: verification.sha256,
-    });
+    // The QR is a verification LINK, not a data blob: scanning it opens the
+    // public verify page with the export id and hash pre-filled.
+    const qrUrl = new URL(qr.getAttribute('data-value') ?? '', 'https://placeholder.invalid');
+    expect(qrUrl.pathname).toBe('/verify');
+    expect(qrUrl.searchParams.get('export')).toBe(verification.exportId);
+    expect(qrUrl.searchParams.get('hash')).toBe(verification.sha256);
     expect(screen.getByText('امسح الرمز للتحقق')).toBeInTheDocument();
     expect(await axe(document.body)).toHaveNoViolations();
   });
@@ -217,5 +217,49 @@ describe('DocPrintDialog verification QR', () => {
       verification,
       expect.objectContaining({ requireReportExportPermission: true }),
     );
+  });
+
+  /*
+    REGRESSION (production incident): the audit call sent
+    `reportCode: reportCode ?? title`, so a print whose caller passed no code
+    posted the ARABIC title ("أمر بيع"). api/_lib/exportAudit.ts validates the
+    code as a machine identifier -- `/^[A-Za-z0-9_.:-]{1,100}$/` -- refused it
+    with HTTP 400, and the dialog then showed the red "print not audited"
+    banner with no export id, no SHA-256 and no QR code on every sales order,
+    delivery note and tax invoice print.
+  */
+  test('never invents a machine code out of the Arabic title', async () => {
+    const arabicTitle = 'أمر بيع';
+
+    render(
+      <DocPrintDialog
+        open
+        onClose={vi.fn()}
+        title={arabicTitle}
+        docNumber="رقم الأمر: SO-000003"
+        lines={documentData.lines}
+      />,
+    );
+
+    await screen.findByRole('img', { name: 'رمز التحقق من المستند' });
+
+    const auditInput = mocks.recordExportAudit.mock.calls[0]?.[1] as {
+      reportName: string;
+      reportCode?: string;
+    };
+    expect(auditInput.reportName).toBe(arabicTitle);
+    // Absent, not the title: `postExportAudit` serialises undefined as null,
+    // which the endpoint accepts (the row then keys off the report name).
+    expect(auditInput.reportCode).toBeUndefined();
+
+    // The hashed payload must state the same code the audit row carries.
+    const buildInput = mocks.buildDocumentVerification.mock.calls[0]?.[0] as {
+      reportCode?: string;
+      payloadLines: string[];
+    };
+    expect(buildInput.reportCode).toBeUndefined();
+    expect(JSON.parse(buildInput.payloadLines[0] ?? '{}')).toMatchObject({
+      document: { title: arabicTitle, reportCode: null },
+    });
   });
 });

@@ -64,20 +64,20 @@ function ChainNode({ node, root }: { node: DocumentChainNode; root: boolean }) {
           type label. A `<bdi>` is a Unicode isolate — the ordering is fixed
           without changing any copy. */}
       <bdi dir="ltr" className="font-medium">{label}</bdi>
-      <span className="text-muted-foreground"> · {typeLabel}</span>
+      <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant"> · {typeLabel}</span>
       {node.status ? <StatusBadge status={node.status} className="ms-1 inline-flex" /> : null}
     </>
   );
 
   return (
     <li className="flex flex-wrap items-center gap-2 text-sm">
-      <span className="shrink-0 text-muted-foreground" aria-hidden="true">{root ? '●' : '↳'}</span>
+      <span className="shrink-0 text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">{root ? '●' : '↳'}</span>
       {node.route ? (
         // `min-w-0` lets this column shrink inside the wrapped row, and `title`
         // surfaces the full document number on hover. Deliberately NOT
         // `truncate`: the row also carries a `StatusBadge`, and an
         // `overflow-hidden` container would slice the pill in half.
-        <Link to={node.route} className="min-w-0 text-primary hover:underline" title={label}>
+        <Link to={node.route} className="min-w-0 text-light-primary dark:text-dark-primary hover:underline" title={label}>
           {content}
         </Link>
       ) : (
@@ -123,16 +123,16 @@ export function DocumentChain({ documentId, documentType, maxDepth = 6 }: Docume
   const unresolvedRelations = query.data?.unresolvedRelations ?? [];
 
   if (!documentId) return null;
-  if (query.isLoading) return <p className="text-sm text-muted-foreground">جارٍ تحميل سلسلة المستندات…</p>;
+  if (query.isLoading) return <p className="text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">جارٍ تحميل سلسلة المستندات…</p>;
   if (query.error) {
     return (
-      <p className="text-sm text-destructive">
+      <p className="text-sm text-light-error dark:text-dark-error">
         تعذر تحميل سلسلة المستندات: {toUserMessage(query.error, { fallback: 'خطأ غير معروف' })}
       </p>
     );
   }
   if (related.length === 0 && restrictedTypes.length === 0 && unresolvedRelations.length === 0) {
-    return <p className="text-sm text-muted-foreground">لا توجد مستندات مرتبطة.</p>;
+    return <p className="text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">لا توجد مستندات مرتبطة.</p>;
   }
 
   return (
@@ -142,22 +142,22 @@ export function DocumentChain({ documentId, documentType, maxDepth = 6 }: Docume
         // content is indented with logical `ps-3` (from the right), so the rail
         // has to be on the same edge — a physical `border-l` drew it on the far
         // left, detached from the root node it is supposed to connect to.
-        <ul className="space-y-1 border-s border-border ps-3">
+        <ul className="space-y-1 border-s border-light-outline-variant dark:border-dark-outline-variant ps-3">
           {related.map(({ node, relation }) => (
             <li key={nodeKey(node)}>
               <ChainNode node={node} root={false} />
-              {relation ? <span className="ms-2 text-xs text-muted-foreground">({RELATION_LABELS[relation]})</span> : null}
+              {relation ? <span className="ms-2 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">({RELATION_LABELS[relation]})</span> : null}
             </li>
           ))}
         </ul>
       )}
       {restrictedTypes.length > 0 && (
-        <p role="status" className="text-xs text-muted-foreground">
+        <p role="status" className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
           توجد مستندات مرتبطة لا تملك صلاحية عرضها: {restrictedTypes.map((type) => TYPE_LABELS[type]).join('، ')}
         </p>
       )}
       {unresolvedRelations.length > 0 && (
-        <p role="status" className="text-xs text-muted-foreground">
+        <p role="status" className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
           العلاقات غير قابلة للاشتقاق:{' '}
           {unresolvedRelations.map((item, idx) => (
             <span key={idx}>

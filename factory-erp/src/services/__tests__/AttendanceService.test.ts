@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
 // `vi.hoisted` because every `vi.mock` factory below is hoisted above the
 // top-level `const`s and would otherwise hit a TDZ error at import time.
@@ -30,6 +30,11 @@ vi.mock('../EmployeesService', () => ({
 const written: Array<{ id: string; data: Record<string, unknown> }> = [];
 let transactionRuns = 0;
 let batchRuns = 0;
+
+/** Rows per `date` key, for the existence probes of the pending-day scan. */
+const { docsByDate } = vi.hoisted(() => ({
+  docsByDate: {} as Record<string, unknown[]>,
+}));
 
 vi.mock('../TransactionContext', () => ({
   runBusinessTransaction: async (options: {
@@ -76,15 +81,36 @@ vi.mock('../TransactionContext', () => ({
 }));
 
 vi.mock('firebase/firestore', () => ({
-  where: () => ({ __op: 'where' }),
+  where: (field: string, op: string, value: unknown) => ({ field, op, value }),
   doc: (...parts: string[]) => parts.join('/'),
   collection: (name: string) => name,
   serverTimestamp: () => ({ toDate: () => new Date() }),
-  getDocs: async () => ({ docs: [] }),
+  getDocs: async (constraints: unknown) => {
+    const parts = Array.isArray(constraints) ? constraints : [];
+    const equality = parts.find(
+      (part): part is { field: string; op: string; value: unknown } =>
+        typeof part === 'object' && part !== null && (part as { field?: string }).field === 'date'
+          && (part as { op?: string }).op === '==',
+    );
+    const rows = equality ? docsByDate[String(equality.value)] ?? [] : [];
+    const limited = parts.some((part) => typeof part === 'object' && part !== null && '__limit' in part)
+      ? rows.slice(0, 1)
+      : rows;
+    return {
+      docs: limited.map((data, index) => {
+        const row = data as { id?: string; employeeId?: string; date?: string };
+        return {
+          // Real attendance documents carry the deterministic employee-day id.
+          id: row.id ?? `${row.employeeId ?? 'row'}_${row.date ?? index}`,
+          data: () => data,
+        };
+      }),
+    };
+  },
   getDoc: async () => ({ exists: () => false, id: '', data: () => undefined }),
-  query: () => ({}),
-  orderBy: () => ({}),
-  limit: () => ({}),
+  query: (...parts: unknown[]) => parts,
+  orderBy: () => ({ __orderBy: true }),
+  limit: (count: number) => ({ __limit: count }),
   Timestamp: class {
     constructor(private readonly d: Date) {}
     toDate() { return this.d; }
@@ -98,6 +124,7 @@ import {
   dateFromKey,
   dateKey,
   isPaidDay,
+  isWorkingDay,
 } from '../../types/firebase/attendance';
 
 describe('attendance identifiers', () => {
@@ -200,6 +227,7 @@ describe('AttendanceService.recordDay', () => {
     employeesGetById.mockClear();
     written.length = 0;
     batchRuns = 0;
+    for (const key of Object.keys(docsByDate)) delete docsByDate[key];
   });
 
   it('writes one record per employee and reports the count', async () => {
@@ -265,5 +293,124 @@ describe('AttendanceService.recordDay', () => {
     expect(result.written).toBe(45);
     expect(batchRuns).toBe(3);
     expect(written).toHaveLength(45);
+  });
+
+  // `firestore.rules` validates `notes` as an optional STRING: a present null is
+  // refused, and the whole batch dies with "Missing or insufficient permissions".
+  it('omits an empty note instead of writing null', async () => {
+    await attendanceService.recordDay(
+      new Date(2026, 0, 15),
+      [{ employeeId: 'EMP-0001', status: 'present' }],
+      'u',
+      'u@e.com',
+    );
+    expect(written[0]?.data).not.toHaveProperty('notes');
+  });
+
+  it('keeps a provided note', async () => {
+    await attendanceService.recordDay(
+      new Date(2026, 0, 15),
+      [{ employeeId: 'EMP-0001', status: 'leave', notes: 'إجازة سنوية' }],
+      'u',
+      'u@e.com',
+    );
+    expect(written[0]?.data.notes).toBe('إجازة سنوية');
+  });
+
+  // A `set` replaces the document, and the update rule requires createdAt and
+  // createdBy to equal the stored values. Re-stamping them denied every re-save.
+  it('preserves createdAt/createdBy when correcting an existing day', async () => {
+    docsByDate['2026-01-15'] = [
+      { employeeId: 'EMP-0001', date: '2026-01-15', createdAt: 'CREATED-AT', createdBy: 'first-user' },
+    ];
+    const result = await attendanceService.recordDay(
+      new Date(2026, 0, 15),
+      [{ employeeId: 'EMP-0001', status: 'absent' }],
+      'u',
+      'u@e.com',
+    );
+    expect(result.corrected).toBe(1);
+    expect(written[0]?.data).toMatchObject({
+      createdAt: 'CREATED-AT',
+      createdBy: 'first-user',
+      corrected: true,
+      status: 'absent',
+    });
+  });
+});
+
+describe('isWorkingDay', () => {
+  it('treats Sunday–Thursday as working days and Friday/Saturday as the weekend', () => {
+    // 2026-01-04 is a Sunday.
+    const week = [4, 5, 6, 7, 8, 9, 10].map((day) => new Date(2026, 0, day));
+    expect(week.map(isWorkingDay)).toEqual([true, true, true, true, true, false, false]);
+  });
+});
+
+describe('AttendanceService pending days', () => {
+  // Thursday 2026-01-15. Fixed so the assertions do not depend on the machine clock.
+  const TODAY = new Date(2026, 0, 15, 10);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(TODAY);
+    for (const key of Object.keys(docsByDate)) delete docsByDate[key];
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('detects a saved day from its records', async () => {
+    docsByDate['2026-01-05'] = [
+      { date: '2026-01-05', status: 'present' },
+      { date: '2026-01-05', status: 'absent' },
+    ];
+    await expect(attendanceService.hasRecordsForDate(new Date(2026, 0, 5))).resolves.toBe(true);
+    await expect(attendanceService.hasRecordsForDate(new Date(2026, 0, 6))).resolves.toBe(false);
+  });
+
+  it('lists only unsaved working days, oldest first', async () => {
+    // Sun 2026-01-04 .. Thu 2026-01-08: five working days; Monday is saved.
+    docsByDate['2026-01-05'] = [{ date: '2026-01-05', status: 'present' }];
+    const pending = await attendanceService.listPendingWorkingDays({
+      from: new Date(2026, 0, 4),
+      to: new Date(2026, 0, 8),
+    });
+    expect(pending).toEqual(['2026-01-04', '2026-01-06', '2026-01-07', '2026-01-08']);
+  });
+
+  it('skips Friday and Saturday', async () => {
+    const pending = await attendanceService.listPendingWorkingDays({
+      from: new Date(2026, 0, 8), // Thursday
+      to: new Date(2026, 0, 11), // Sunday
+    });
+    // Fri 9 and Sat 10 are the weekend; Thu 8 and Sun 11 are working days.
+    expect(pending).toEqual(['2026-01-08', '2026-01-11']);
+  });
+
+  it('never reports today or the future as pending', async () => {
+    const pending = await attendanceService.listPendingWorkingDays({
+      from: new Date(2026, 0, 14),
+      to: new Date(2026, 0, 20),
+    });
+    // Clamped to yesterday (Wed 14) even though `to` is in the future.
+    expect(pending).toEqual(['2026-01-14']);
+  });
+
+  it('scans one payroll month by default', async () => {
+    // Yesterday is Wed 2026-01-14; 31 days back is Mon 2025-12-15.
+    const pending = await attendanceService.listPendingWorkingDays();
+    expect(pending[0]).toBe('2025-12-15');
+    expect(pending[pending.length - 1]).toBe('2026-01-14');
+    // 31 calendar days contain 23 working days (Sun–Thu).
+    expect(pending).toHaveLength(23);
+  });
+
+  it('returns nothing for an inverted range', async () => {
+    await expect(attendanceService.listPendingWorkingDays({
+      from: new Date(2026, 0, 8),
+      to: new Date(2026, 0, 4),
+    })).resolves.toEqual([]);
   });
 });

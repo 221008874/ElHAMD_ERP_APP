@@ -12,6 +12,28 @@ vi.mock('firebase/firestore', async (importOriginal) => {
   return {
     ...actual,
     doc: vi.fn(() => ({ id: 'mock-ref' })),
+    // HARNESS FIX (P0-02). `getDoc` is spread from the real module, so it used to
+    // receive the fake `{ id: 'mock-ref' }` ref from `doc` above and throw
+    // `Expected type 'DocumentReference', but it was: a custom Object object`.
+    //
+    // That throw happened on EVERY warehouse read in this suite, and
+    // `resolveNegativeStockAllowed` used to swallow it with `.catch(() => null)`
+    // and fall back to the global setting. So the two tests named "should allow
+    // negative stock when allowNegativeStock is true" were never exercising a
+    // warehouse policy at all — they were asserting the global fallback, and
+    // only because the read was broken.
+    //
+    // With the fail-closed resolver (a failed warehouse read now DENIES rather
+    // than inheriting Global) those tests correctly turned red. The fix is to
+    // make the read a genuine SUCCESS returning a warehouse with NO override, so
+    // the suite tests what it claims: global allow + absent override => inherit
+    // and permit. `NegativeStockPolicy.resolve.test.ts` covers the warehouse
+    // override and the read-failure branches separately.
+    getDoc: vi.fn(async () => ({
+      id: 'warehouse1',
+      exists: () => true,
+      data: () => ({ id: 'warehouse1', code: 'W1', name: 'Warehouse One', isActive: true }),
+    })),
   };
 });
 
@@ -223,6 +245,34 @@ describe('InventoryTransactionService.aggregateByProduct', () => {
       { productId: 'prod-1', quantity: 5 },
       { productId: 'prod-2', quantity: 4 },
     ]);
+  });
+});
+
+describe('InventoryTransactionService.availabilityMismatches', () => {
+  it('reports nothing when every stored counter matches the invariant', () => {
+    const rows = [
+      { id: 'sl-1', productId: 'p1', warehouseId: 'w1', quantity: 10, reservedQuantity: 2, quarantinedQuantity: 1, blockedQuantity: 1, availableQuantity: 6 },
+      // stock_lots carry no blockedQuantity: missing reads as 0.
+      { id: 'lot-1', productId: 'p1', warehouseId: 'w1', quantity: 5, reservedQuantity: 1, quarantinedQuantity: 2, availableQuantity: 2 },
+    ];
+    expect(InventoryTransactionService.availabilityMismatches('stock_levels', rows)).toEqual([]);
+  });
+
+  it('reports a row whose counter disagrees, with stored/expected/delta', () => {
+    const [mismatch] = InventoryTransactionService.availabilityMismatches('stock_levels', [
+      { id: 'sl-1', productId: 'p1', warehouseId: 'w1', quantity: 10, reservedQuantity: 2, quarantinedQuantity: 1, blockedQuantity: 1, availableQuantity: 8 },
+    ]);
+    expect(mismatch).toEqual({
+      collection: 'stock_levels', id: 'sl-1', productId: 'p1', warehouseId: 'w1',
+      stored: 8, expected: 6, delta: 2,
+    });
+  });
+
+  it('reports a row with no stored counter at all (legacy document)', () => {
+    const [mismatch] = InventoryTransactionService.availabilityMismatches('stock_lots', [
+      { id: 'lot-1', quantity: 5, reservedQuantity: 1 },
+    ]);
+    expect(mismatch).toMatchObject({ id: 'lot-1', stored: null, expected: 4, delta: 4 });
   });
 });
 

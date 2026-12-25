@@ -18,8 +18,6 @@ export const db = initializeFirestore(app, {
   localCache: persistentLocalCache({
     tabManager: persistentSingleTabManager({ forceOwnership: false }),
   }),
-  experimentalAutoDetectLongPolling: true,
-  experimentalLongPollingOptions: { timeoutSeconds: 5 },
   ignoreUndefinedProperties: true,
 });
 

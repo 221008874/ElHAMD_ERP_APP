@@ -37,7 +37,8 @@ import type { JournalLine } from '../types/firebase/journal_entries';
  *
  * Rejects: an empty entry, a missing/blank `accountId`, `accountCode` or
  * `accountName` on ANY line, a non-string description, a non-finite or negative
- * debit/credit, and an entry whose debits and credits do not balance.
+ * debit/credit, an entry that debits and credits nothing, and an entry whose
+ * debits and credits do not balance.
  */
 export function assertValidJournalLines(
   lines: readonly Omit<JournalLine, 'id'>[] | readonly JournalLine[],
@@ -76,6 +77,26 @@ export function assertValidJournalLines(
   const totalCredit = lines.reduce((sum, l) => sum + l.credit, 0);
   if (!Number.isFinite(totalDebit) || !Number.isFinite(totalCredit)) {
     throw new Error(`Journal entry totals are not finite (${context})`);
+  }
+  // A balanced entry of all zeros passes every other check above: the lines are
+  // present, the accounts are named, the amounts are finite and non-negative,
+  // and debit equals credit. It would then post as a permanent, audit-logged
+  // "posted" ledger row with a zero period movement in every affected account —
+  // indistinguishable from a real posting to anyone reading the ledger, and it
+  // makes a broken upstream cost resolution look like a successful one.
+  //
+  // The real hazard is a source document whose costs failed to resolve (a product
+  // with no costPrice, an unconfigured account pair): the entry still balances,
+  // so nothing else catches it. Refused here, never repaired.
+  //
+  // Same 0.005 precision as the balance test below, and deliberately a guard on
+  // BOTH totals rather than on their difference: a genuinely zero-value posting
+  // is not a representation this ledger needs, and `AccountingEventHandler`
+  // already discards sub-0.005 lines for the same reason.
+  if (totalDebit < 0.005 && totalCredit < 0.005) {
+    throw new Error(
+      `Journal entry must have a non-zero total: it debits and credits nothing (${context})`,
+    );
   }
   if (Math.abs(totalDebit - totalCredit) > 0.005) {
     throw new Error(

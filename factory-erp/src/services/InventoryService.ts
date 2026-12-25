@@ -1,4 +1,4 @@
-﻿import { where, doc, serverTimestamp, Timestamp, type QueryConstraint } from 'firebase/firestore';
+﻿import { where, documentId, doc, serverTimestamp, Timestamp, type QueryConstraint } from 'firebase/firestore';
 import { BaseService, type PaginatedResult } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
@@ -8,12 +8,15 @@ import { settingsService } from './SettingsService';
 import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
 import { notifyUsers } from './NotificationFanout';
+import { assertNotInFuture, assertOnOrAfter, tryToMillis, type DateLike } from './dateCompatibility';
+import { assertParentExists } from './parentDocument';
 import type { StockLevel } from '../types/firebase/stock_levels';
 import type { Product } from '../types/firebase/products';
 import type { StockBinBalance, StockBinBalanceListParams } from '../types/firebase/stock_bin_balances';
 import type { Stocktake, StocktakeCreate, StocktakeCount } from '../types/firebase/stocktakes';
 import type { WarehouseBin } from '../types/firebase/warehouse_bins';
 import type { StockMovement, StockMovementCreate } from '../types/firebase/stock_movements';
+import type { Warehouse } from '../types/firebase/warehouses';
 import type { StockTransfer, StockTransferCreate } from '../types/firebase/stock_transfers';
 import type { StockLot, StockLotCreate } from '../types/firebase/stock_lots';
 import type { SerialNumber, SerialNumberCreate } from '../types/firebase/serial_numbers';
@@ -21,6 +24,20 @@ import type { GoodsReceipt } from '../types/firebase/goods_receipts';
 import type { InventoryMovementType, TransferStatus } from '../types/firebase/common';
 import { lotService, LotService } from './LotService';
 import { serialNumberService } from './SerialNumberService';
+import type { PreparedInventoryAdjustment } from './inventoryAdjustmentPosting';
+
+/**
+ * The accounting-posting half of an inventory adjustment is loaded ON DEMAND.
+ *
+ * It pulls in the journal, balance and fiscal-period engines, which an
+ * inventory-only operation (a movement, a transfer, a zero-valued count) never
+ * touches. Keeping it out of this module's static graph means stock screens do
+ * not pay for the accounting engine, and inventory-only deployments never load
+ * it at all.
+ */
+type InventoryAdjustmentPosting = typeof import('./inventoryAdjustmentPosting');
+const loadInventoryAdjustmentPosting = (): Promise<InventoryAdjustmentPosting> =>
+  import('./inventoryAdjustmentPosting');
 import { canonicalValue } from '../lib/canonicalValue';
 
 const domainOwnedManualMovementTypes = new Set<InventoryMovementType>(['adjustment', 'transfer_in', 'transfer_out']);
@@ -73,7 +90,7 @@ export interface InventorySummary {
    * `totalProducts`, `totalItems` and `lowStockCount` are computed from these
    * documents because Firestore cannot express a cross-field comparison or a
    * distinct count. The scan is paged and capped (see `readStockLevels`), so
-   * these three numbers describe `levelsScanned` rows â€” not necessarily every
+   * these three numbers describe `levelsScanned` rows — not necessarily every
    * level in the company.
    */
   levelsScanned: number;
@@ -82,7 +99,7 @@ export interface InventorySummary {
    *
    * A consumer MUST NOT present the three counts above as whole-company figures
    * when this is true. This flag exists so "based on the first 2000 levels" can
-   * be said out loud instead of being indistinguishable from the truth â€” the
+   * be said out loud instead of being indistinguishable from the truth — the
    * same reasoning as `negativeStockCount: null` versus `0`.
    */
   levelsTruncated: boolean;
@@ -107,7 +124,7 @@ const STOCK_SCAN_PAGE = 500;
  * Reached only by a company with more productأ—warehouse combinations than the
  * scan is allowed to read in one request. At that point the correct fix is the
  * denormalised `belowMinimum` flag (making low-stock a server query) plus a
- * maintained totals aggregate â€” both of which delete this scan â€” not a bigger
+ * maintained totals aggregate — both of which delete this scan — not a bigger
  * number here.
  */
 export const STOCK_SCAN_MAX = 2000;
@@ -168,7 +185,7 @@ function nextLotState(
   if (nextQuantity < 0) throw new Error(`Insufficient quantity in lot ${lot.lotNumber}`);
   return {
     quantity: nextQuantity,
-    availableQuantity: nextQuantity - reservedQuantity - quarantinedQuantity,
+    availableQuantity: InventoryTransactionService.availableOf({ quantity: nextQuantity, reservedQuantity, quarantinedQuantity }),
     overridden,
   };
 }
@@ -191,6 +208,16 @@ export class InventoryService {
   /** Deterministic balance id so bin writes are ctx.get-able (no queries in txn). */
   static binBalanceId(productId: string, binId: string): string {
     return `${productId}_${binId}`;
+  }
+
+  /**
+   * Deterministic lot id for a NEW lot: (product, warehouse, lotNumber), each
+   * part length-prefixed so the encoding cannot collide. See `receiveLot` for
+   * why a lot's id must not be auto-generated (Firestore has no unique
+   * constraints, so concurrent first receipts would duplicate one batch).
+   */
+  static deterministicLotId(productId: string, warehouseId: string, lotNumber: string): string {
+    return `lot_${[productId, warehouseId, lotNumber].map((part) => `${part.length}:${part}`).join('_')}`;
   }
 
   async updateStockQuantity(productId: string, warehouseId: string, delta: number, productName?: string, productCode?: string): Promise<StockLevel> {
@@ -217,6 +244,15 @@ export class InventoryService {
           minimumStockLevel: 0,
         } as StockLevel;
       },
+      // A quantity delta is a stock-affecting write: without this entry the
+      // balance moved with no trace of who moved it or by how much, while every
+      // sibling inventory operation was audited.
+      audit: {
+        action: 'STOCK_UPDATED',
+        resource: COLLECTIONS.STOCK_LEVELS,
+        resourceId: stockLevelId,
+        metadata: { productId, warehouseId, delta, productName: productName ?? null, productCode: productCode ?? null },
+      },
     });
   }
 
@@ -236,12 +272,12 @@ export class InventoryService {
    * The ONE audited way to scan stock levels in bulk.
    *
    * Why it exists: three of the inventory's own questions cannot be expressed as
-   * a Firestore query at all â€”
+   * a Firestore query at all —
    *   - `quantity <= minimumStockLevel` is a comparison across two fields;
    *   - "distinct productId" has no server-side equivalent;
    *   - `sum(quantity)` across levels has no client-SDK aggregation.
    * So the level documents are genuinely needed, and the old code reached for
-   * `getAll()` â€” an unbounded read whose result silently became the dashboard's
+   * `getAll()` — an unbounded read whose result silently became the dashboard's
    * numbers. That is the worst of both worlds: an unbounded read on a hot page,
    * and a KPI that cannot be distinguished from a complete one.
    *
@@ -253,7 +289,7 @@ export class InventoryService {
    * `STOCK_SCAN_MAX` is a safety stop, not a design ceiling. The real fix for a
    * company big enough to reach it is a denormalised `belowMinimum` flag (making
    * low-stock a server query) plus a maintained `inventory_totals` aggregate
-   * document updated in the same transaction as the stock movement â€” both of
+   * document updated in the same transaction as the stock movement — both of
    * which remove the scan entirely. Until then the number is bounded AND honest.
    */
   async readStockLevels(options: { max?: number } = {}): Promise<StockLevelsScan> {
@@ -433,8 +469,13 @@ export class InventoryService {
         // this path. The UI happens to pre-sign ('out' -> negative) and the lot
         // path already normalises, so deriving it here is a no-op for correct
         // callers and closes the hole for every other caller.
-        const magnitude = Math.abs(data.quantity);
-        const signedDelta = data.movementType === 'out' ? -magnitude : magnitude;
+        //
+        // Uses the same helper as the ledger writer so the stock change and its
+        // `stock_movements` row are guaranteed to carry the same sign.
+        const signedDelta = InventoryTransactionService.signedMovementQuantity(
+          data.movementType,
+          data.quantity,
+        );
         await InventoryTransactionService.ensureAndUpdateStock(
           ctx, stockLevelId, data.productId, data.warehouseId,
           signedDelta,
@@ -484,7 +525,7 @@ export class InventoryService {
     }
 
     if (filters.search?.trim()) {
-      // WI-4 (Spark): prefix search on referenceId â€” no full-collection read.
+      // WI-4 (Spark): prefix search on referenceId — no full-collection read.
       // Other text matches (notes/product) are intentionally out of scope:
       // substring search cannot be served by an index.
       const term = filters.search.trim();
@@ -517,10 +558,19 @@ export class InventoryService {
     await AuthorizationService.requirePermission(Permissions.INVENTORY_TRANSFER);
     validateTransferData(data);
 
-    // Issued OUTSIDE the batch â€” same pattern as GR `grNumber` / PO `poNumber`:
+    // Issued OUTSIDE the batch — same pattern as GR `grNumber` / PO `poNumber`:
     // the counter runs in its own transaction (gaps on retry are acceptable,
     // uniqueness is guaranteed). `ST` is taken by stocktakes, so transfers use `TRF`.
     const transferNumber = await documentNumberService.next('TRF');
+
+    // BatchContext is write-only, so parent validation reads happen here.
+    const warehouses = new BaseService<Warehouse>(COLLECTIONS.WAREHOUSES);
+    const [srcWh, dstWh] = await Promise.all([
+      warehouses.getById(data.sourceWarehouseId),
+      warehouses.getById(data.destinationWarehouseId),
+    ]);
+    if (!srcWh || srcWh.isActive === false) throw new Error(`Invalid Source warehouse reference: ${data.sourceWarehouseId}`);
+    if (!dstWh || dstWh.isActive === false) throw new Error(`Invalid Destination warehouse reference: ${data.destinationWarehouseId}`);
 
     return runBusinessBatch({
       operation: async (ctx) => {
@@ -614,7 +664,7 @@ export class InventoryService {
           throw new Error('Transfer changed after validation; refresh and retry');
         }
 
-        // READ phase â€” every transactional read happens before the first
+        // READ phase — every transactional read happens before the first
         // write (the real client SDK rejects read-after-write inside a
         // transaction). ensureAndUpdateStock reads the dst level internally,
         // so dst snapshots are pre-read here instead of letting it read
@@ -634,7 +684,7 @@ export class InventoryService {
           })
         );
 
-        // WRITE phase â€” no ctx.get beyond this point.
+        // WRITE phase — no ctx.get beyond this point.
         for (const { item, srcData, dstData } of reads) {
           if (!srcData) throw new Error(`Source stock level not found for product ${item.productId}`);
 
@@ -661,7 +711,12 @@ export class InventoryService {
             // committed to its sales order. Invariant: available = quantity - reserved - holds.
             ctx.update(srcRef, {
               quantity: srcQuantity - item.quantity,
-              availableQuantity: (srcQuantity - item.quantity) - srcReserved - srcHeld,
+              availableQuantity: InventoryTransactionService.availableOf({
+                quantity: srcQuantity - item.quantity,
+                reservedQuantity: srcReserved,
+                quarantinedQuantity: srcData.quarantinedQuantity,
+                blockedQuantity: srcData.blockedQuantity,
+              }),
             });
 
             // Inline ensureAndUpdateStock for the dst level (always a positive
@@ -684,14 +739,21 @@ export class InventoryService {
             } else {
               const dstQuantity = dstData.quantity as number;
               const dstReserved = InventoryTransactionService.num(dstData.reservedQuantity);
-              const dstHeld = InventoryTransactionService.num(dstData.quarantinedQuantity) + InventoryTransactionService.num(dstData.blockedQuantity);
               const newQuantity = dstQuantity + item.quantity;
               if (!allowNegativeStock && newQuantity < 0) {
                 throw new Error(
                   `Stock quantity cannot be negative for product ${item.productName}. Current: ${dstData.quantity}, delta: ${item.quantity}`
                 );
               }
-              ctx.update(dstRef, { quantity: newQuantity, availableQuantity: newQuantity - dstReserved - dstHeld });
+              ctx.update(dstRef, {
+                quantity: newQuantity,
+                availableQuantity: InventoryTransactionService.availableOf({
+                  quantity: newQuantity,
+                  reservedQuantity: dstReserved,
+                  quarantinedQuantity: dstData.quarantinedQuantity,
+                  blockedQuantity: dstData.blockedQuantity,
+                }),
+              });
             }
           }
         }
@@ -704,7 +766,7 @@ export class InventoryService {
             quantity: item.quantity,
             referenceType: 'stock_transfers',
             referenceId: id,
-            notes: `طھط­ظˆظٹظ„ طµط§ط¯ط± ط¥ظ„ظ‰ ${transfer.destinationWarehouseId}`,
+            notes: `تحويل صادر إلى ${transfer.destinationWarehouseId}`,
           });
 
           InventoryTransactionService.createMovement(ctx, {
@@ -714,14 +776,18 @@ export class InventoryService {
             quantity: item.quantity,
             referenceType: 'stock_transfers',
             referenceId: id,
-            notes: `طھط­ظˆظٹظ„ ظˆط§ط±ط¯ ظ…ظ† ${transfer.sourceWarehouseId}`,
+            notes: `تحويل وارد من ${transfer.sourceWarehouseId}`,
           });
         }
+
+        const completedAt = Timestamp.now();
+        assertNotInFuture(completedAt, 'Completion date');
+        assertOnOrAfter(completedAt, transfer.createdAt, 'Completion date', 'Transfer creation date');
 
         ctx.update(transferRef, {
           status: 'completed',
           completedBy: ctx.userId,
-          completedAt: serverTimestamp(),
+          completedAt,
           updatedAt: serverTimestamp(),
         });
       },
@@ -776,7 +842,7 @@ export class InventoryService {
     }
 
     if (options?.search?.trim()) {
-      // WI-4 (Spark): prefix search on notes â€” no full-collection read.
+      // WI-4 (Spark): prefix search on notes — no full-collection read.
       const term = options.search.trim();
       const searchConstraints: QueryConstraint[] = [
         where('notes', '>=', term),
@@ -812,7 +878,13 @@ export class InventoryService {
     productName?: string,
     productCode?: string,
   ): Promise<void> {
-    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+    // A stock adjustment changes inventory VALUE, so it posts a journal entry:
+    // the same permission set every other posting stock operation requires.
+    await AuthorizationService.requireAllPermissions([
+      Permissions.INVENTORY_WRITE,
+      Permissions.ACCOUNTING_WRITE,
+      Permissions.ACCOUNTING_POST,
+    ]);
     if (!Number.isFinite(newQuantity) || newQuantity < 0) {
       throw new Error('Adjusted quantity must be a non-negative finite number');
     }
@@ -821,15 +893,54 @@ export class InventoryService {
 
     const adjustmentRef = await documentNumberService.next('ADJ');
 
+    // The journal amount is `quantity delta × the product's inventory cost`. It
+    // is computed from a read taken BEFORE the transaction and re-verified
+    // inside it (below), because the entry's account, period and number must be
+    // resolved outside a transaction while the delta depends on live stock.
+    const product = await new BaseService<Product>(COLLECTIONS.PRODUCTS).getById(productId);
+    const levelBefore = await this.stockLevels.getById(stockLevelId);
+    const oldQuantityForAmount = InventoryTransactionService.num(levelBefore?.quantity);
+    const unitCost = InventoryTransactionService.num(product?.costPrice);
+    const adjustmentAmount = (newQuantity - oldQuantityForAmount) * unitCost;
+    // Nothing of value moved → nothing to post, and no accounting engine loaded.
+    const posting = Math.abs(adjustmentAmount) < 0.005 ? null : await loadInventoryAdjustmentPosting();
+    const preparedEntry: PreparedInventoryAdjustment | null = posting
+      ? await posting.prepareInventoryAdjustment({
+        amount: adjustmentAmount,
+        reference: adjustmentRef,
+        sourceDocumentId: adjustmentRef,
+        productName: productName ?? product?.name,
+        reason,
+        costCenterId: (product as unknown as { costCenterId?: string } | null)?.costCenterId,
+      })
+      : null;
+
     await runBusinessTransaction({
       operation: async (ctx) => {
+        await assertParentExists(ctx, COLLECTIONS.PRODUCTS, productId, 'Product', { requireActive: true });
+        await assertParentExists(ctx, COLLECTIONS.WAREHOUSES, warehouseId, 'Warehouse', { requireActive: true });
         const ref = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
         const snap = await ctx.get(ref);
         const data = snap.data();
 
         const oldQuantity = data ? (data.quantity as number) : 0;
         const delta = newQuantity - oldQuantity;
+        // The amount above was priced from a pre-transaction read; booking it
+        // against a different balance would post a value that does not match
+        // the stock. Refuse and let the operator retry (same policy as the
+        // production completion's cost-basis drift check).
+        if (Math.abs(oldQuantity - oldQuantityForAmount) > 1e-9) {
+          throw new Error(
+            `Stock for ${productName ?? productId} changed while the adjustment was being prepared (${oldQuantityForAmount} → ${oldQuantity}) — retry so the journal value matches the stock.`,
+          );
+        }
 
+        // READ phase: period/accounts re-validation and balance pre-reads.
+        const adjustmentState = preparedEntry && posting
+          ? await posting.readInventoryAdjustmentState(ctx, preparedEntry)
+          : null;
+
+        // WRITE phase.
         if (!data) {
           ctx.set(ref, {
             productId,
@@ -852,14 +963,17 @@ export class InventoryService {
             );
           }
           // Seed docs predate availableQuantity; reconstruct it from quantity - reserved - holds
-          // rather than letting the update write NaN.
-          const oldAvailable =
-            typeof data.availableQuantity === 'number' && Number.isFinite(data.availableQuantity)
-              ? (data.availableQuantity as number)
-              : oldQuantity - reservedQuantity - heldQuantity;
+          // rather than letting the update write NaN. The invariant is recomputed from its
+          // components (not `oldAvailable + delta`) so an already-inconsistent stored value
+          // is healed by the next adjustment instead of being carried forward forever.
           ctx.update(ref, {
             quantity: newQuantity,
-            availableQuantity: oldAvailable + delta,
+            availableQuantity: InventoryTransactionService.availableOf({
+              quantity: newQuantity,
+              reservedQuantity,
+              quarantinedQuantity: data.quarantinedQuantity,
+              blockedQuantity: data.blockedQuantity,
+            }),
           });
         }
 
@@ -870,10 +984,14 @@ export class InventoryService {
           quantity: delta,
           referenceType: 'stock_adjustment',
           referenceId: adjustmentRef,
-          notes: `ط³ط¨ط¨ ط§ظ„طھط³ظˆظٹط©: ${reason}${notes ? `. ${notes}` : ''}`,
+          notes: `سبب التسوية: ${reason}${notes ? `. ${notes}` : ''}`,
           oldQuantity,
           newQuantity,
         });
+
+        if (preparedEntry && adjustmentState && posting) {
+          await posting.writeInventoryAdjustment(ctx, preparedEntry, adjustmentState.balanceSnapshots);
+        }
 
         return { stockLevelId, oldQuantity };
       },
@@ -881,7 +999,11 @@ export class InventoryService {
         action: 'STOCK_ADJUSTED',
         resource: COLLECTIONS.STOCK_LEVELS,
         resourceId: (r: { stockLevelId: string; oldQuantity: number }) => r.stockLevelId,
-        metadata: (r: { stockLevelId: string; oldQuantity: number }) => ({ productId, warehouseId, oldQuantity: r.oldQuantity, newQuantity, reason, notes }),
+        metadata: (r: { stockLevelId: string; oldQuantity: number }) => ({
+          productId, warehouseId, oldQuantity: r.oldQuantity, newQuantity, reason, notes,
+          unitCost,
+          journalValue: preparedEntry?.amount ?? 0,
+        }),
       },
     });
   }
@@ -963,11 +1085,32 @@ export class InventoryService {
     return bin;
   }
 
+  /**
+   * A bin is a LOCATION inside a stock level, never a second stock ledger: the
+   * sum of a product's bin balances in a warehouse cannot exceed what that
+   * warehouse holds on hand. Enforced per bin (the only bound a transaction can
+   * check without querying), so a put-away can never invent stock.
+   */
+  private static assertBinFitsStock(
+    stock: StockLevel | undefined,
+    binCode: string,
+    binQuantityAfter: number,
+    productId: string,
+  ): void {
+    const onHand = InventoryTransactionService.num(stock?.quantity);
+    if (binQuantityAfter - onHand > 1e-9) {
+      throw new Error(
+        `Bin ${binCode} would hold ${binQuantityAfter} of ${productId}, but the warehouse has only ${onHand} on hand. Receive stock before putting it away, or move it between bins.`,
+      );
+    }
+  }
+
   /** Putaway: add quantity to a receivable bin, enforcing bin capacity. */
   async putawayToBin(productId: string, warehouseId: string, binId: string, quantity: number): Promise<void> {
     if (!(quantity > 0)) throw new Error('Putaway quantity must be positive');
     await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
     const bin = await this.requireReceivableBin(binId, warehouseId);
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(productId, warehouseId);
 
     await runBusinessTransaction({
       operation: async (ctx) => {
@@ -984,6 +1127,16 @@ export class InventoryService {
         const balRef = ctx.docRef(COLLECTIONS.STOCK_BIN_BALANCES, balanceId);
         const balSnap = await ctx.get(balRef);
         const balData = balSnap.data() as StockBinBalance | undefined;
+        // READ phase: the stock level this bin belongs to. A bin cannot hold
+        // more than the warehouse has on hand (see assertBinFitsStock).
+        const stockSnap = await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId));
+        InventoryService.assertBinFitsStock(
+          stockSnap.data() as StockLevel | undefined,
+          binData.code,
+          (balData?.quantity ?? 0) + quantity,
+          productId,
+        );
+
         if (!balData) {
           ctx.set(balRef, {
             productId, warehouseId, binId, zoneId: binData.zoneId,
@@ -1010,7 +1163,7 @@ export class InventoryService {
    * transaction as the bin write.
    *
    * Server-side progress (`putAway` on the GR) is shared across
-   * users/devices and survives refresh â€” unlike client-only tracking.
+   * users/devices and survives refresh — unlike client-only tracking.
    * The in-transaction re-read of the GR makes concurrent confirms
    * serialize: the second transaction sees the first one's progress, so
    * the total can never exceed the received quantity and the same stock
@@ -1028,6 +1181,7 @@ export class InventoryService {
       throw new Error('Product is not on this goods receipt');
     }
     const bin = await this.requireReceivableBin(binId, gr.warehouseId);
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(productId, gr.warehouseId);
 
     return runBusinessTransaction({
       operation: async (ctx) => {
@@ -1062,6 +1216,16 @@ export class InventoryService {
         const balRef = ctx.docRef(COLLECTIONS.STOCK_BIN_BALANCES, balanceId);
         const balSnap = await ctx.get(balRef);
         const balData = balSnap.data() as StockBinBalance | undefined;
+        // READ phase: a bin is a location inside the stock level, never a
+        // second ledger (see assertBinFitsStock).
+        const stockSnap = await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId));
+        InventoryService.assertBinFitsStock(
+          stockSnap.data() as StockLevel | undefined,
+          binData.code,
+          (balData?.quantity ?? 0) + quantity,
+          productId,
+        );
+
         if (!balData) {
           ctx.set(balRef, {
             productId, warehouseId: fresh.warehouseId, binId, zoneId: binData.zoneId,
@@ -1086,7 +1250,15 @@ export class InventoryService {
     });
   }
 
-  /** Pick: remove quantity from a pickable bin (never below zero). */
+  /**
+   * Pick: remove quantity from a pickable bin (never below zero).
+   *
+   * A LOCATION move, not a stock issue: the units stay on the warehouse's stock
+   * level, they simply leave the bin. Stock leaving the warehouse goes through
+   * a delivery / transfer / production issue, which is what writes the movement
+   * ledger and the level. Bin balances are a sub-location view, bounded by
+   * `assertBinFitsStock` at put-away time.
+   */
   async pickFromBin(productId: string, warehouseId: string, binId: string, quantity: number): Promise<void> {
     if (!(quantity > 0)) throw new Error('Pick quantity must be positive');
     await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
@@ -1171,7 +1343,28 @@ export class InventoryService {
     });
   }
 
-  // â”€â”€ Stocktakes (cycle count / full count) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Stocktakes (cycle count / full count) ──────────────────────────
+
+  /**
+   * Batch-read product masters by id, chunked to Firestore's 30-value `in`
+   * limit. The single read site for both stocktake creation and approval.
+   */
+  private async fetchProductsByIds(productIds: string[]): Promise<Map<string, Product>> {
+    const byId = new Map<string, Product>();
+    const products = new BaseService<Product>(COLLECTIONS.PRODUCTS);
+    const PRODUCT_ID_CHUNK = 30;
+    const idChunks: string[][] = [];
+    for (let i = 0; i < productIds.length; i += PRODUCT_ID_CHUNK) {
+      idChunks.push(productIds.slice(i, i + PRODUCT_ID_CHUNK));
+    }
+    const fetched = (
+      await Promise.all(
+        idChunks.map((ids) => products.query({ constraints: [where(documentId(), 'in', ids)] })),
+      )
+    ).flat();
+    for (const product of fetched) byId.set(product.id, product);
+    return byId;
+  }
 
   /** Create a draft stocktake scoped to explicit products or all stocked products. */
   async createStocktake(data: StocktakeCreate): Promise<Stocktake> {
@@ -1197,6 +1390,20 @@ export class InventoryService {
     if (lines.length === 0) throw new Error('Stocktake scope is empty: no products in this warehouse');
 
     const takeNumber = await documentNumberService.next('ST');
+
+    // BatchContext is write-only, so parent validation reads happen here.
+    const warehouses = new BaseService<Warehouse>(COLLECTIONS.WAREHOUSES);
+    const wh = await warehouses.getById(data.warehouseId);
+    if (!wh || wh.isActive === false) throw new Error(`Invalid Warehouse reference: ${data.warehouseId}`);
+    const productIds = [...new Set(lines.map((l) => l.productId))];
+    // H6: validate product parents with one documentId `in` query per 30 ids
+    // (Firestore's per-query value limit), chunks issued in parallel.
+    const byId = await this.fetchProductsByIds(productIds);
+    for (const pid of productIds) {
+      const p = byId.get(pid);
+      if (!p || p.isActive === false) throw new Error(`Invalid Product reference: ${pid}`);
+    }
+
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.STOCKTAKES));
@@ -1265,7 +1472,7 @@ export class InventoryService {
     });
   }
 
-  /** Record blind counts; each line gets variance = counted âˆ’ frozen. */
+  /** Record blind counts; each line gets variance = counted − frozen. */
   async recordStocktakeCounts(id: string, counts: StocktakeCount[]): Promise<void> {
     const take = await this.stocktakes.getById(id);
     if (!take) throw new Error('Stocktake not found');
@@ -1313,7 +1520,7 @@ export class InventoryService {
     });
   }
 
-  /** Approve: post every non-zero variance as an adjustment (qty â†’ counted). */
+  /** Approve: post every non-zero variance as an adjustment (qty → counted). */
   async approveStocktake(id: string): Promise<void> {
     const take = await this.stocktakes.getById(id);
     if (!take) throw new Error('Stocktake not found');
@@ -1321,7 +1528,12 @@ export class InventoryService {
     if (take.lines.some((line) => line.countedQty === undefined)) {
       throw new Error('All stocktake lines must have counted quantities before approval');
     }
-    const authCtx = await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+    const authCtx = await AuthorizationService.requireAllPermissions([
+      Permissions.INVENTORY_WRITE,
+      // Approving a count changes inventory VALUE, so it posts a journal entry.
+      Permissions.ACCOUNTING_WRITE,
+      Permissions.ACCOUNTING_POST,
+    ]);
 
     if (take.createdBy && take.createdBy === authCtx.userId) {
       throw new Error('Cannot approve your own stocktake');
@@ -1335,6 +1547,26 @@ export class InventoryService {
         }),
       ),
     );
+
+    // Value the variance at each product's inventory cost. Read BEFORE the
+    // transaction (the entry's accounts, period and number must be resolved
+    // outside one) and re-verified inside against the actual variance.
+    const productIds = [...new Set(take.lines.map((line) => line.productId))];
+    const productsById = await this.fetchProductsByIds(productIds);
+    const unitCostOf = (productId: string) => InventoryTransactionService.num(productsById.get(productId)?.costPrice);
+    const plannedAmount = take.lines.reduce(
+      (sum, line) => sum + ((line.countedQty ?? 0) - line.frozenQty) * unitCostOf(line.productId),
+      0,
+    );
+    const posting = Math.abs(plannedAmount) < 0.005 ? null : await loadInventoryAdjustmentPosting();
+    const preparedEntry: PreparedInventoryAdjustment | null = posting
+      ? await posting.prepareInventoryAdjustment({
+        amount: plannedAmount,
+        reference: take.takeNumber,
+        sourceDocumentId: id,
+        reason: 'stocktake',
+      })
+      : null;
 
     await runBusinessTransaction({
       operation: async (ctx) => {
@@ -1377,7 +1609,22 @@ export class InventoryService {
           return { line, stockLevelId, level, countedQty, currentQty, variance: countedQty - currentQty, reservedNow, heldNow };
         });
 
-        for (const { line, stockLevelId, level, countedQty, currentQty, variance, reservedNow, heldNow } of adjustments) {
+        // The journal amount was priced from a pre-transaction read of the
+        // counted lines; refuse if the variance it will book differs.
+        const actualAmount = adjustments.reduce((sum, a) => sum + a.variance * unitCostOf(a.line.productId), 0);
+        if (preparedEntry && Math.abs(actualAmount - preparedEntry.amount) > 0.005) {
+          throw new Error(
+            `Stocktake variance changed while the approval was prepared (${preparedEntry.amount} → ${actualAmount}) — retry so the journal value matches the adjustment.`,
+          );
+        }
+
+        // READ phase: period/accounts re-validation and balance pre-reads.
+        const adjustmentState = preparedEntry && posting
+          ? await posting.readInventoryAdjustmentState(ctx, preparedEntry)
+          : null;
+
+        // WRITE phase.
+        for (const { line, stockLevelId, level, countedQty, currentQty, variance, reservedNow } of adjustments) {
           if (!variance) {
             if (level) {
               ctx.update(ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId), {
@@ -1404,7 +1651,7 @@ export class InventoryService {
           } else {
             ctx.update(levelRef, {
               quantity: countedQty,
-              availableQuantity: countedQty - reservedNow - heldNow,
+              availableQuantity: InventoryTransactionService.availableOf({ quantity: countedQty, reservedQuantity: reservedNow, quarantinedQuantity: level.quarantinedQuantity, blockedQuantity: level.blockedQuantity }),
               lastCountedAt: Timestamp.now(),
             });
           }
@@ -1415,10 +1662,14 @@ export class InventoryService {
             quantity: variance,
             referenceType: 'stocktake',
             referenceId: id,
-            notes: `ط¬ط±ط¯ ${data.takeNumber}: ط§ظ„ظ…ط¹ط¯ظˆط¯ ${countedQty} ظ…ظ‚ط§ط¨ظ„ ط§ظ„ط±طµظٹط¯ ط§ظ„ط­ط§ظ„ظٹ ${currentQty}`,
+            notes: `جرد ${data.takeNumber}: المعدود ${countedQty} مقابل الرصيد الحالي ${currentQty}`,
             oldQuantity: currentQty,
             newQuantity: countedQty,
           });
+        }
+
+        if (preparedEntry && adjustmentState && posting) {
+          await posting.writeInventoryAdjustment(ctx, preparedEntry, adjustmentState.balanceSnapshots);
         }
 
         ctx.update(ref, { status: 'approved', approvedBy: ctx.userId, approvedAt: serverTimestamp(), updatedAt: serverTimestamp() });
@@ -1435,21 +1686,21 @@ export class InventoryService {
     //
     // TWO audiences, so TWO calls. The fanout contract is explicitly either/or
     // (`docs/FIRESTORE-RULES.md:381`), so passing both in one request delivered to
-    // the counter ONLY and silently dropped the accounting audience â€” the
+    // the counter ONLY and silently dropped the accounting audience — the
     // accounting team that owns the stock adjustments was never told.
     if (take.createdBy) {
       await notifyUsers({
         userIds: [take.createdBy],
-        title: 'طھظ… ط§ط¹طھظ…ط§ط¯ ط¬ط±ط¯',
-        message: `طھظ… ط§ط¹طھظ…ط§ط¯ ط§ظ„ط¬ط±ط¯ ${take.takeNumber} ظˆطھط±ط­ظٹظ„ ظپط±ظˆظ‚ط§طھ ط§ظ„ظ…ط®ط²ظˆظ†.`,
+        title: 'تم اعتماد جرد',
+        message: `تم اعتماد الجرد ${take.takeNumber} وترحيل فروقات المخزون.`,
         type: 'success',
         link: '/inventory/stocktakes',
       });
     }
     await notifyUsers({
       permissions: [Permissions.ACCOUNTING_WRITE],
-      title: 'طھظ… ط§ط¹طھظ…ط§ط¯ ط¬ط±ط¯',
-      message: `طھظ… ط§ط¹طھظ…ط§ط¯ ط§ظ„ط¬ط±ط¯ ${take.takeNumber} ظˆطھط±ط­ظٹظ„ ظپط±ظˆظ‚ط§طھ ط§ظ„ظ…ط®ط²ظˆظ†.`,
+      title: 'تم اعتماد جرد',
+      message: `تم اعتماد الجرد ${take.takeNumber} وترحيل فروقات المخزون.`,
       type: 'success',
       link: '/inventory/stocktakes',
     });
@@ -1505,7 +1756,43 @@ export class InventoryService {
     });
   }
 
-  // â”€â”€ ABC cycle counting â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  /**
+   * Reconciliation report for the denormalized availability counters.
+   *
+   * `availableQuantity` is a cache of `quantity − reserved − quarantined −
+   * blocked`, maintained by every stock writer. Nothing at the database level
+   * enforces the identity, so one writer that forgets a term persists a wrong
+   * figure that later reads TRUST (`InventoryTransactionService.availableOf`
+   * documents the invariant; the write sites are now routed through it).
+   *
+   * Read-only on purpose: it never repairs, because a mismatch can mean either
+   * the counter or the underlying quantity is wrong, and choosing automatically
+   * would hide the cause. Bounded page of stock levels AND lots (lots carry no
+   * `blockedQuantity`, which `availableOf` treats as 0).
+   */
+  async reconcileAvailability(options: { limit?: number } = {}): Promise<Array<{
+    collection: string;
+    id: string;
+    productId?: string;
+    warehouseId?: string;
+    stored: number | null;
+    expected: number;
+    delta: number;
+  }>> {
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_READ);
+    const limitCount = Math.min(Math.max(1, options.limit ?? 500), 1000);
+    const lots = new BaseService<StockLot>(COLLECTIONS.STOCK_LOTS);
+    const [levels, lotRows] = await Promise.all([
+      this.stockLevels.query({ limitCount }),
+      lots.query({ limitCount }),
+    ]);
+    return [
+      ...InventoryTransactionService.availabilityMismatches(COLLECTIONS.STOCK_LEVELS, levels),
+      ...InventoryTransactionService.availabilityMismatches(COLLECTIONS.STOCK_LOTS, lotRows),
+    ];
+  }
+
+  // ── ABC cycle counting ───────────────────────────────────────
 
   static readonly DEFAULT_CYCLE_DAYS = { A: 30, B: 90, C: 180 } as const;
 
@@ -1519,15 +1806,8 @@ export class InventoryService {
   }
 
   private static millisOf(value: unknown): number | null {
-    if (!value) return null;
-    if (value instanceof Date) return value.getTime();
-    if (typeof value === 'object') {
-      const o = value as { toMillis?: () => number; toDate?: () => Date; seconds?: number };
-      if (typeof o.toMillis === 'function') return o.toMillis();
-      if (typeof o.toDate === 'function') return o.toDate().getTime();
-      if (typeof o.seconds === 'number') return o.seconds * 1000;
-    }
-    return null;
+    // One codec for Date | Timestamp | seconds-object.
+    return tryToMillis(value as DateLike);
   }
 
   /**
@@ -1611,7 +1891,7 @@ export class InventoryService {
     // This result DRIVES a stocktake: `generateDueCycleCount` creates draft
     // count lines from it, and the code then refuses to create more than one
     // stocktake. A capped scan would therefore silently omit warehouses from a
-    // physical inventory count â€” the one place where "we only looked at part of
+    // physical inventory count — the one place where "we only looked at part of
     // it" is unacceptable. Refuse instead, and say what to do.
     if (!Array.isArray(scan) && scan.truncated) {
       throw new Error(
@@ -1650,7 +1930,7 @@ export class InventoryService {
     return this.createStocktake({
       warehouseId: firstWarehouse,
       productIds: firstLines.map((d) => d.productId),
-      notes: `ط¬ط±ط¯ ط¯ظˆط±ظٹ ظ…ظڈظˆظ„ظژظ‘ط¯ طھظ„ظ‚ط§ط¦ظٹط§ظ‹ (${firstLines.length} ط¨ظ†ط¯ ظ…ط³طھط­ظ‚)`,
+      notes: `جرد دوري مُولَّد تلقائياً (${firstLines.length} بند مستحق)`,
     });
   }
 
@@ -1722,7 +2002,12 @@ export class InventoryService {
         if (stock) {
           ctx.update(stockRef, {
             quantity: stockNextQuantity,
-            availableQuantity: stockNextQuantity - stockReserved - stockHeld,
+            availableQuantity: InventoryTransactionService.availableOf({
+              quantity: stockNextQuantity,
+              reservedQuantity: stockReserved,
+              quarantinedQuantity: stock.quarantinedQuantity,
+              blockedQuantity: stock.blockedQuantity,
+            }),
           });
         } else {
           ctx.set(stockRef, {
@@ -1783,12 +2068,24 @@ export class InventoryService {
       data.productId,
       data.warehouseId,
     );
+    // A lot's identity is (product, warehouse, lotNumber), so a NEW lot is
+    // written under a deterministic id derived from exactly that. Firestore has
+    // no unique constraints: with an auto id, two concurrent first receipts of
+    // the same lot number both read "no lot yet" and both created a document,
+    // leaving duplicate lots for one physical batch. With a deterministic id the
+    // losers collide on the same document and the transaction retries against
+    // the winner's committed state.
+    const lotIdForRead = existingLot?.id ?? InventoryService.deterministicLotId(
+      data.productId,
+      data.warehouseId,
+      data.lotNumber,
+    );
     const extra = data as StockLotCreate & { quantity: number; productName?: string; productCode?: string };
     const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(data.productId, data.warehouseId);
 
     const result = await runBusinessTransaction({
       operation: async (ctx) => {
-        // READ phase â€” every transactional read before any write (real SDK
+        // READ phase — every transactional read before any write (real SDK
         // rejects read-after-write; ensureAndUpdateStock would read
         // stockLevels after the lot write above).
         const stockRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
@@ -1798,12 +2095,14 @@ export class InventoryService {
         let lotId: string;
         let lotNumber = data.lotNumber;
 
-        if (existingLot) {
-          lotId = existingLot.id;
-          const ref = ctx.docRef(COLLECTIONS.STOCK_LOTS, lotId);
-          const snap = await ctx.get(ref);
-          const lotData = snap.data();
-          if (!lotData) throw new Error('Lot not found');
+        // Re-read the lot in-transaction: the id above may have been created by
+        // a concurrent receipt since the pre-transaction lookup.
+        const lotRef = ctx.docRef(COLLECTIONS.STOCK_LOTS, lotIdForRead);
+        const lotSnap = await ctx.get(lotRef);
+        const lotData = lotSnap.data() as StockLot | undefined;
+
+        if (lotData) {
+          lotId = lotIdForRead;
           lotNumber = lotData.lotNumber as string;
           // Recompute from the lot's own components rather than adding the
           // delta to its stored availability. `availableQuantity + delta` is
@@ -1814,15 +2113,17 @@ export class InventoryService {
           // and `lotData.availableQuantity` is undefined on any lot written
           // before the field existed, which produced NaN and a denied write.
           const nextLotQuantity = InventoryTransactionService.num(lotData.quantity) + data.quantity;
-          ctx.update(ref, {
+          ctx.update(lotRef, {
             quantity: nextLotQuantity,
-            availableQuantity: nextLotQuantity
-              - InventoryTransactionService.num(lotData.reservedQuantity)
-              - InventoryTransactionService.num(lotData.quarantinedQuantity),
+            availableQuantity: InventoryTransactionService.availableOf({
+              quantity: nextLotQuantity,
+              reservedQuantity: lotData.reservedQuantity,
+              quarantinedQuantity: lotData.quarantinedQuantity,
+            }),
           });
         } else {
-          lotId = doc(ctx.collectionRef(COLLECTIONS.STOCK_LOTS)).id;
-          ctx.set(ctx.docRef(COLLECTIONS.STOCK_LOTS, lotId), {
+          lotId = lotIdForRead;
+          ctx.set(lotRef, {
             ...data,
             quantity: data.quantity,
             reservedQuantity: 0,
@@ -1835,7 +2136,7 @@ export class InventoryService {
           });
         }
 
-        // WRITE phase for stock â€” inline ensureAndUpdateStock using the
+        // WRITE phase for stock — inline ensureAndUpdateStock using the
         // pre-read snapshot (its internal ctx.get was the violation).
         let quantity: number;
         let availableQuantity: number;
@@ -2004,7 +2305,12 @@ export class InventoryService {
         }
         ctx.update(stockRef, {
           quantity: nextStockQuantity,
-          availableQuantity: nextStockQuantity - stockReserved - stockHeld,
+          availableQuantity: InventoryTransactionService.availableOf({
+            quantity: nextStockQuantity,
+            reservedQuantity: stockReserved,
+            quarantinedQuantity: stock.quarantinedQuantity,
+            blockedQuantity: stock.blockedQuantity,
+          }),
         });
         return picks;
       },
@@ -2224,10 +2530,11 @@ export class InventoryService {
                 // nextLotState): availability excludes the lot's reserved and
                 // quarantined quantities, which the stock_levels branch below
                 // already honours via `destinationHeld`.
-                availableQuantity:
-                  destinationQuantity
-                  - InventoryTransactionService.num(destinationLotSnap.reservedQuantity)
-                  - InventoryTransactionService.num(destinationLotSnap.quarantinedQuantity),
+                availableQuantity: InventoryTransactionService.availableOf({
+                  quantity: destinationQuantity,
+                  reservedQuantity: destinationLotSnap.reservedQuantity,
+                  quarantinedQuantity: destinationLotSnap.quarantinedQuantity,
+                }),
               });
             } else {
               destinationLotNext.set(allocation.destinationLotId, {
@@ -2252,18 +2559,26 @@ export class InventoryService {
           const destination = dstSnap.data() as StockLevel | undefined;
           const sourceQuantity = InventoryTransactionService.num(source.quantity);
           const sourceReserved = InventoryTransactionService.num(source.reservedQuantity);
-          const sourceHeld = InventoryTransactionService.num(source.quarantinedQuantity) + InventoryTransactionService.num(source.blockedQuantity);
           ctx.update(srcRef, {
             quantity: sourceQuantity - item.quantity,
-            availableQuantity: sourceQuantity - item.quantity - sourceReserved - sourceHeld,
+            availableQuantity: InventoryTransactionService.availableOf({
+              quantity: sourceQuantity - item.quantity,
+              reservedQuantity: sourceReserved,
+              quarantinedQuantity: source.quarantinedQuantity,
+              blockedQuantity: source.blockedQuantity,
+            }),
           });
           if (destination) {
             const destinationReserved = InventoryTransactionService.num(destination.reservedQuantity);
-            const destinationHeld = InventoryTransactionService.num(destination.quarantinedQuantity) + InventoryTransactionService.num(destination.blockedQuantity);
             const destinationQuantity = InventoryTransactionService.num(destination.quantity) + item.quantity;
             ctx.update(dstRef, {
               quantity: destinationQuantity,
-              availableQuantity: destinationQuantity - destinationReserved - destinationHeld,
+              availableQuantity: InventoryTransactionService.availableOf({
+                quantity: destinationQuantity,
+                reservedQuantity: destinationReserved,
+                quarantinedQuantity: destination.quarantinedQuantity,
+                blockedQuantity: destination.blockedQuantity,
+              }),
             });
           } else {
             ctx.set(dstRef, {
@@ -2325,7 +2640,7 @@ export class InventoryService {
             quantity: item.quantity,
             referenceType: 'stock_transfers',
             referenceId: id,
-            notes: `طھط­ظˆظٹظ„ طµط§ط¯ط± ط¥ظ„ظ‰ ${transfer.destinationWarehouseId}`,
+            notes: `تحويل صادر إلى ${transfer.destinationWarehouseId}`,
           });
           InventoryTransactionService.createMovement(ctx, {
             productId: item.productId,
@@ -2334,14 +2649,18 @@ export class InventoryService {
             quantity: item.quantity,
             referenceType: 'stock_transfers',
             referenceId: id,
-            notes: `طھط­ظˆظٹظ„ ظˆط§ط±ط¯ ظ…ظ† ${transfer.sourceWarehouseId}`,
+            notes: `تحويل وارد من ${transfer.sourceWarehouseId}`,
           });
         }
+
+        const completedAt = Timestamp.now();
+        assertNotInFuture(completedAt, 'Completion date');
+        assertOnOrAfter(completedAt, transfer.createdAt, 'Completion date', 'Transfer creation date');
 
         ctx.update(transferRef, {
           status: 'completed',
           completedBy: ctx.userId,
-          completedAt: serverTimestamp(),
+          completedAt,
           updatedAt: serverTimestamp(),
         });
       },

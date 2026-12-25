@@ -38,10 +38,20 @@ export interface PaymentAllocation {
   invoiceNumber: string;
   counterpartyId: string;
   counterpartyName: string;
+  /**
+   * Amount applied to the invoice.
+   *
+   * Currency contract: it is expressed in the ONE currency shared by the
+   * payment and the invoice. `PaymentService.postPayment` refuses an allocation
+   * whose invoice currency differs from the payment's, so the same number is
+   * valid both as a reduction of the invoice `balance`/`paidAmount` and as part
+   * of `Σ allocations` compared to `Payment.amount`. It is never a
+   * base-currency figure.
+   */
   amountAllocated: number;
-  /** Currency of the invoice */
+  /** Currency of the invoice (equal to the payment's by the contract above). */
   invoiceCurrency: string;
-  /** Exchange rate at time of allocation */
+  /** Invoice exchange rate at allocation time; drives the realized-FX adjustment. */
   exchangeRate?: number;
 }
 

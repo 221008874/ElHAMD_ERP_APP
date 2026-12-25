@@ -67,4 +67,18 @@ describe('SearchInput accessibility', () => {
     render(<SearchInput value="حديد" onChange={vi.fn()} />);
     expect(screen.getAllByRole('button', { name: 'مسح البحث' })).toHaveLength(1);
   });
+
+  test('Enter searches immediately instead of waiting out the debounce', () => {
+    vi.useFakeTimers();
+    const onChange = vi.fn();
+    render(<SearchInput value="" onChange={onChange} debounceMs={5000} />);
+    const input = screen.getByRole('searchbox');
+    fireEvent.change(input, { target: { value: 'صلب' } });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledWith('صلب');
+    // The pending debounce was cancelled, so the value is not delivered twice.
+    vi.advanceTimersByTime(5000);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
 });

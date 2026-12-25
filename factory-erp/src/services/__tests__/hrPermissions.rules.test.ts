@@ -228,6 +228,7 @@ afterEach(async () => {
     await deleteDoc(doc(d, 'employees', 'emp-new'));
     await deleteDoc(doc(d, 'employee_attendance', 'emp-new_2026-01-06'));
     await deleteDoc(doc(d, 'payroll_runs', 'run-new'));
+    await deleteDoc(doc(d, 'payroll_period_claims', '2026-01'));
     await deleteDoc(doc(d, 'categories', 'cat-new'));
   });
 });
@@ -262,6 +263,15 @@ describe('OWNER - the new HR permissions reach the database', () => {
     expect(stored.data()?.status).toBe('approved');
   });
 
+  // The period claim is the transactional half of "one approved run per period".
+  it('owner CLAIMS a payroll period and can never delete the claim', async () => {
+    await assertSucceeds(setDoc(doc(db('owner'), 'payroll_period_claims', '2026-01'), {
+      period: '2026-01', runId: 'run-1', runNumber: 'PR-000001', approvedBy: uid('owner'),
+    }));
+    await assertSucceeds(updateDoc(doc(db('owner'), 'payroll_period_claims', '2026-01'), { runId: 'run-1' }));
+    await assertFails(deleteDoc(doc(db('owner'), 'payroll_period_claims', '2026-01')));
+  });
+
   it('owner UPDATES an employee and an attendance day', async () => {
     await seedRows();
     await assertSucceeds(updateDoc(doc(db('owner'), 'employees', 'emp-1'), {
@@ -276,10 +286,18 @@ describe('OWNER - the new HR permissions reach the database', () => {
     }));
   });
 
-  it('owner cannot DELETE HR records - the hard delete stays forbidden for everyone', async () => {
+  it('owner cannot DELETE HR records - except an unapproved payroll draft', async () => {
     await seedRows();
     await assertFails(deleteDoc(doc(db('owner'), 'employees', 'emp-1')));
     await assertFails(deleteDoc(doc(db('owner'), 'employee_attendance', 'emp-1_2026-01-05')));
+    // A DRAFT payroll run is the one deletable HR record: it corrects a
+    // calculation that never reached the ledger.
+    await assertSucceeds(deleteDoc(doc(db('owner'), 'payroll_runs', 'run-1')));
+  });
+
+  it('owner can never DELETE an APPROVED payroll run', async () => {
+    await seedRows();
+    await assertSucceeds(updateDoc(doc(db('owner'), 'payroll_runs', 'run-1'), approveRunUpdate('owner')));
     await assertFails(deleteDoc(doc(db('owner'), 'payroll_runs', 'run-1')));
   });
 
@@ -386,11 +404,30 @@ describe('SEEDED ROLES - HR grants match the canonical seed', () => {
     await assertSucceeds(updateDoc(doc(db('manager'), 'payroll_runs', 'run-1'), approveRunUpdate('manager')));
   });
 
+  it('manager (hr:write) may delete a draft while viewer may not', async () => {
+    await seedRows();
+    await assertFails(deleteDoc(doc(db('viewer'), 'payroll_runs', 'run-1')));
+    await assertSucceeds(deleteDoc(doc(db('manager'), 'payroll_runs', 'run-1')));
+  });
+
   it('viewer can READ HR but not write it, and cannot approve', async () => {
     await seedRows();
     await assertSucceeds(getDoc(doc(db('viewer'), 'employees', 'emp-1')));
     await assertFails(setDoc(doc(db('viewer'), 'employees', 'emp-new'), employeeDoc('viewer')));
     await assertFails(updateDoc(doc(db('viewer'), 'payroll_runs', 'run-1'), approveRunUpdate('viewer')));
+  });
+
+  it('viewer can READ a period claim but cannot write it', async () => {
+    await testEnv!.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'payroll_period_claims', '2026-01'), {
+        period: '2026-01', runId: 'run-1',
+      });
+    });
+    await assertSucceeds(getDoc(doc(db('viewer'), 'payroll_period_claims', '2026-01')));
+    await assertFails(setDoc(doc(db('viewer'), 'payroll_period_claims', '2026-02'), {
+      period: '2026-02', runId: 'run-1',
+    }));
+    await assertFails(updateDoc(doc(db('viewer'), 'payroll_period_claims', '2026-01'), { runId: 'other' }));
   });
 
   it('an inventory clerk has NO HR access at all - salaries stay unreadable', async () => {

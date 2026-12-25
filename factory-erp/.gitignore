@@ -62,3 +62,4 @@ audit/f401-scratch.rules
 # probe rule inputs live under audit/lib/, but match the bare form too.
 audit/probe-*.rules
 audit/**/probe-*.rules
+.env*

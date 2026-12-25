@@ -12,10 +12,12 @@ import type { EmployeeSalary } from './employees';
  */
 export type PayrollRunStatus = 'draft' | 'approved';
 
+/** How the payroll payable is settled. Mirrors the payment methods of `PaymentService`. */
+export type PayrollPaymentMethod = 'cash' | 'bank';
+
 /** One employee's calculation for one run. */
 export interface Payslip {
   id: string;
-  runId: string;
   employeeId: string;
   employeeCode: string;
   employeeName: string;
@@ -45,6 +47,16 @@ export interface Payslip {
   netPay: number;
   currency: string;
   costCenterId?: string;
+  /**
+   * Snapshot of the employee's salary-expense account at draft time.
+   *
+   * Snapshotted for the same reason the salary components are: the payroll run
+   * is an accounting fact, so the account a gross was charged to must stay
+   * readable after the employee is re-pointed at another one. Without this,
+   * re-classifying an employee would silently rewrite the meaning of an already
+   * approved run's payslips.
+   */
+  payrollExpenseAccountId?: string;
   notes?: string;
 }
 
@@ -52,10 +64,23 @@ export interface Payslip {
  *  is traceable without re-reading every payslip. */
 export interface PayrollTotals {
   employeeCount: number;
+  /** Sum of `grossPay` (already net of absence and inclusive of overtime). */
   grossTotal: number;
   employeeInsuranceTotal: number;
   employerInsuranceTotal: number;
+  /**
+   * Amounts WITHHELD from `grossPay` (employee insurance + manual deductions).
+   *
+   * Absence is deliberately NOT included: `grossPay` already had it subtracted,
+   * so counting it again made `grossTotal - deductionTotal` disagree with
+   * `netTotal` by exactly the absence (and overtime/addition) amounts.
+   * Invariant: `grossTotal - deductionTotal + additionTotal = netTotal`.
+   */
   deductionTotal: number;
+  /** Manual bonuses, the other side of the invariant. Absent on legacy runs. */
+  additionTotal?: number;
+  /** Absence pay lost, informational: already excluded from `grossTotal`. */
+  absenceTotal?: number;
   netTotal: number;
 }
 
@@ -91,6 +116,23 @@ export interface PayrollRun extends Timestamps {
   /** The journal entry posted by this run. */
   postedEntryId?: string;
   entryNumber?: string;
+  /**
+   * Settlement of the payable approval created. The HR module posts the
+   * disbursement too, so the liability is not left to a manual journal.
+   */
+  paidAt?: Date;
+  paidBy?: string;
+  paymentMethod?: PayrollPaymentMethod;
+  paymentAccountId?: string;
+  /** The journal entry that debited payroll payable and credited cash/bank. */
+  paymentEntryId?: string;
+  paymentEntryNumber?: string;
+  /**
+   * The liability THIS run posted: the credit to the payroll-payable account in
+   * its approval entry. Snapshot at approval so settlement pays exactly what was
+   * booked, even if older approval logic credited a different amount.
+   */
+  payableAmount?: number;
   notes?: string;
   isActive: boolean;
 }
@@ -118,6 +160,19 @@ export function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
+/**
+ * Contractual working hours in one working day, used to turn the daily rate into
+ * an HOURLY rate for overtime.
+ *
+ * The absence rate is daily (basic / working days) because an allowance is not
+ * earned per day. Overtime, however, is recorded in HOURS
+ * (`employee_attendance.overtimeHours`), so multiplying the daily rate by hours
+ * would pay a full day for every overtime hour. Eight hours is the standard
+ * factory shift; it is a named constant so the assumption is explicit rather
+ * than buried in the arithmetic.
+ */
+export const STANDARD_WORK_HOURS_PER_DAY = 8;
+
 const ZERO: EmployeeSalary = { basic: 0 };
 
 /**
@@ -129,7 +184,7 @@ const ZERO: EmployeeSalary = { basic: 0 };
  * `netPay` on a payslip would flow straight into a journal entry as a credit on
  * the salary expense, so the floor is a correctness guard, not cosmetics.
  */
-export function computePayslip(input: PayslipInput): Omit<Payslip, 'id' | 'runId' | 'employeeId' | 'employeeCode' | 'employeeName'> {
+export function computePayslip(input: PayslipInput): Omit<Payslip, 'id' | 'employeeId' | 'employeeCode' | 'employeeName'> {
   const basic = nonNegative(input.salary?.basic ?? ZERO.basic);
   const housing = nonNegative(input.salary?.housingAllowance ?? 0);
   const transport = nonNegative(input.salary?.transportAllowance ?? 0);
@@ -146,8 +201,12 @@ export function computePayslip(input: PayslipInput): Omit<Payslip, 'id' | 'runId
     ? round2(Math.min(dailyRate * daysAbsent, gross))
     : 0;
 
+  // Overtime is in HOURS, so the daily rate is divided by the standard shift
+  // length first. Using the daily rate directly paid a whole day per overtime
+  // hour (see STANDARD_WORK_HOURS_PER_DAY).
+  const hourlyRate = round2(dailyRate / STANDARD_WORK_HOURS_PER_DAY);
   const overtimePay = input.overtimeMultiplier > 0 && (input.overtimeHours ?? 0) > 0
-    ? round2(dailyRate * (input.overtimeHours ?? 0) * input.overtimeMultiplier)
+    ? round2(hourlyRate * (input.overtimeHours ?? 0) * input.overtimeMultiplier)
     : 0;
 
   const grossPay = round2(Math.max(0, gross - absenceDeduction + overtimePay));
@@ -191,14 +250,23 @@ export function sumPayslips(payslips: Payslip[]): PayrollTotals {
     employeeInsuranceTotal: 0,
     employerInsuranceTotal: 0,
     deductionTotal: 0,
+    additionTotal: 0,
+    absenceTotal: 0,
     netTotal: 0,
   };
   for (const slip of payslips) {
-    totals.grossTotal += slip.grossPay;
-    totals.employeeInsuranceTotal += slip.employeeInsurance;
-    totals.employerInsuranceTotal += slip.employerInsurance;
-    totals.deductionTotal += slip.absenceDeduction + slip.employeeInsurance + slip.otherDeduction;
-    totals.netTotal += slip.netPay;
+    // `?? 0` on every component: a legacy or partially-written payslip must not
+    // turn the whole run into NaN. `NaN <= 0` is false, so a NaN netTotal would
+    // even pass the "net is zero" guards and post a nonsense entry.
+    totals.grossTotal += slip.grossPay ?? 0;
+    totals.employeeInsuranceTotal += slip.employeeInsurance ?? 0;
+    totals.employerInsuranceTotal += slip.employerInsurance ?? 0;
+    // Withheld from grossPay only. `absenceDeduction` is already reflected in
+    // grossPay, so adding it here double-counted it (see PayrollTotals).
+    totals.deductionTotal += (slip.employeeInsurance ?? 0) + (slip.otherDeduction ?? 0);
+    totals.additionTotal = (totals.additionTotal ?? 0) + (slip.otherAddition ?? 0);
+    totals.absenceTotal = (totals.absenceTotal ?? 0) + (slip.absenceDeduction ?? 0);
+    totals.netTotal += slip.netPay ?? 0;
   }
   return {
     employeeCount: totals.employeeCount,
@@ -206,6 +274,8 @@ export function sumPayslips(payslips: Payslip[]): PayrollTotals {
     employeeInsuranceTotal: round2(totals.employeeInsuranceTotal),
     employerInsuranceTotal: round2(totals.employerInsuranceTotal),
     deductionTotal: round2(totals.deductionTotal),
+    additionTotal: round2(totals.additionTotal ?? 0),
+    absenceTotal: round2(totals.absenceTotal ?? 0),
     netTotal: round2(totals.netTotal),
   };
 }
@@ -235,20 +305,35 @@ export function payrollPeriodKey(date: Date): string {
 
 /** First and last day of a `YYYY-MM` period. */
 export function payrollPeriodBounds(period: string): { from: Date; to: Date } {
-  const [year, month] = period.split('-').map((part) => Number(part));
+  const match = /^(\d{4})-(\d{2})$/.exec(period);
+  if (!match) {
+    throw new Error(`فترة الرواتب يجب أن تكون بصيغة YYYY-MM: ${period}`);
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) {
+    throw new Error(`شهر فترة الرواتب غير صالح (${month}) — يجب أن يكون بين 01 و 12`);
+  }
   return {
-    from: new Date(year ?? 1970, (month ?? 1) - 1, 1),
+    from: new Date(year, month - 1, 1),
     // Day 0 of the NEXT month is the last day of this one.
-    to: new Date(year ?? 1970, month ?? 1, 0),
+    to: new Date(year, month, 0),
   };
 }
 
 /** Working days in a period: Sunday–Thursday, the factory week. */
 export function workingDaysInPeriod(period: string): number {
   const { from, to } = payrollPeriodBounds(period);
+  const year = from.getFullYear();
+  const month = from.getMonth();
+  const lastDay = to.getDate();
   let count = 0;
-  for (let day = from.getTime(); day <= to.getTime(); day += 86_400_000) {
-    const weekday = new Date(day).getDay();
+  // Walk CALENDAR days, not fixed 24h steps: adding 86_400_000 ms across a DST
+  // transition lands on 23:00 of the previous day (or 01:00 of the next), which
+  // can count a date twice or skip one in timezones whose transition falls
+  // inside the month.
+  for (let day = 1; day <= lastDay; day += 1) {
+    const weekday = new Date(year, month, day).getDay();
     // 5 and 6 are Friday and Saturday.
     if (weekday !== 5 && weekday !== 6) count += 1;
   }

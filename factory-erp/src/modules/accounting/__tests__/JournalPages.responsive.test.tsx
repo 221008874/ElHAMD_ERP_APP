@@ -43,7 +43,7 @@ vi.mock('firebase/firestore', () => ({}));
 vi.mock('../../../lib/firebase', () => ({ auth: {}, db: {} }));
 vi.mock('../../../components/feedback/toast/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('../hooks/useJournalEntries', () => ({
-  useJournalEntries: () => ({ data: entries, isLoading: false, error: null }),
+  useJournalEntries: () => ({ data: { data: entries }, isLoading: false, error: null }),
   useJournalEntry: () => ({ data: entries[0], isLoading: false, error: null }),
   usePostJournalEntry: () => ({ mutateAsync: async () => {}, isPending: false }),
   useReverseJournalEntry: () => ({ mutateAsync: async () => {}, isPending: false }),
@@ -103,7 +103,10 @@ describe('JournalEntriesPage header row (B27)', () => {
 
   test('the amount is unshrinkable and never wraps — the figure that used to vanish', () => {
     renderPage(<JournalEntriesPage />, '/accounting/journal-entries');
-    const amount = screen.getByText((1234567.89).toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    // Scoped to the entry row: the ledger summary strip above renders the same
+    // total (sum of the listed entries), so an unscoped text query is ambiguous.
+    const row = screen.getByText('JE-000001').closest('div[role="button"]')!;
+    const amount = within(row).getByText((1234567.89).toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     expect(amount.className).toContain('shrink-0');
     expect(amount.className).toContain('whitespace-nowrap');
     expect(amount.className).toContain('tabular-nums');

@@ -36,6 +36,15 @@ vi.mock('firebase/firestore', () => {
       return true;
     });
   };
+  // Mirrors the REAL SDK's FieldValue.delete() sentinel: a FieldValue whose
+  // only own property is `_methodName: 'deleteField'` (verified against the
+  // installed firebase/firestore). The previous mock invented a
+  // `_isDeleteFieldSentinel` property that the SDK never sets, which hid a
+  // production bug where cleared mappings could never be saved.
+  const isDeleteSentinel = (v: unknown): boolean =>
+    typeof v === 'object'
+    && v !== null
+    && (v as { _methodName?: unknown })._methodName === 'deleteField';
   return {
     collection: (_db: unknown, name: string) => ({ id: name, col: name, collectionName: name }),
     doc: vi.fn((first: unknown, second?: string, third?: string) => {
@@ -66,11 +75,19 @@ vi.mock('firebase/firestore', () => {
     orderBy: vi.fn(() => ({})),
     limit: vi.fn(() => ({})),
     serverTimestamp: vi.fn(() => new Date('2026-06-01')),
+    // Mirrors the real SDK's FieldValue.delete() sentinel closely enough for
+    // the update helpers below to recognise and apply removal semantics.
+    deleteField: vi.fn(() => ({ _methodName: 'deleteField' })),
     Timestamp: { now: () => new Date('2026-06-01'), fromDate: (d: Date) => d },
     setDoc: vi.fn(async () => {}),
     updateDoc: vi.fn(async (ref: { col: string; id: string }, data: Record<string, unknown>) => {
-      if (mockStore.data[ref.col]?.[ref.id]) {
-        mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data };
+      const target = mockStore.data[ref.col]?.[ref.id];
+      if (target) {
+        // Real Firestore REMOVES the key whose value is deleteField().
+        for (const [k, v] of Object.entries(data)) {
+          if (isDeleteSentinel(v)) delete target[k];
+          else target[k] = v;
+        }
       }
     }),
     addDoc: vi.fn(async () => ({ id: 'new', col: 'x' })),
@@ -91,8 +108,15 @@ vi.mock('firebase/firestore', () => {
         }),
         update: vi.fn((ref: { col: string; id: string }, data: Record<string, unknown>) => {
           ops.push(() => {
-            if (mockStore.data[ref.col]?.[ref.id]) {
-              mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data };
+            const target = mockStore.data[ref.col]?.[ref.id];
+            if (target) {
+              // Real Firestore REMOVES the key whose value is deleteField();
+              // filtering the sentinel out of a spread would silently KEEP the
+              // old value, so the parity tests below must see true removal.
+              for (const [k, v] of Object.entries(data)) {
+                if (isDeleteSentinel(v)) delete target[k];
+                else target[k] = v;
+              }
             }
           });
         }),
@@ -278,6 +302,9 @@ describe('AccountingSettingsService.saveSettings', () => {
     ['defaultCostOfGoodsSoldAccountId', 'asset'],
     ['defaultLaborClearingAccountId', 'asset'],
     ['defaultAccumulatedDepreciationAccountId', 'expense'],
+    ['defaultPayrollExpenseAccountId', 'liability'],
+    ['defaultPayrollBenefitsExpenseAccountId', 'revenue'],
+    ['defaultPayrollPayableAccountId', 'asset'],
   ])('rejects an incompatible accountType for %s', async (field, accountType) => {
     seedAccount('acc-invalid', accountType as 'asset' | 'liability' | 'equity' | 'revenue' | 'expense');
 
@@ -298,11 +325,105 @@ describe('AccountingSettingsService.saveSettings', () => {
     expect(result.defaultExchangeGainLossAccountId).toBe('acc-gain');
   });
 
+  it('accepts payroll accounts of their own expected types', async () => {
+    seedAccount('acc-payroll-expense', 'expense');
+    seedAccount('acc-payroll-benefits', 'expense');
+    seedAccount('acc-payroll-payable', 'liability');
+
+    const result = await accountingSettingsService.saveSettings({
+      defaultPayrollExpenseAccountId: 'acc-payroll-expense',
+      defaultPayrollBenefitsExpenseAccountId: 'acc-payroll-benefits',
+      defaultPayrollPayableAccountId: 'acc-payroll-payable',
+    });
+
+    expect(result.defaultPayrollExpenseAccountId).toBe('acc-payroll-expense');
+    expect(result.defaultPayrollBenefitsExpenseAccountId).toBe('acc-payroll-benefits');
+    expect(result.defaultPayrollPayableAccountId).toBe('acc-payroll-payable');
+  });
+
+  it('reports every invalid mapping in one error instead of only the first', async () => {
+    // A liability is wrong for both cash (asset) and receivables (asset).
+    seedAccount('acc-wrong', 'liability');
+
+    const error = await accountingSettingsService
+      .saveSettings({
+        defaultCashAccountId: 'acc-wrong',
+        defaultReceivablesAccountId: 'acc-wrong',
+      })
+      .then(() => null)
+      .catch((e: unknown) => e as Error);
+
+    expect(error).toBeInstanceOf(Error);
+    const message = error!.message;
+    expect(message).toContain('حساب النقدية');
+    expect(message).toContain('حساب العملاء (قبض)');
+    expect(message.split('\n').filter(Boolean).length).toBeGreaterThanOrEqual(2);
+  });
+
   it('does not write when accounting write permission is denied', async () => {
     vi.mocked(AuthorizationService.requirePermission).mockRejectedValueOnce(new Error('denied'));
     const before = { ...mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]!.default };
 
     await expect(accountingSettingsService.saveSettings({ currency: 'EUR' })).rejects.toThrow('denied');
+    expect(mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]!.default).toEqual(before);
+  });
+
+  // ── Rules-parity for the merged-document validator ────────────────────────
+  // firestore.rules `isPostingAccountRef` admits only an ABSENT mapping key or
+  // a non-empty string pointing at a live posting account. A present `null` is
+  // neither, so a null that ever lands on the singleton DENIES every later
+  // save with "Missing or insufficient permissions" — including the save that
+  // would have fixed it. These tests pin the two behaviours that keep the
+  // screen writable: null REMOVES the key, and a legacy pre-null is pruned
+  // by the next save instead of poisoning the merged doc.
+  it('clears a mapping by REMOVING the key (deleteField), never by storing null', async (_ctx) => {
+    seedAccount('acc-cash2', 'asset');
+    await accountingSettingsService.saveSettings({ defaultCashAccountId: null });
+
+    const stored = mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]!.default!;
+    expect(stored).not.toHaveProperty('defaultCashAccountId');
+    expect(stored.currency).toBe('SAR');
+  });
+
+  it('self-heals a legacy explicit-null mapping on the next save', async () => {
+    // The prod state that denied every owner save: an explicit null left on
+    // the singleton by an older writer.
+    mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]!.default!.defaultAccumulatedDepreciationAccountId = null;
+    seedAccount('acc-accum', 'asset');
+
+    const result = await accountingSettingsService.saveSettings({ currency: 'EGP' });
+
+    const stored = mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]!.default!;
+    expect(stored).not.toHaveProperty('defaultAccumulatedDepreciationAccountId');
+    expect(result.defaultAccumulatedDepreciationAccountId).toBeUndefined();
+    expect(stored.currency).toBe('EGP');
+  });
+
+  it('rejects a non-string value on a mapping field before any read', async () => {
+    const before = { ...mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]!.default };
+
+    await expect(accountingSettingsService.saveSettings({
+      defaultCashAccountId: 42 as unknown as string,
+    })).rejects.toThrow(/غير صالحة/);
+    expect(mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]!.default).toEqual(before);
+  });
+
+  it('validates the app-wide scalar settings at the service boundary', async () => {
+    const before = { ...mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]!.default };
+
+    // A fiscal month of 99 is silently clamped to January by fiscalYear.ts, so
+    // without this guard the company's fiscal year would change with no error.
+    await expect(accountingSettingsService.saveSettings({ fiscalYearStartMonth: 99 }))
+      .rejects.toThrow(/بداية السنة المالية/);
+    await expect(accountingSettingsService.saveSettings({ currency: '' }))
+      .rejects.toThrow(/رمز العملة/);
+    await expect(accountingSettingsService.saveSettings({
+      payrollSocialInsuranceEmployeeRate: 500,
+    })).rejects.toThrow(/نسبة بين 0 و100/);
+    await expect(accountingSettingsService.saveSettings({
+      payrollOvertimeMultiplier: -1,
+    })).rejects.toThrow(/معامل العمل الإضافي/);
+
     expect(mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]!.default).toEqual(before);
   });
 });

@@ -24,7 +24,7 @@
  * jsdom does no layout, so these assert the classes and DOM structure that
  * produce the responsive behaviour.
  */
-import { render, screen, waitFor, cleanup, within } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, within, fireEvent, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -32,6 +32,7 @@ import '@testing-library/jest-dom';
 import type { ReactNode } from 'react';
 
 const supplierRows = vi.hoisted(() => ({
+  getAllActive: vi.fn(async () => []),
   listActive: vi.fn(),
   getById: vi.fn(),
   createWithAudit: vi.fn(),
@@ -56,6 +57,7 @@ const productRows = vi.hoisted(() => ({
 }));
 
 const categoryRows = vi.hoisted(() => ({
+  listActive: vi.fn(),
   listForPicker: vi.fn(),
   getById: vi.fn(),
   createWithAudit: vi.fn(),
@@ -92,6 +94,9 @@ vi.mock('../../../services/CategoriesService', () => ({
 vi.mock('../../../services/LocationsService', () => ({ locationsService: locationRows }));
 vi.mock('../../../services/WarehousesService', () => ({ warehousesService: warehouseRows }));
 vi.mock('../../../services/CustomerInvoiceService', () => ({ customerInvoiceService: { getCustomerExposure: exposure } }));
+vi.mock('../../../services/AccountingService', () => ({
+  accountingSettingsService: { getSettings: vi.fn(async () => ({ currency: 'EGP' })) },
+}));
 
 vi.mock('../../../stores/authStore', () => ({
   useAuthStore: () => ({ user: { id: 'u1', email: 'u@test.com' }, hasPermission: () => true }),
@@ -103,6 +108,8 @@ import SuppliersPage from '../pages/SuppliersPage';
 import CustomersPage from '../pages/CustomersPage';
 import ProductsPage from '../pages/ProductsPage';
 import LocationsPage from '../pages/LocationsPage';
+import CategoriesPage from '../pages/CategoriesPage';
+import WarehousesPage from '../pages/WarehousesPage';
 
 function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -177,6 +184,56 @@ beforeEach(() => {
 });
 
 afterEach(() => cleanup());
+
+const pagerCases = [
+  ['products', ProductsPage, productRows],
+  ['suppliers', SuppliersPage, supplierRows],
+  ['customers', CustomersPage, customerRows],
+  ['categories', CategoriesPage, categoryRows],
+  ['warehouses', WarehousesPage, warehouseRows],
+  ['locations', LocationsPage, locationRows],
+] as const;
+
+describe('master-data cursor pagination', () => {
+  it.each(pagerCases)('%s visits every cursor and returns to the last loaded page', async (_name, Page, service) => {
+    service.listActive.mockImplementation(async ({ cursor }: { cursor?: string }) => {
+      const page = cursor === 'cursor-2' ? 3 : cursor === 'cursor-1' ? 2 : 1;
+      return {
+        data: [{ id: `row-${page}`, code: `PAGE-${page}`, name: `Row ${page}`, unit: 'kg', address: { city: 'Cairo' }, isActive: true }],
+        hasMore: page < 3,
+        lastCursor: `cursor-${page}`,
+      };
+    });
+    render(<Page />, { wrapper });
+    await screen.findByText('Row 1');
+    expect(screen.getByRole('button', { name: 'آخر صفحة محملة' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'الصفحة التالية' }));
+    await screen.findByText('Row 2');
+    fireEvent.click(screen.getByRole('button', { name: 'الصفحة التالية' }));
+    await screen.findByText('Row 3');
+    expect(screen.getByRole('button', { name: 'الصفحة التالية' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'الصفحة الأولى' }));
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getByRole('button', { name: 'آخر صفحة محملة' }));
+    await screen.findByText('Row 3');
+    expect(service.listActive.mock.calls.slice(0, 3).map(([options]) => options.cursor)).toEqual([undefined, 'cursor-1', 'cursor-2']);
+    expect(service.listActive.mock.calls.at(-1)?.[0].cursor).toBe('cursor-2');
+  });
+
+  it.each(pagerCases)('%s blocks another next click while placeholder data is displayed', async (_name, Page, service) => {
+    let resolvePage!: (value: unknown) => void;
+    service.listActive.mockImplementation(({ cursor }: { cursor?: string }) => cursor
+      ? new Promise((resolve) => { resolvePage = resolve; })
+      : Promise.resolve({ data: [{ id: 'row-1', code: 'PAGE-1', name: 'Row 1', address: { city: 'Cairo' }, isActive: true }], hasMore: true, lastCursor: 'cursor-1' }));
+    render(<Page />, { wrapper });
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getByRole('button', { name: 'الصفحة التالية' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'الصفحة التالية' })).toBeDisabled());
+    await act(async () => resolvePage({ data: [{ id: 'row-2', code: 'PAGE-2', name: 'Row 2', address: { city: 'Cairo' }, isActive: true }], hasMore: false }));
+    await screen.findByText('Row 2');
+    expect(service.listActive).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe('master-data responsive column ladder', () => {
   it('SuppliersPage: email only appears at xl, phone at lg (the inverted ladder is gone)', async () => {

@@ -257,6 +257,10 @@ export function useCreateLot() {
       lotService.createLot(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['stockLots'] });
+      // createLot also raises stock_levels, so the stock pages/dashboard would
+      // otherwise serve a stale quantity for the 5-minute staleTime.
+      queryClient.invalidateQueries({ queryKey: ['stockLevels'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory'] });
     },
   });
 }
@@ -268,6 +272,9 @@ export function useUpdateLot() {
       lotService.updateLot(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['stockLots'] });
+      // A quarantine/release moves held quantity on the stock level.
+      queryClient.invalidateQueries({ queryKey: ['stockLevels'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory'] });
     },
   });
 }
@@ -311,6 +318,8 @@ export function useCreateSerialNumber() {
       serialNumberService.createSerialNumber(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['serialNumbers'] });
+      queryClient.invalidateQueries({ queryKey: ['stockLevels'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory'] });
     },
   });
 }
@@ -333,6 +342,8 @@ export function useMoveSerialNumber() {
       serialNumberService.moveSerialNumber(movement),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['serialNumbers'] });
+      queryClient.invalidateQueries({ queryKey: ['stockLevels'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory'] });
     },
   });
 }

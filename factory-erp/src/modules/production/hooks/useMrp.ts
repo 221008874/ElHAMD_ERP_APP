@@ -3,6 +3,7 @@ import { mrpService, type MrpRunOptions } from '../../../services/MrpService';
 import { productionService } from '../../../services/ProductionService';
 import { inventoryService } from '../../../services/InventoryService';
 import { procurementService } from '../../../services/ProcurementService';
+import { useAuthStore } from '../../../stores/authStore';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { toUserMessage } from '../../../lib/errorMessages';
 
@@ -63,8 +64,15 @@ export function usePendingPlannedOrders() {
 
 export function useRunMrp() {
   const queryClient = useQueryClient();
+  const hasPermission = useAuthStore((state) => state.hasPermission);
   return useMutation({
-    mutationFn: (opts?: MrpRunOptions) => mrpService.runMrp(productionService, inventoryService, opts ?? {}),
+    mutationFn: (opts?: MrpRunOptions) => mrpService.runMrp(productionService, inventoryService, {
+      ...opts,
+      // Open purchase orders are scheduled receipts. Reading them needs
+      // procurement:read, so a planner without it still gets a run (just
+      // without PO receipts) instead of a permission failure.
+      ...(hasPermission('procurement:read') ? { purchaseOrders: procurementService } : {}),
+    }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['mrp'] });
       queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
@@ -106,6 +114,28 @@ export function useConvertToRequisition() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['mrp'] });
       queryClient.invalidateQueries({ queryKey: ['procurement'] });
+    },
+    onError,
+  });
+}
+
+/**
+ * Release a manufacturing planned order as a production order.
+ *
+ * The order and the planned-order status flip commit together (see
+ * `MrpService.releaseToProductionOrder`), and every affected list is
+ * invalidated: the plan loses a commitment, the orders list gains one.
+ */
+export function useReleaseToProduction() {
+  const queryClient = useQueryClient();
+  const onError = useMutationErrorToast();
+  return useMutation({
+    mutationFn: (plannedOrderId: string) =>
+      mrpService.releaseToProductionOrder(plannedOrderId, productionService),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['mrp'] });
+      queryClient.invalidateQueries({ queryKey: ['production'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory'] });
     },
     onError,
   });

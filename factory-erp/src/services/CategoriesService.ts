@@ -56,6 +56,46 @@ export class CategoriesService extends MasterDataService<Category> {
       await requireActiveReference(ctx, COLLECTIONS.CATEGORIES, after.parentId, 'Category');
     }
   }
+
+  /** A child cannot be reactivated while its parent category is inactive. */
+  protected override async validateActiveChange(
+    _id: string,
+    _before: Category,
+    after: Category,
+    ctx: TransactionContext,
+  ): Promise<void> {
+    if (!after.isActive || after.parentId === undefined) return;
+    await requireActiveReference(ctx, COLLECTIONS.CATEGORIES, after.parentId, 'Category');
+  }
+
+  /**
+   * Refuse the soft-delete while the category is still referenced.
+   *
+   * A category is the parent of products and of other categories. Deleting it
+   * left those documents pointing at a row that no longer resolves (the
+   * product's own guard only runs on its NEXT edit), and every screen that
+   * joins the category name then showed a bare id. Mirrors the
+   * `ProductsService` / `WarehousesService` usage guards.
+   */
+  override async softDeleteWithAudit(id: string, userId: string, userEmail: string): Promise<void> {
+    const category = await this.getById(id);
+    if (!category) throw new Error('الفئة غير موجودة');
+
+    await this.assertNotReferencedBy(
+      COLLECTIONS.PRODUCTS,
+      'categoryId',
+      id,
+      `لا يمكن حذف الفئة "${category.name}" لأنها مستخدمة في منتجات`,
+    );
+    await this.assertNotReferencedBy(
+      COLLECTIONS.CATEGORIES,
+      'parentId',
+      id,
+      `لا يمكن حذف الفئة "${category.name}" لأنها تحتوي فئات فرعية`,
+    );
+
+    await super.softDeleteWithAudit(id, userId, userEmail);
+  }
 }
 
 export const categoriesService = CategoriesService.getInstance();

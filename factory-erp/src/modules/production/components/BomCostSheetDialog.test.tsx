@@ -57,11 +57,11 @@ const products = [
   { id: 'oil', code: 'RM-OIL', name: 'زيت', unit: 'kg', costPrice: 110 },
 ] as never[];
 
-function renderDialog() {
+function renderDialog(overrides: { products?: unknown } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <BomCostSheetDialog bom={bom} products={products} onClose={() => {}} />
+      <BomCostSheetDialog bom={bom} products={(overrides.products ?? products) as never} onClose={() => {}} />
     </QueryClientProvider>,
   );
 }
@@ -70,26 +70,48 @@ beforeEach(() => {
   cleanup();
 });
 
-describe('BomCostSheetDialog: mix-sheet parity', () => {
-  test('renders line totals, shares, batch totals and per-unit cost', () => {
+describe('BomCostSheetDialog: per-production-unit cost sheet', () => {
+  test('renders line totals, shares and the material cost of one production unit', () => {
     renderDialog();
-    // 225*25=5625, 143*105=15015; batch 368 units, cost 20640
+    // 225*25=5625, 143*105=15015; total 20640 for ONE output unit
     expect(screen.getByText(arMoney(5625))).toBeInTheDocument();
     expect(screen.getByText(arMoney(15015))).toBeInTheDocument();
     expect(screen.getAllByText(arMoney(20640)).length).toBeGreaterThanOrEqual(2); // footer + summary
-    expect(screen.getByText(arMoney(20640 / 368))).toBeInTheDocument(); // per kg
+    expect(screen.getByText('إجمالي تكلفة المواد')).toBeInTheDocument();
+    expect(screen.getByText('تكلفة المواد للوحدة المنتجة')).toBeInTheDocument();
+    // The old invalid "cost per kg" (total ÷ Σ component quantities) is gone.
+    expect(screen.queryByText(arMoney(20640 / 368))).not.toBeInTheDocument();
   });
 
-  test('per-pack cost uses the finished product pack size', () => {
+  test('per-pack cost = per-unit cost × finished product pack size', () => {
     renderDialog();
-    // 20640 * 0.2 / 368 = 11.217...
-    expect(screen.getAllByText(arMoney(11.22)).length).toBeGreaterThanOrEqual(2); // footer + card
+    // 20640 (one unit) × 0.2 kg per pack = 4128
+    expect(screen.getAllByText(arMoney(4128)).length).toBeGreaterThanOrEqual(2); // footer + card
   });
 
   test('stale stored price is flagged against the current product cost', () => {
     renderDialog();
     // oil stored at 105, current costPrice 110
-    expect(screen.getByText(new RegExp(`الحالي: ${arMoney(110).replace(/\./g, '\\.')}`))).toBeInTheDocument();
+    // The label names WHICH value is used at costing time, because the master
+    // cost is what `MaterialCostingService:84` books whenever it is > 0 — the
+    // stored BOM figure is overridden. It used to read a bare "الحالي:", which
+    // on the sales path is exactly backwards (there the snapshot is overridden by
+    // the master, and here the reverse).
+    expect(
+      screen.getByText(new RegExp(`\\(يُستخدم عند الاحتساب\\): ${arMoney(110).replace(/\./g, '\\.')}`)),
+    ).toBeInTheDocument();
+  });
+
+  test('a product with no recorded cost is labelled unknown, not "current price 0"', () => {
+    // `Product.costPrice` is a required number, so an unpriced product arrives as
+    // 0. The sheet used to print "الحالي: ٠٫٠٠" under it, asserting the component
+    // is free when the truth is that nobody entered a cost. `MaterialCostingService`
+    // treats 0 as "no master cost" and falls back to the BOM snapshot.
+    renderDialog({ products: [{ id: 'oil', code: 'OIL', name: 'Oil', unit: 'kg', costPrice: 0 }] });
+    // Scoped to the stale-price label specifically: the version selector also
+    // contains "الحالية", so a bare /الحالي/ matches it too.
+    expect(screen.queryByText(/\\(يُستخدم عند الاحتساب\\)/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/بلا تكلفة مسجلة بالمنتج/).length).toBeGreaterThan(0);
   });
 
   test('revision selector switches to the saved snapshot', () => {

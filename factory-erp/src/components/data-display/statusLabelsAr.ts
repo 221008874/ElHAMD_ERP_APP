@@ -31,6 +31,9 @@ export const statusLabelsAr: Readonly<Record<string, string>> = {
   rejected: 'مرفوض',
   quarantine: 'حجر صحي',
   in_progress: 'قيد التنفيذ',
+  // تشغيلة (production lot) lifecycle — same machine-load vocabulary as the
+  // ProductionLotsPage labels.
+  planned: 'مخطط',
   open: 'مفتوح',
   closed: 'مغلق',
   investigating: 'قيد التحقيق',
@@ -154,6 +157,26 @@ export const statusLabelsAr: Readonly<Record<string, string>> = {
   leave: 'إجازة',
   holiday: 'عطلة',
   urgent: 'عاجل',
+  // ── MRP (تخطيط المتطلبات) ────────────────────────────────────────────
+  // These four were absent, so `StatusBadge` fell through to its raw-token
+  // branch and rendered the English enum inside a ⚠ next to the page's OWN
+  // Arabic gloss — `⚠ fulfilled (مُلبّى)` — on the MRP dashboard.
+  running: 'قيد التشغيل',
+  ordered: 'تم إصدار الطلب',
+  // `مُلبّى` means *dressed/garbed*; for a requirement met by stock the correct
+  // term is `مُغطّى`.
+  fulfilled: 'مُغطّى',
+  ignored: 'مُتجاهَل',
+  converted_to_pr: 'محوَّل إلى طلب شراء',
+  converted_to_production: 'محوَّل إلى أمر إنتاج',
+  // ── CRM (العملاء المحتملون) ───────────────────────────────────────────
+  // The lead funnel. Without these the badge fell through to the raw English
+  // enum on the CRM screen, which the label-coverage guard refuses.
+  new: 'جديد',
+  contacted: 'تم التواصل',
+  qualified: 'مؤهل',
+  proposal: 'عرض سعر',
+  won: 'فاز',
 };
 
 /**

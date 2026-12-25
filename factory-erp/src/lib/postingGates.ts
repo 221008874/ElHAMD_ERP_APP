@@ -22,6 +22,7 @@ export const ACCOUNT_FIELD_LABELS: Record<string, string> = {
   defaultVatReceivableAccountId: 'حساب ضريبة المدخلات (مستردة)',
   defaultVatPayableAccountId: 'حساب ضريبة المخرجات (مستحقة)',
   defaultInventoryAccountId: 'حساب المخزون',
+  defaultInventoryAdjustmentAccountId: 'حساب تسوية المخزون',
   defaultRetainedEarningsAccountId: 'حساب الأرباح المحتجزة',
   defaultRevenueAccountId: 'حساب الإيرادات (المبيعات)',
   defaultCostOfGoodsSoldAccountId: 'حساب تكلفة البضاعة المباعة',
@@ -35,7 +36,7 @@ export const ACCOUNT_FIELD_LABELS: Record<string, string> = {
   defaultDepreciationExpenseAccountId: 'حساب مصروف الإهلاك',
   defaultDisposalGainLossAccountId: 'حساب ربح/خسارة التخلص',
   defaultExchangeGainLossAccountId: 'حساب فروقات أسعار الصرف',
-  defaultPayrollExpenseAccountId: 'حساب مصروف الرواتب',
+  defaultPayrollExpenseAccountId: 'حساب مصروف الرواتب الافتراضي',
   defaultPayrollBenefitsExpenseAccountId: 'حساب مصروف مزايا الموظفين (الاشتراكات)',
   defaultPayrollPayableAccountId: 'حساب رواتب مستحقة (صافي المدفوع والاشتراكات)',
 };
@@ -52,7 +53,8 @@ export type PostingFlowKey =
   | 'payment'
   | 'creditNoteAp'
   | 'creditNoteAr'
-  | 'payrollRun';
+  | 'payrollRun'
+  | 'inventoryAdjustment';
 
 export interface FlowRequirement {
   /** Settings fields that must hold an existing account id. */
@@ -87,6 +89,7 @@ export const FLOW_REQUIREMENTS: Record<PostingFlowKey, FlowRequirement> = {
     vatField: 'defaultVatPayableAccountId',
   },
   payment: { fields: [] },
+  inventoryAdjustment: { fields: ['defaultInventoryAccountId', 'defaultInventoryAdjustmentAccountId'] },
   creditNoteAp: {
     fields: ['defaultPayablesAccountId', 'defaultInventoryAccountId'],
     vatField: 'defaultVatReceivableAccountId',
@@ -96,16 +99,24 @@ export const FLOW_REQUIREMENTS: Record<PostingFlowKey, FlowRequirement> = {
     vatField: 'defaultVatPayableAccountId',
   },
   /**
-   * A payroll run needs the salary-expense account and the payroll-payable
-   * account as a hard requirement (a run cannot post gross-to-net without them).
+   * A payroll run needs the payroll-payable account as a hard requirement: the
+   * credit side of a gross-to-net entry cannot be written without it.
    *
-   * The employer-benefits account is NOT listed: it is only needed when an
+   * The salary-expense account is deliberately NOT listed. It is no longer a
+   * company-wide setting: each employee names the account their own gross is
+   * charged to (`employees.payrollExpenseAccountId`), and the entry emits one
+   * debit per distinct account. `PayrollService.approveRun` is what refuses a run
+   * whose employees are unassigned, and it names them. Requiring the global
+   * account here as well would block payroll for a company that has correctly
+   * re-classified every employee and no longer needs a default.
+   *
+   * The employer-benefits account is also NOT listed: it is only needed when an
    * employer contribution rate is configured. Requiring it unconditionally
    * would block a company with no configured contribution from posting payroll,
    * which is the common case for an unconfigured deployment.
    */
   payrollRun: {
-    fields: ['defaultPayrollExpenseAccountId', 'defaultPayrollPayableAccountId'],
+    fields: ['defaultPayrollPayableAccountId'],
   },
 };
 

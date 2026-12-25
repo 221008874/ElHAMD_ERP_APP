@@ -72,6 +72,11 @@ export class UsersService extends BaseEntityService<User> {
     // for deleted rows, and `includeDeleted` is the only thing that can lift it.
     const page = await super.listActive({
       ...rest,
+      // `includeDeleted` is the SUPERSET flag: asking for deleted rows means the
+      // server-side `deletedAt == null` constraint has to be lifted as well
+      // (the base class keys that off `includeInactive`). The browser filter
+      // below then decides what is actually kept, so `includeInactive` alone
+      // still never shows a deleted row.
       includeInactive: includeDeleted,
       searchField: rest?.searchField ?? 'displayName',
       orderByField: rest?.orderByField ?? 'displayName',
@@ -231,10 +236,13 @@ export class UsersService extends BaseEntityService<User> {
    * typed `AuthorizationError`. This is the one authoritative client-side path
    * that can switch an account off, so it is where the check belongs.
    *
-   * The owner count runs ONLY when the payload actually touches `isActive`.
-   * `UsersPage` uses this same method for profile edits (`displayName`, `phone`),
-   * and a full `users` scan on every profile save would be a real cost against
-   * the 50K reads/day budget for a check those edits cannot invalidate.
+   * The owner count runs ONLY when the payload actually removes access
+   * (`isActive: false`). `UsersPage` uses this same method for profile edits
+   * (`displayName`, `phone`), and a full `users` scan on every profile save
+   * would be a real cost against the 50K reads/day budget for a check those
+   * edits cannot invalidate. `isActive: true` is a reactivation or a no-op and
+   * can never leave the system without an owner - counting for it would even
+   * refuse a no-op write to the last owner.
    */
   override async updateWithAudit(
     id: string,
@@ -243,7 +251,7 @@ export class UsersService extends BaseEntityService<User> {
     userEmail: string,
   ): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.USERS_WRITE);
-    if ('isActive' in data) {
+    if (data.isActive === false) {
       await this.assertAnOwnerRemains(id);
     }
     await super.updateWithAudit(id, data, userId, userEmail);

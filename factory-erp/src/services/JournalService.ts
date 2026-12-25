@@ -7,7 +7,9 @@ import { documentNumberService } from './DocumentNumberService';
 import { accountingService, accountingSettingsService } from './AccountingService';
 import { fiscalPeriodService } from './FiscalPeriodService';
 import { accountBalanceService } from './AccountBalanceService';
+import { resolvePostingAccounts } from './postingAccounts';
 import { assertValidJournalLines, assertHeaderTotalsMatchLines } from './journalValidation';
+import { assertOnOrAfter } from './dateCompatibility';
 // Re-exported so ssertValidJournalLines keeps one obvious entry point even
 // though the validator itself lives in its own module.
 export { assertValidJournalLines, assertHeaderTotalsMatchLines };
@@ -20,8 +22,16 @@ import type {
   JournalEntryStatus,
   JournalLine,
   JournalEntryPostResult,
+  OpeningEntryCreate,
 } from '../types/firebase/journal_entries';
 import type { Account } from '../types/firebase/accounts';
+import { canCarryOpeningBalance } from '../lib/accountCategory';
+
+/**
+ * Rounding tolerance for money comparisons, matching the journal validator's
+ * own tolerance so the opening-balance checks agree with it exactly.
+ */
+const OPENING_BALANCE_TOLERANCE = 0.005;
 
 /**
  * Every `JournalEntryStatus`, listed explicitly so a new status fails loudly.
@@ -207,6 +217,59 @@ export function buildProportionalReversalLines(
  * Lives here, beside the reversal primitives, so BOTH the invoice allocator and
  * the purchase-return path can reach it without importing each other.
  */
+/**
+ * Whether a stored `productRelease` ledger is internally coherent AND agrees with
+ * the goods receipt it describes.
+ *
+ * `productRelease` is the accrual QUANTITY ledger, and it decides how much stock
+ * a purchase return may still take back: `ProcurementService` computes its
+ * headroom as `receivedQty - releasedQty`. The Firestore rules cannot validate
+ * it -- the rules language has no way to iterate a map's VALUES, so an
+ * arbitrary-`productId` map can only be gated, not shape-checked -- and the
+ * posted->posted accrual branch was reachable with `accounting:write` alone.
+ * A row that is not a map, whose entries are not finite non-negative numbers, or
+ * that releases more than it received is therefore not evidence of anything.
+ *
+ * Coherence alone is NOT enough: a forged `receivedQty` of 1e9 with `releasedQty`
+ * 0 is arithmetically self-consistent yet hands `ProcurementService` a return
+ * headroom of a billion units. So each ledger product that the receipt actually
+ * describes is cross-checked against the receipt's own quantity (within a
+ * rounding epsilon). This is sound because every ledger this codebase writes sets
+ * `receivedQty` straight from the receipt items. When the receipt is unavailable
+ * (`grItems` empty) the cross-check is skipped and the shape guard stands alone.
+ *
+ * The fallback recomputes from the accrual's own LINES plus the receipt items and
+ * the rules-validated monotonic `reversedAmount` -- i.e. it repairs a bad ledger
+ * on next read rather than propagating it. Returns stay bounded by the value cap
+ * (`accrualReversalValueForGr`), so a repair cannot over-release value.
+ */
+function storedProductReleaseIsUsable(
+  state: unknown,
+  grItems: Array<{ productId: string; quantity?: number }>,
+): state is Record<string, { receivedQty: number; releasedQty: number; returnedQty?: number; accrualValue: number }> {
+  if (state === null || typeof state !== 'object' || Array.isArray(state)) return false;
+  // What the receipt actually brought in, per product.
+  const receivedByProduct = new Map<string, number>();
+  for (const item of grItems) {
+    receivedByProduct.set(item.productId, (receivedByProduct.get(item.productId) ?? 0) + (item.quantity ?? 0));
+  }
+  for (const [productId, entry] of Object.entries(state as Record<string, unknown>)) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return false;
+    const e = entry as Record<string, unknown>;
+    const nums = [e.receivedQty, e.releasedQty, e.accrualValue];
+    if (e.returnedQty !== undefined) nums.push(e.returnedQty);
+    for (const n of nums) {
+      if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return false;
+    }
+    // Cannot have released more units than the receipt ever brought in.
+    if ((e.releasedQty as number) > (e.receivedQty as number)) return false;
+    // And cannot claim to have received more than the receipt says it did.
+    const actual = receivedByProduct.get(productId);
+    if (actual !== undefined && Math.abs((e.receivedQty as number) - actual) > 0.001) return false;
+  }
+  return true;
+}
+
 export function accrualProductRelease(
   accrual: {
     lines?: JournalLine[];
@@ -218,9 +281,10 @@ export function accrualProductRelease(
   },
   grItems: Array<{ productId: string; quantity?: number }>,
 ): Record<string, { receivedQty: number; releasedQty: number; returnedQty?: number; accrualValue: number }> {
-  // A stored ledger is authoritative. `returnedQty` may be absent on entries
-  // written before returns participated; readers treat that as 0.
-  if (accrual.productRelease) return accrual.productRelease;
+  // A stored ledger is authoritative -- but only once it proves coherent.
+  // `returnedQty` may be absent on entries written before returns participated;
+  // readers treat that as 0.
+  if (storedProductReleaseIsUsable(accrual.productRelease, grItems)) return accrual.productRelease;
 
   const receivedByProduct = new Map<string, number>();
   for (const item of grItems) {
@@ -260,6 +324,10 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     super(COLLECTIONS.JOURNAL_ENTRIES);
   }
 
+  override async create(_data: Partial<JournalEntry> & Record<string, unknown>): Promise<JournalEntry> {
+    throw new Error('JournalService.create() is disabled; use createDraft()');
+  }
+
   static getInstance(): JournalService {
     if (!JournalService.instance) {
       JournalService.instance = new JournalService();
@@ -269,6 +337,15 @@ export class JournalService extends BaseEntityService<JournalEntry> {
 
   private static readonly MAX_POSTED_ENTRY_PAGE_SIZE = 1000;
   private static readonly MAX_POSTED_ENTRY_PAGES = 100;
+
+  /**
+   * Marks a journal entry as an opening-balance entry. Together with a fixed
+   * `sourceDocumentId` this makes every opening entry retrievable with a single
+   * indexed query (`sourceDocumentId == 'opening'`, ordered by entryDate) — the
+   * same query shape the period-closing entry already relies on.
+   */
+  static readonly OPENING_SOURCE_DOCUMENT_TYPE = 'opening';
+  static readonly OPENING_SOURCE_DOCUMENT_ID = 'opening';
 
   private async collectPostedEntries(
     fetchPage: (params: { cursor?: unknown; pageSize: number }) => Promise<{
@@ -421,31 +498,6 @@ export class JournalService extends BaseEntityService<JournalEntry> {
   }
 
   /** Create a draft journal entry. */
-  /**
-   * Bare-create bypass guard.
-   *
-   * $(System.Collections.Hashtable.ent) has domain invariants that ONLY `createDraft()` enforces, because
-   * it recomputes the balanced totals and period that every posting path depends on. BaseService.create() is a plain ddDoc with no such check, so
-   * reaching for it produces a document that silently violates those invariants.
-   *
-   * Deliberately a runtime THROW rather than protected: create() is public on
-   * the base class and is the idiomatic path for entities with no extra rules, so
-   * narrowing the base would break ~6 legitimate master-data call sites for no
-   * benefit. This throws instead, so an untyped or s any caller fails loudly
-   * rather than writing a bad document.
-   *
-   * NOT a security boundary - any client with SDK access can ddDoc this
-   * collection directly. irestore.rules is the actual enforcement; see the
-   * delivery_invoice_locks work for the uniqueness this cannot provide.
-   */
-  override async create(
-    _data: Partial<JournalEntry> & Record<string, unknown>,
-  ): Promise<JournalEntry> {
-    throw new Error(
-      'JournalService.create() is disabled: it bypasses createDraft() and the invariants it enforces. ' +
-        'Call createDraft() instead.',
-    );
-  }
   async createDraft(data: JournalEntryCreate): Promise<JournalEntry> {
     await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
 
@@ -495,6 +547,114 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         resourceId: (r) => r.id,
         metadata: { entryNumber, sourceModule: data.sourceModule, sourceDocumentId: data.sourceDocumentId },
       },
+    });
+  }
+
+  /**
+   * Open the books: create a DRAFT opening-balance entry.
+   *
+   * An opening entry states what the company already owns and owes on its very
+   * first day, so it is stored as an ordinary journal entry tagged
+   * `sourceDocumentType: 'opening'`. That is deliberate: the reports derive from
+   * posted journal lines, so a POSTED opening entry flows straight into the
+   * Balance Sheet and Trial Balance with no report-layer special case, and it
+   * can be corrected with the same reverse flow as any other entry.
+   *
+   * Deliberately NOT a separate collection and NOT a write to
+   * `account_balances`: that collection is a denormalised cache whose
+   * `openingDebit/openingCredit` columns are write-once in firestore.rules, so
+   * writing them would neither reach the reports nor be correctable.
+   *
+   * `amount` per row is signed (positive = debit, negative = credit) and expands
+   * to exactly one journal line. Only Balance Sheet accounts may appear — an
+   * opening balance on revenue or expense is always a mistake, since those
+   * balances start at zero and are earned during the year.
+   */
+  async createOpeningDraft(data: OpeningEntryCreate): Promise<JournalEntry> {
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
+
+    // Discard rows the user left at zero, and reject anything non-finite up
+    // front so the message names the grid row rather than the journal line.
+    const rows = data.lines.map((line, index) => {
+      if (typeof line.amount !== 'number' || !Number.isFinite(line.amount)) {
+        throw new Error(`قيمة الرصيد في السطر ${index + 1} غير صحيحة`);
+      }
+      return { accountId: line.accountId, amount: line.amount };
+    }).filter((line) => Math.abs(line.amount) > OPENING_BALANCE_TOLERANCE);
+
+    if (rows.length === 0) {
+      throw new Error('يجب إدخال رصيد واحد على الأقل');
+    }
+
+    // Resolve + validate every account up front: an opening entry is the only
+    // ledger entry whose accounts cannot be picked freely, so it must fail with
+    // a precise reason rather than at posting time.
+    const accountsById = new Map<string, Account>();
+    for (const line of rows) {
+      if (accountsById.has(line.accountId)) continue;
+      const account = await accountingService.getById(line.accountId);
+      if (!account) {
+        throw new Error(`الحساب غير موجود: ${line.accountId}`);
+      }
+      if (account.isGroup || !account.allowPosting) {
+        throw new Error(`الحساب ${account.code} - ${account.name} لا يقبل الترحيل`);
+      }
+      if (!account.isActive) {
+        throw new Error(`الحساب ${account.code} - ${account.name} غير نشط`);
+      }
+      if (!canCarryOpeningBalance(account)) {
+        throw new Error(
+          `الحساب ${account.code} - ${account.name} لا يقبل رصيداً افتتاحياً `
+          + 'لأنه يُعد في قائمة الدخل وليس في قائمة المركز المالي',
+        );
+      }
+      accountsById.set(line.accountId, account);
+    }
+
+    // One account may appear only once: the grid states a single signed figure
+    // per account, so a second row for the same account is a slip, and silently
+    // netting it would hide a sign mistake.
+    const seen = new Set<string>();
+    for (const line of rows) {
+      if (seen.has(line.accountId)) {
+        const account = accountsById.get(line.accountId);
+        throw new Error(
+          `الحساب ${account?.code ?? ''} مكرر في القيد — أدخل رصيداً واحداً لهذا الحساب`,
+        );
+      }
+      seen.add(line.accountId);
+    }
+
+    const journalLines: Omit<JournalLine, 'id'>[] = rows.map((line) => {
+      const account = accountsById.get(line.accountId);
+      if (!account) throw new Error(`الحساب غير موجود: ${line.accountId}`);
+      return {
+        accountId: account.id,
+        accountCode: account.code,
+        accountName: account.name,
+        debit: line.amount > 0 ? line.amount : 0,
+        credit: line.amount < 0 ? -line.amount : 0,
+      };
+    });
+
+    // Fail with an opening-specific message; createDraft re-runs the
+    // authoritative validator, so this is clarity, not the safety net.
+    const totalDebit = journalLines.reduce((sum, l) => sum + l.debit, 0);
+    const totalCredit = journalLines.reduce((sum, l) => sum + l.credit, 0);
+    if (Math.abs(totalDebit - totalCredit) > OPENING_BALANCE_TOLERANCE) {
+      throw new Error(
+        `القيد الافتتاحي غير متوازن: إجمالي المدين ${totalDebit.toFixed(2)} `
+        + `وإجمالي الدائن ${totalCredit.toFixed(2)}`,
+      );
+    }
+
+    return this.createDraft({
+      entryDate: data.entryDate,
+      sourceModule: 'manual',
+      sourceDocumentId: JournalService.OPENING_SOURCE_DOCUMENT_ID,
+      sourceDocumentType: JournalService.OPENING_SOURCE_DOCUMENT_TYPE,
+      description: data.description,
+      lines: journalLines,
     });
   }
 
@@ -580,9 +740,23 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         // transaction fails here and is rolled back, preventing a double-post.
         const ref = ctx.docRef(COLLECTIONS.JOURNAL_ENTRIES, id);
         const snap = await ctx.get(ref);
-        const fresh = snap.data();
+        const fresh = snap.data() as JournalEntry | undefined;
         if (!fresh) throw new Error('Journal entry not found');
         if (fresh.status !== 'draft') throw new Error('Only draft entries can be posted');
+
+        // The header validation and the account resolution above ran on the
+        // PRE-transaction read. A concurrent draft edit (allowed by the rules
+        // while the entry is a draft) could change the lines between then and
+        // this commit: balances would be upserted from the new lines while the
+        // accounts were validated for the old ones, and the entry's header could
+        // stop matching its own lines. Compare the exact figures and refuse
+        // instead of posting a document nobody validated.
+        const lineSignature = (lines: readonly { accountId: string; debit: number; credit: number }[]) =>
+          lines.map((l) => `${l.accountId}:${l.debit}:${l.credit}`).join('|');
+        if (lineSignature(fresh.lines) !== lineSignature(existing.lines)) {
+          throw new Error('Journal entry changed while it was being posted; retry the post');
+        }
+        assertHeaderTotalsMatchLines(fresh, 'postEntry (in transaction)');
 
         // Period race: re-validate the period doc inside this transaction
         // before any write, so a period closed between the pre-check and now
@@ -674,10 +848,27 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     if (original.status !== 'posted') throw new Error('Only posted entries can be reversed');
     if (original.reversedByEntryId) throw new Error('Entry already reversed');
 
+    // A reversal dated BEFORE the entry it reverses would credit an earlier
+    // period than the one that was debited: the original period keeps its
+    // expense while the earlier one takes a negative balance it never earned.
+    // The fiscal-period check below does not catch this -- it only asks whether
+    // SOME open period covers the date.
+    //
+    // Enforced here, at the MANUAL reversal entry point, and deliberately not
+    // in doReverseEntries: automatic reversals (accrual release while posting a
+    // supplier invoice, depreciation reversal) are driven by document dates the
+    // caller already validated, and a back-dated supplier invoice must not turn
+    // into a hard failure of invoice posting.
+    //
+    // Ordered AFTER the period check: a reversal aimed at a closed period is
+    // first reported as exactly that, which is the more actionable message.
+
     await AuthorizationService.requirePermission(Permissions.ACCOUNTING_POST);
 
     // Validate reversal date falls within an open period
     await fiscalPeriodService.requireOpenPeriod(reversalDate);
+
+    assertOnOrAfter(reversalDate, original.entryDate, 'Reversal date', 'original entry date');
 
     const reversalNumber = await documentNumberService.next('JE');
 
@@ -765,6 +956,22 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         if (!fresh) throw new Error('Journal entry not found');
         if (fresh.status !== 'posted') throw new Error('Only posted entries can be reversed');
         if (fresh.reversedByEntryId && !item.partial) throw new Error('Entry already reversed');
+        // A slice-reversed accrual stays `posted` (with `reversedAmount` set and
+        // no `reversedByEntryId`), so the guard above does NOT catch it. A full
+        // mirror reversal on top of the slices already released would release
+        // the same value twice -- and it would also leave `reversedAmount` at
+        // its old value, so the entry would still look partially releasable to
+        // the invoice allocator. Refused; the remaining slice goes through the
+        // partial flow, which accumulates on this same document.
+        if (!item.partial) {
+          const alreadyReleased = journalReversedAmount(fresh);
+          if (alreadyReleased > 0.005) {
+            throw new Error(
+              `Entry has already been partially released (${alreadyReleased}). `
+              + 'Reverse the remaining slices through the partial release flow instead of a full reversal.',
+            );
+          }
+        }
         const period = periods[i];
         if (!period) throw new Error('No open fiscal period for reversal');
         // Cumulative release state, read INSIDE the transaction. Two invoices
@@ -772,9 +979,6 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         // forces one to retry against the other's committed `reversedAmount` —
         // the cap cannot be exceeded by a stale pre-transaction read.
         const reversedSoFar = item.partial ? journalReversedAmount(fresh) : 0;
-        const remainingNow = item.partial
-          ? journalRemainingAmount(fresh)
-          : 0;
         // Caller-supplied lines (proportional/partial reversal) win; otherwise
         // the historical full mirror of the original.
         const lines: JournalLine[] = item.reversalLines ?? fresh.lines.map((l, idx) => ({
@@ -803,7 +1007,6 @@ export class JournalService extends BaseEntityService<JournalEntry> {
           reason: item.reason,
           partial: item.partial === true,
           reversedSoFar,
-          remainingNow,
           productRelease: item.productRelease,
         };
       }),
@@ -820,6 +1023,9 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     // Resolve accounts for all affected balances (union of line accountIds).
     const accountIds = [...new Set(groups.flatMap((g) => g.lines.map((l) => l.accountId)))];
     const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
+
+    // Validate all accounts are valid posting accounts before balance upsert.
+    await resolvePostingAccounts(accountIds, (id) => accountingService.getById(id), 'journal reversal');
 
     // Single balance upsert — reads every balance doc, then writes all of
     // them. All txn reads are now complete.
@@ -853,6 +1059,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
       };
       ctx.set(ref, docData);
 
+      let afterState: Record<string, unknown> = { status: 'reversed', reversedByEntryId: ref.id };
       if (r.partial) {
         // Slice release: accumulate, and close the original ONLY once the
         // cumulative reaches its total. `reversedByEntryId` therefore keeps its
@@ -862,6 +1069,9 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         const sliceValue = docData.totalDebit;
         const cumulative = Math.round((r.reversedSoFar + sliceValue) * 100) / 100;
         const fullyReversed = cumulative >= journalEntryTotal(r.original) - 0.005;
+        afterState = fullyReversed
+          ? { status: 'reversed', reversedByEntryId: ref.id, reversedAmount: cumulative }
+          : { status: 'posted', reversedAmount: cumulative };
         ctx.update(r.ref, {
           reversedAmount: cumulative,
           ...(r.productRelease ? { productRelease: r.productRelease } : {}),
@@ -899,7 +1109,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         // G10: before = original status read in-transaction; after = values
         // written to the original (additive only).
         before: { status: r.original.status },
-        after: { status: 'reversed', reversedByEntryId: ref.id },
+        after: afterState,
       });
 
       created.push({ id: ref.id, ...docData } as JournalEntry);

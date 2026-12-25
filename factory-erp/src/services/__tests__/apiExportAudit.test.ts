@@ -157,10 +157,22 @@ describe('parseExportAuditRequest', () => {
         rowCount: 12,
         sha256: validBody.sha256,
         generatedAt: validBody.generatedAt,
+        exportId: null,
         companyName: validBody.companyName,
         companyTaxId: validBody.companyTaxId,
       },
     });
+  });
+
+  it('records the printed export id when the client sends one', () => {
+    const result = parseExportAuditRequest({ ...validBody, exportId: 'EXP-20261223-QJT788' });
+    expect(result).toMatchObject({ ok: true, value: { exportId: 'EXP-20261223-QJT788' } });
+  });
+
+  it('rejects an export id that is not a machine token', () => {
+    for (const exportId of ['EXP 2026', '../../etc', 'EXP/2026', 'x'.repeat(65), '']) {
+      expect(parseExportAuditRequest({ ...validBody, exportId })).toMatchObject({ ok: false });
+    }
   });
 
   it('rejects a payload without a real SHA-256, because the printed claim depends on it', () => {
@@ -189,6 +201,30 @@ describe('parseExportAuditRequest', () => {
     expect(parseExportAuditRequest({ ...validBody, reportCode: '../../etc/passwd' })).toMatchObject({ ok: false });
     expect(parseExportAuditRequest({ ...validBody, companyTaxId: 'a b' })).toMatchObject({ ok: false });
   });
+
+  /*
+    The client half of this contract lives in DocPrintDialog: a print that has
+    no machine code must send `reportCode: null`, never its Arabic title. These
+    two tests pin both ends -- a fabricated title is refused, and a genuinely
+    absent code is accepted and still produces an attributable audit row.
+  */
+  it('refuses a fabricated Arabic title used as a machine report code', () => {
+    // The exact regression: DocPrintDialog defaulted `reportCode` to the
+    // document title, so every sales-order / delivery / tax-invoice print was
+    // rejected here with 400 and the print lost its QR + hash.
+    expect(parseExportAuditRequest({ ...validBody, reportCode: 'أمر بيع' })).toEqual({
+      ok: false,
+      error: 'Invalid report code',
+    });
+    expect(parseExportAuditRequest({ ...validBody, reportCode: 'sales order' })).toMatchObject({ ok: false });
+  });
+
+  it('accepts an absent report code -- a document need not carry a machine code', () => {
+    for (const reportCode of [null, undefined]) {
+      const result = parseExportAuditRequest({ ...validBody, reportCode });
+      expect(result).toMatchObject({ ok: true, value: { reportCode: null } });
+    }
+  });
 });
 
 describe('POST /api/exports/record', () => {
@@ -204,6 +240,15 @@ describe('POST /api/exports/record', () => {
       resourceId: 'stock-levels-report',
       userId: 'uid-actor',
       details: { reportName: validBody.reportName, exportFormat: 'csv', rowCount: 12, sha256: validBody.sha256 },
+    });
+  });
+
+  it('stores the export id in the audit details so a scanned QR can be looked up', async () => {
+    const captured = await invoke(recordHandler, { ...validBody, exportId: 'EXP-20261223-QJT788' });
+
+    expect(captured.status).toBe(201);
+    expect(store.auditWrites[0]?.data).toMatchObject({
+      details: { exportId: 'EXP-20261223-QJT788', sha256: validBody.sha256 },
     });
   });
 
@@ -229,6 +274,28 @@ describe('POST /api/exports/record', () => {
 
     expect(captured.status).toBe(500);
     expect(captured.body).toMatchObject({ error: 'Failed to record the export audit entry' });
+    expect(store.auditWrites).toHaveLength(0);
+  });
+
+  it('records a print that carried no machine code, keyed off the report name', async () => {
+    const captured = await invoke(recordHandler, { ...validBody, reportCode: null, exportFormat: 'print' });
+
+    expect(captured.status).toBe(201);
+    expect(store.auditWrites).toHaveLength(1);
+    // `resourceId: reportCode ?? reportName` -- the row stays attributable and
+    // cross-referenceable even with no code.
+    expect(store.auditWrites[0]?.data).toMatchObject({
+      action: 'export',
+      resourceId: validBody.reportName,
+      details: { reportName: validBody.reportName, exportFormat: 'print' },
+    });
+  });
+
+  it('refuses a fabricated Arabic report code rather than logging an unusable key', async () => {
+    const captured = await invoke(recordHandler, { ...validBody, reportCode: 'أمر بيع' });
+
+    expect(captured.status).toBe(400);
+    expect(captured.body).toMatchObject({ error: 'Invalid report code' });
     expect(store.auditWrites).toHaveLength(0);
   });
 });

@@ -72,9 +72,12 @@ function randomSuffix(length = 6): string {
 
 /** `EXP-20260924-X7QK2M` — unique per produced document. */
 export function newExportId(now: Date = new Date()): string {
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
+  // UTC, matching `generatedAt` (an ISO UTC instant). With local components the
+  // id could name the next/previous day whenever the local date differs from
+  // UTC, so the id and the timestamp recorded next to it disagreed.
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(now.getUTCDate()).padStart(2, '0');
   return `EXP-${y}${m}${d}-${randomSuffix()}`;
 }
 
@@ -257,6 +260,9 @@ async function postExportAudit(
         rowCount: input.rowCount,
         sha256: v.sha256,
         generatedAt: v.generatedAt,
+        // The printed QR carries this id; storing it is what lets a scanned
+        // document be found in the trail by the id on the paper.
+        exportId: v.exportId,
         companyName: v.company?.name ?? null,
         companyTaxId: v.company?.taxId ?? null,
       }),

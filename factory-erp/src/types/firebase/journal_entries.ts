@@ -166,6 +166,27 @@ export interface JournalEntryUpdate {
   lines?: Omit<JournalLine, 'id'>[];
 }
 
+/**
+ * One row of an opening-balance grid.
+ *
+ * `amount` is SIGNED and single-sided, which is how an accountant states an
+ * opening balance: one figure per account, positive = debit (مدين), negative =
+ * credit (دائن). `JournalService.createOpeningDraft` expands each row into
+ * exactly one journal line, so a row can never carry a debit AND a credit.
+ */
+export interface OpeningEntryLine {
+  accountId: string;
+  /** Signed: positive = debit, negative = credit. Zero rows are discarded. */
+  amount: number;
+}
+
+/** Data needed to open the books with an opening-balance entry. */
+export interface OpeningEntryCreate {
+  entryDate: Date;
+  description: string;
+  lines: OpeningEntryLine[];
+}
+
 /** Result of posting a journal entry. */
 export interface JournalEntryPostResult {
   entry: JournalEntry;

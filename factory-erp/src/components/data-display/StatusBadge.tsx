@@ -68,6 +68,17 @@ const statusVariants: Record<string, string> = {
   periodic: 'bg-sky-100 text-sky-800 dark:bg-sky-900/30 dark:text-sky-400',
   customer_return: 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400',
   processing: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
+  // MRP run / disposition / planned-order states. Added with their labels: they
+  // were absent here too, so these rendered on the grey `inactive` fallback —
+  // a running plan looked switched off, and a fulfilled requirement looked
+  // ignored.
+  running: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
+  planned: 'bg-sky-100 text-sky-800 dark:bg-sky-900/30 dark:text-sky-400',
+  ordered: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400',
+  fulfilled: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400',
+  ignored: 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-400',
+  converted_to_pr: 'bg-violet-100 text-violet-800 dark:bg-violet-900/30 dark:text-violet-400',
+  converted_to_production: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400',
   production: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400',
   inspection: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400',
   audit: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400',

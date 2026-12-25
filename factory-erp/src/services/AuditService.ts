@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { COLLECTIONS } from '../constants/collections';
+import { sanitizeAuditMetadata } from './auditRedaction';
 import type { AuditLog } from '../types/firebase/audit_logs';
 
 const COLLECTION = COLLECTIONS.AUDIT_LOGS;
@@ -85,6 +86,10 @@ export class AuditService {
   }): Promise<void> {
     await addDoc(collection(db, COLLECTION), {
       ...entry,
+      // `addDoc` is a plain `set`: a FieldValue sentinel in the details (e.g.
+      // `deleteField()` from a form clearing an optional field) would be
+      // rejected and lose the audit entry. See sanitizeAuditMetadata.
+      details: sanitizeAuditMetadata(entry.details),
       timestamp: serverTimestamp(),
     });
   }

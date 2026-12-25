@@ -60,14 +60,14 @@ function renderForm() {
  * (waste-INCLUSIVE) is unchanged, only the numeral system is explicit.
  */
 function shownTotal(): string {
-  const totalLabel = screen.getByText('إجمالي القائمة (يشمل نسبة الهدر)');
+  const totalLabel = screen.getByText('إجمالي القائمة لكل وحدة (يشمل نسبة الهدر)');
   return totalLabel.parentElement!.querySelector('bdi')!.textContent!;
 }
 
 describe('BomForm total', () => {
   test('includes the waste percentage, matching the stored total', async () => {
     renderForm();
-    await waitFor(() => expect(screen.getByText('إجمالي القائمة (يشمل نسبة الهدر)')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('إجمالي القائمة لكل وحدة (يشمل نسبة الهدر)')).toBeInTheDocument());
     // 10 × 5 × 1.1 = 55, plus 3 × 2 = 6 → 61
     expect(shownTotal()).toBe(fmtCurrency(61));
   });
@@ -87,13 +87,13 @@ describe('BomForm total', () => {
         }
       />,
     );
-    await waitFor(() => expect(screen.getByText('إجمالي القائمة (يشمل نسبة الهدر)')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('إجمالي القائمة لكل وحدة (يشمل نسبة الهدر)')).toBeInTheDocument());
     expect(shownTotal()).toBe(fmtCurrency(10));
   });
 
   test('recomputes when a waste percentage is edited', async () => {
     renderForm();
-    await waitFor(() => expect(screen.getByText('إجمالي القائمة (يشمل نسبة الهدر)')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('إجمالي القائمة لكل وحدة (يشمل نسبة الهدر)')).toBeInTheDocument());
 
     const wasteInputs = screen.getAllByLabelText('نسبة الهدر %');
     fireEvent.change(wasteInputs[0]!, { target: { value: '100' } });
@@ -103,7 +103,7 @@ describe('BomForm total', () => {
 
   test('shows the same per-line waste-inclusive figure it sums', async () => {
     renderForm();
-    await waitFor(() => expect(screen.getByText('إجمالي القائمة (يشمل نسبة الهدر)')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('إجمالي القائمة لكل وحدة (يشمل نسبة الهدر)')).toBeInTheDocument());
     // First line: 10 × 5 × 1.1 = 55
     const lineCaptions = screen.getAllByText(/^إجمالي السطر:/);
     expect(lineCaptions[0]).toHaveTextContent(`إجمالي السطر: ${fmtCurrency(55)}`);

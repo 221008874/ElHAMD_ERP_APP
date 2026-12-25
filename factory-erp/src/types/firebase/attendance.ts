@@ -45,6 +45,19 @@ export function dateFromKey(key: string): Date {
   return new Date(year ?? 1970, (month ?? 1) - 1, day ?? 1);
 }
 
+/**
+ * Whether a calendar day is a working day for this factory: Sunday–Thursday.
+ *
+ * Mirrors the week `workingDaysInPeriod` (payroll_runs) counts, and exists so
+ * "missed attendance" never flags a Friday or Saturday. A day that was saved
+ * as a `holiday` on a weekend is simply a saved day.
+ */
+export function isWorkingDay(date: Date): boolean {
+  const weekday = date.getDay();
+  // 5 and 6 are Friday and Saturday.
+  return weekday !== 5 && weekday !== 6;
+}
+
 export interface EmployeeAttendance extends Timestamps {
   id: string;
   employeeId: string;

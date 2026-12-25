@@ -11,6 +11,8 @@ const { requirePermission, requireAllPermissions, getSettings } = vi.hoisted(() 
     defaultPayrollExpenseAccountId: 'acc-salary-expense',
     defaultPayrollPayableAccountId: 'acc-payroll-payable',
     defaultPayrollBenefitsExpenseAccountId: 'acc-benefits',
+    defaultCashAccountId: 'acc-cash',
+    defaultBankAccountId: 'acc-bank',
   })),
 }));
 
@@ -29,10 +31,52 @@ let resolveEntryResult: unknown = { currency: 'SAR', lines: [] };
 const resolveEntryCalls: unknown[] = [];
 const upsertCalls: unknown[] = [];
 const committed: Record<string, unknown> = {};
+/** Refs passed to ctx.delete, so a delete can be asserted (and its absence). */
+const deletedRefs: string[] = [];
+/** Journal entry status by id, for the settlement reversal guard. */
+const journalEntryStatus: Record<string, string> = {};
+/** Journal documents written through the context (not merged into `committed`). */
+const journalWrites: Array<{ ref: string; data: Record<string, unknown> }> = [];
+/** Every document-number prefix requested, so allocation-on-failure is testable. */
+const numberCalls: string[] = [];
+/** Period claim documents, keyed by period. */
+const periodClaims: Record<string, Record<string, unknown>> = {};
+/**
+ * When set, the IN-TRANSACTION read of the run returns this instead of
+ * `committed` — simulating a concurrent writer that changed the run between
+ * `getById` and the transaction.
+ */
+let txnRunOverride: Record<string, unknown> | null = null;
+/** Roster returned by the mocked EmployeesService (mutated per test). */
+let eligibleEmployees: Array<Record<string, unknown>> = [
+  { id: 'EMP-0001', code: 'EMP-0001', fullName: 'أحمد', status: 'active', salary: { basic: 6000, housingAllowance: 1000 }, isActive: true },
+];
+/** Attendance rows returned by the mocked AttendanceService (mutated per test). */
+let attendanceRows: Array<Record<string, unknown>> = [
+  { id: 'EMP-0001_2026-01-05', employeeId: 'EMP-0001', date: '2026-01-05', status: 'absent' },
+  { id: 'EMP-0001_2026-01-06', employeeId: 'EMP-0001', date: '2026-01-06', status: 'absent' },
+  { id: 'EMP-0001_2026-01-07', employeeId: 'EMP-0001', date: '2026-01-07', status: 'present' },
+];
 
 vi.mock('../AccountingService', () => ({
   accountingSettingsService: { getSettings },
-  accountingService: { getById: async (id: string) => ({ id, code: id, name: id }) },
+  // A complete posting account: resolvePostingAccounts refuses stubs missing
+  // allowPosting / isActive, which are required on every real chart-of-accounts doc.
+  accountingService: {
+    getById: async (id: string) => ({
+      id,
+      code: id,
+      name: id,
+      isGroup: false,
+      allowPosting: true,
+      isActive: true,
+      accountType: id.includes('bank') || id.includes('cash')
+        ? 'asset'
+        : id.includes('payable')
+          ? 'liability'
+          : 'expense',
+    }),
+  },
 }));
 
 vi.mock('../AccountBalanceService', () => ({
@@ -51,7 +95,12 @@ vi.mock('../FiscalPeriodService', () => ({
 }));
 
 vi.mock('../DocumentNumberService', () => ({
-  documentNumberService: { next: async () => 'PR-000001' },
+  documentNumberService: {
+    next: async (prefix: string) => {
+      numberCalls.push(prefix);
+      return `${prefix}-000001`;
+    },
+  },
 }));
 
 vi.mock('../AccountingEventHandler', () => ({
@@ -67,19 +116,19 @@ vi.mock('../employees', () => ({}));
 
 vi.mock('../EmployeesService', () => ({
   employeesService: {
-    listPayrollEligible: async () => [
-      { id: 'EMP-0001', code: 'EMP-0001', fullName: 'أحمد', status: 'active', salary: { basic: 6000, housingAllowance: 1000 }, isActive: true },
-    ],
+    listPayrollEligible: async () => eligibleEmployees,
   },
 }));
 
 vi.mock('../AttendanceService', () => ({
   attendanceService: {
-    listForRange: async () => [
-      { id: 'EMP-0001_2026-01-05', employeeId: 'EMP-0001', date: '2026-01-05', status: 'absent' },
-      { id: 'EMP-0001_2026-01-06', employeeId: 'EMP-0001', date: '2026-01-06', status: 'absent' },
-      { id: 'EMP-0001_2026-01-07', employeeId: 'EMP-0001', date: '2026-01-07', status: 'present' },
-    ],
+    listForRange: async () => attendanceRows,
+  },
+}));
+
+vi.mock('../JournalService', () => ({
+  journalService: {
+    getById: async (id: string) => ({ id, status: journalEntryStatus[id] ?? 'posted' }),
   },
 }));
 
@@ -111,11 +160,44 @@ vi.mock('../TransactionContext', () => ({
     const ctx = {
       userId: 'approver-1',
       userEmail: 'approver@e.com',
-      docRef: (...parts: string[]) => `payroll_runs/${parts[1]}`,
+      docRef: (...parts: string[]) => `${parts[0]}/${parts[1]}`,
       collectionRef: (name: string) => name,
-      get: async () => ({ exists: () => true, id: 'run-1', data: () => committed }),
-      set: (ref: string, data: Record<string, unknown>) => { journalLines.length = 0; Object.assign(committed, { ref, ...data }); },
-      update: (_ref: string, data: Record<string, unknown>) => { Object.assign(committed, data); },
+      get: async (ref: string) => {
+        if (ref.startsWith('payroll_period_claims/')) {
+          const id = ref.split('/')[1]!;
+          const data = periodClaims[id];
+          return { exists: () => data !== undefined, id, data: () => data };
+        }
+        if (ref.startsWith('journal_entries/')) {
+          const id = ref.split('/')[1]!;
+          const status = journalEntryStatus[id] ?? 'posted';
+          return { exists: () => true, id, data: () => ({ status }) };
+        }
+        const data = txnRunOverride ?? committed;
+        return { exists: () => true, id: 'run-1', data: () => data };
+      },
+      set: (ref: string, data: Record<string, unknown>) => {
+        if (ref.startsWith('payroll_period_claims/')) {
+          periodClaims[ref.split('/')[1]!] = { ...data };
+          return;
+        }
+        if (ref.includes('journal_entries')) {
+          journalWrites.push({ ref, data });
+          return;
+        }
+        journalLines.length = 0;
+        Object.assign(committed, { ref, ...data });
+      },
+      update: (ref: string, data: Record<string, unknown>) => {
+        if (ref.startsWith('payroll_period_claims/')) {
+          Object.assign(periodClaims[ref.split('/')[1]!]!, data);
+          return;
+        }
+        Object.assign(committed, data);
+      },
+      delete: (ref: string) => {
+        deletedRefs.push(ref);
+      },
       addAuditEntry: () => undefined,
     };
     return options.operation(ctx);
@@ -174,11 +256,14 @@ describe('computePayslip', () => {
     expect(slip.netPay).toBe(round2(7500 - slip.employeeInsurance));
   });
 
-  // Same rounding-order note as the absence test: the daily rate is rounded to
-  // 2dp first, then multiplied by hours and the multiplier.
+  // Same rounding-order note as the absence test, plus the hourly basis: the
+  // daily rate is rounded to 2dp, divided by the standard 8-hour shift, rounded
+  // again, then multiplied by HOURS and the multiplier. Overtime is recorded in
+  // hours, so multiplying the daily rate directly would pay a full day per hour.
   it('adds overtime pay at the configured multiplier', () => {
     const slip = computePayslip({ ...base, overtimeHours: 10, overtimeMultiplier: 1.5 });
-    expect(slip.overtimePay).toBe(round2(round2(6000 / 22) * 10 * 1.5));
+    const hourlyRate = round2(round2(6000 / 22) / 8);
+    expect(slip.overtimePay).toBe(round2(hourlyRate * 10 * 1.5));
     expect(slip.grossPay).toBe(7500 + slip.overtimePay);
   });
 
@@ -210,7 +295,7 @@ describe('computePayslip', () => {
 
 describe('sumPayslips', () => {
   const slip = (net: number, gross: number, employeeInsurance = 0, employerInsurance = 0) => ({
-    id: 'x', runId: 'r', employeeId: 'e', employeeCode: 'E', employeeName: 'N',
+    id: 'x', employeeId: 'e', employeeCode: 'E', employeeName: 'N',
     basic: gross, housingAllowance: 0, transportAllowance: 0, otherAllowances: 0,
     gross, grossPay: gross, overtimePay: 0, absenceDeduction: 0, daysAbsent: 0,
     employeeInsurance, employerInsurance, otherDeduction: 0, otherAddition: 0,
@@ -227,6 +312,24 @@ describe('sumPayslips', () => {
     expect(totals.employeeInsuranceTotal).toBe(300);
     expect(totals.employerInsuranceTotal).toBe(270);
     expect(totals.netTotal).toBe(3000);
+  });
+
+  // The displayed totals must reconcile: gross is already net of absence, so an
+  // absence amount in `deductionTotal` would be counted twice and the summary
+  // would silently disagree with the payslips.
+  it('reconciles gross - withheld + additions to net', () => {
+    const totals = sumPayslips([
+      {
+        ...slip(1080, 1200, 100),
+        otherDeduction: 50,
+        otherAddition: 30,
+        absenceDeduction: 70,
+      },
+    ]);
+    expect(totals.deductionTotal).toBe(150);
+    expect(totals.additionTotal).toBe(30);
+    expect(totals.absenceTotal).toBe(70);
+    expect(totals.grossTotal - totals.deductionTotal + (totals.additionTotal ?? 0)).toBe(totals.netTotal);
   });
 });
 
@@ -251,13 +354,26 @@ describe('PayrollService.approveRun', () => {
     requireAllPermissions.mockClear();
     resolveEntryCalls.length = 0;
     upsertCalls.length = 0;
+    txnRunOverride = null;
+    for (const key of Object.keys(periodClaims)) delete periodClaims[key];
+    for (const key of Object.keys(journalEntryStatus)) delete journalEntryStatus[key];
+    journalWrites.length = 0;
     for (const key of Object.keys(committed)) delete committed[key];
     Object.assign(committed, {
       status: 'draft',
       runNumber: 'PR-000001',
       period: '2026-01',
       payDate: new Date(2026, 0, 31),
-      payslips: [{ id: 'p1', netPay: 1000 }],
+      payslips: [{
+        id: 'p1',
+        employeeCode: 'EMP-0001',
+        employeeName: 'أحمد',
+        netPay: 1000,
+        employeeInsurance: 100,
+        // The account this employee's gross is charged to. Snapshotted onto the
+        // payslip at draft time, so it is present on every approval path.
+        payrollExpenseAccountId: 'acc-salary-expense',
+      }],
       totals: { employeeCount: 1, netTotal: 1000, grossTotal: 1200, employeeInsuranceTotal: 100, employerInsuranceTotal: 90 },
       currency: 'SAR',
     });
@@ -292,7 +408,82 @@ describe('PayrollService.approveRun', () => {
 
   it('refuses when the payroll accounts are not configured', async () => {
     getSettings.mockResolvedValueOnce({ currency: 'SAR', autoPostEnabled: true });
-    await expect(PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com')).rejects.toThrow('حساب مصروف الرواتب');
+    await expect(PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com')).rejects.toThrow('حساب الرواتب المستحقة');
+  });
+
+  // The salary-expense account is no longer a company-wide setting, so it is NOT
+  // part of this gate. What IS required is that every payslip names an account.
+  // Falling back to a global default for the unassigned ones would re-introduce
+  // exactly the mis-booking this feature removes: whichever group did not match
+  // the default would silently land in the wrong expense account, and it would
+  // surface months later as an unexplained variance rather than as a refusal.
+  it('refuses a run whose employees have no salary account, naming them', async () => {
+    committed.payslips = [
+      { ...committed.payslips[0], payrollExpenseAccountId: undefined, employeeName: 'سالم' },
+    ];
+    await expect(PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com'))
+      .rejects.toThrow('سالم');
+    expect(resolveEntryCalls).toHaveLength(0);
+    expect(committed.status).toBe('draft');
+  });
+
+  it('passes the per-account expense split to the line builder', async () => {
+    await PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com');
+    // One account in the fixture run, so the split is a single bucket equal to
+    // `netPay + employeeInsurance` — the same gross the single-line version
+    // posted, which is why the ledger's bottom line does not move.
+    expect(resolveEntryCalls[0]).toMatchObject({
+      data: { expenseByAccount: [{ accountId: 'acc-salary-expense', amount: 1100 }] },
+    });
+  });
+
+  it('groups a mixed workforce into one bucket per salary account', async () => {
+    // The scenario this feature exists for: three direct-labour employees on the
+    // manufacturing account and two administrative ones on the operating account.
+    // Each employee's gross (netPay + their own withheld insurance) is summed
+    // into its own account, so the run posts 2 expense debits, not 5.
+    committed.payslips = [
+      { id: 'p1', employeeCode: 'EMP-0001', employeeName: 'أحمد', netPay: 1000, employeeInsurance: 100, payrollExpenseAccountId: 'acc-manufacturing' },
+      { id: 'p2', employeeCode: 'EMP-0002', employeeName: 'سالم', netPay: 2000, employeeInsurance: 200, payrollExpenseAccountId: 'acc-manufacturing' },
+      { id: 'p3', employeeCode: 'EMP-0003', employeeName: 'خالد', netPay: 3000, employeeInsurance: 300, payrollExpenseAccountId: 'acc-manufacturing' },
+      { id: 'p4', employeeCode: 'EMP-0004', employeeName: 'نورة', netPay: 4000, employeeInsurance: 0, payrollExpenseAccountId: 'acc-operational' },
+      { id: 'p5', employeeCode: 'EMP-0005', employeeName: 'ليلى', netPay: 5000, employeeInsurance: 0, payrollExpenseAccountId: 'acc-operational' },
+    ];
+    committed.totals = {
+      employeeCount: 5,
+      netTotal: 15000,
+      grossTotal: 18100,
+      employeeInsuranceTotal: 600,
+      employerInsuranceTotal: 90,
+    };
+
+    await PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com');
+
+    const split = (resolveEntryCalls[0] as { data: { expenseByAccount: Array<{ accountId: string; amount: number }> } })
+      .data.expenseByAccount;
+    // 1100 + 2200 + 3300 = 6600 manufacturing; 4000 + 5000 = 9000 operational.
+    expect([...split].sort((a, b) => a.accountId.localeCompare(b.accountId))).toEqual([
+      { accountId: 'acc-manufacturing', amount: 6600 },
+      { accountId: 'acc-operational', amount: 9000 },
+    ]);
+    // The invariant that makes the split safe: it re-partitions the gross, it
+    // never changes it. `netTotal + employeeInsuranceTotal` is unchanged.
+    const splitTotal = split.reduce((sum, s) => sum + s.amount, 0);
+    expect(splitTotal).toBe(committed.totals.netTotal + committed.totals.employeeInsuranceTotal);
+    expect(committed.status).toBe('approved');
+  });
+
+  it('ignores a zero-amount account bucket', async () => {
+    // An employee whose net AND withheld both round to zero contributes nothing;
+    // writing a 0-debit row would only add noise to the entry.
+    committed.payslips = [
+      { id: 'p1', employeeCode: 'EMP-0001', employeeName: 'صفر', netPay: 0, employeeInsurance: 0, payrollExpenseAccountId: 'acc-operational' },
+      { id: 'p2', employeeCode: 'EMP-0002', employeeName: 'أحمد', netPay: 1000, employeeInsurance: 100, payrollExpenseAccountId: 'acc-salary-expense' },
+    ];
+    committed.totals = { ...committed.totals, netTotal: 1000 };
+    await PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com');
+    expect((resolveEntryCalls[0] as { data: { expenseByAccount: unknown[] } }).data.expenseByAccount)
+      .toEqual([{ accountId: 'acc-salary-expense', amount: 1100 }]);
   });
 
   // The employer share is a THIRD account. The fixture run carries
@@ -393,7 +584,165 @@ expect(committed.status).toBe('approved');
       expect(committed.postedEntryId).toBe(entryId);
       expect(committed.approvedBy).toBe('approver-1');
     });
+
+  // The journal lines are built from the pre-transaction snapshot. A concurrent
+  // writer that changes the payslips between that read and the transaction must
+  // abort the approval, not approve a stale calculation.
+  it('refuses when the run changed between the read and the transaction', async () => {
+    txnRunOverride = {
+      ...committed,
+      payslips: [{ ...(committed.payslips as Array<Record<string, unknown>>)[0], netPay: 9999 }],
+    };
+    await expect(PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com'))
+      .rejects.toThrow('تم تعديل كشف الرواتب أثناء الاعتماد');
+    expect(committed.status).toBe('draft');
+    expect(upsertCalls).toHaveLength(0);
   });
+
+  // Two runs for one period approving concurrently used to both pass the
+  // non-transactional duplicate query. The claim document is read and written in
+  // the SAME transaction, so the second approver sees the first one's claim.
+  it('refuses when another run already claimed the period', async () => {
+    periodClaims['2026-01'] = { runId: 'other-run', runNumber: 'PR-000099' };
+    await expect(PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com'))
+      .rejects.toThrow('تم اعتماد كشف رواتب آخر للفترة 2026-01 مسبقاً');
+    expect(committed.status).toBe('draft');
+  });
+
+  it('writes the period claim in the same transaction as the approval', async () => {
+    await PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com');
+    expect(periodClaims['2026-01']).toMatchObject({
+      period: '2026-01',
+      runId: 'run-1',
+      runNumber: 'PR-000001',
+      approvedBy: 'approver-1',
+    });
+  });
+
+  // The ledger is single-currency: a payslip in another currency would be summed
+  // into the totals as if it were base currency.
+  it('refuses a payslip in a currency other than the ledger currency', async () => {
+    committed.payslips = [{ ...(committed.payslips as Array<Record<string, unknown>>)[0], currency: 'USD' }];
+    await expect(PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com'))
+      .rejects.toThrow('عملة غير عملة الدفتر');
+    expect(resolveEntryCalls).toHaveLength(0);
+  });
+
+  // Dimensions are stamped per LINE, so an account shared by two cost centres
+  // must produce two buckets; merging them would attribute a whole department's
+  // payroll to whichever centre happened to be first.
+  it('groups the expense split by cost centre as well as account', async () => {
+    committed.payslips = [
+      { id: 'p1', employeeCode: 'E1', employeeName: 'أ', netPay: 1000, employeeInsurance: 100, payrollExpenseAccountId: 'acc-exp', costCenterId: 'cc-a' },
+      { id: 'p2', employeeCode: 'E2', employeeName: 'ب', netPay: 2000, employeeInsurance: 200, payrollExpenseAccountId: 'acc-exp', costCenterId: 'cc-b' },
+      { id: 'p3', employeeCode: 'E3', employeeName: 'ج', netPay: 3000, employeeInsurance: 0, payrollExpenseAccountId: 'acc-exp', costCenterId: 'cc-a' },
+    ];
+    committed.totals = { ...committed.totals, employeeCount: 3, netTotal: 6000, employeeInsuranceTotal: 300 };
+    await PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com');
+    const split = (resolveEntryCalls[0] as { data: { expenseByAccount: Array<Record<string, unknown>> } })
+      .data.expenseByAccount;
+    expect(split).toEqual([
+      { accountId: 'acc-exp', costCenterId: 'cc-a', amount: 4100 },
+      { accountId: 'acc-exp', costCenterId: 'cc-b', amount: 2200 },
+    ]);
+  });
+  });
+
+describe('PayrollService.recomputeDraft', () => {
+  beforeEach(() => {
+    txnRunOverride = null;
+    for (const key of Object.keys(committed)) delete committed[key];
+    Object.assign(committed, {
+      status: 'draft',
+      runNumber: 'PR-000001',
+      period: '2026-01',
+      payDate: new Date(2026, 0, 31),
+      payslips: [{
+        id: 'PR-000001-EMP-0001',
+        employeeId: 'EMP-0001',
+        employeeCode: 'EMP-0001',
+        employeeName: 'أحمد',
+        grossPay: 7000,
+        employeeInsurance: 0,
+        netPay: 7000,
+        otherDeduction: 0,
+        otherAddition: 0,
+        currency: 'SAR',
+        // The snapshot that approval depends on. Recompute used to drop it.
+        payrollExpenseAccountId: 'acc-old-snapshot',
+      }],
+      totals: { employeeCount: 1, netTotal: 7000, grossTotal: 7000, employeeInsuranceTotal: 0, employerInsuranceTotal: 0 },
+      currency: 'SAR',
+      employeeInsuranceRate: 0,
+      employerInsuranceRate: 0,
+      absenceDeductionEnabled: false,
+      overtimeMultiplier: 0,
+    });
+    eligibleEmployees = [
+      { id: 'EMP-0001', code: 'EMP-0001', fullName: 'أحمد', status: 'active', salary: { basic: 6000, housingAllowance: 1000 }, isActive: true },
+      { id: 'EMP-0002', code: 'EMP-0002', fullName: 'سالم', status: 'active', salary: { basic: 4000 }, isActive: true },
+    ];
+    attendanceRows = [
+      { id: 'EMP-0001_2026-01-05', employeeId: 'EMP-0001', date: '2026-01-05', status: 'absent' },
+      { id: 'EMP-0001_2026-01-07', employeeId: 'EMP-0001', date: '2026-01-07', status: 'present', overtimeHours: 4 },
+    ];
+  });
+
+  it('keeps the salary-expense snapshot on existing payslips', async () => {
+    await PayrollService.getInstance().recomputeDraft('run-1', 'u', 'u@e.com');
+    const slips = committed.payslips as Array<Record<string, unknown>>;
+    expect(slips.find((s) => s.employeeId === 'EMP-0001')?.payrollExpenseAccountId).toBe('acc-old-snapshot');
+  });
+
+  it('adds a payslip for an employee hired since the draft', async () => {
+    await PayrollService.getInstance().recomputeDraft('run-1', 'u', 'u@e.com');
+    const slips = committed.payslips as Array<Record<string, unknown>>;
+    expect(slips.map((s) => s.employeeId).sort()).toEqual(['EMP-0001', 'EMP-0002']);
+    expect(slips.find((s) => s.employeeId === 'EMP-0002')?.id).toBe('PR-000001-EMP-0002');
+  });
+
+  it('drops an employee who is no longer payroll-eligible', async () => {
+    eligibleEmployees = eligibleEmployees.filter((e) => e.id !== 'EMP-0002');
+    await PayrollService.getInstance().recomputeDraft('run-1', 'u', 'u@e.com');
+    expect((committed.payslips as Array<Record<string, unknown>>).map((s) => s.employeeId)).toEqual(['EMP-0001']);
+  });
+});
+
+describe('PayrollService.deleteDraftRun', () => {
+  beforeEach(() => {
+    txnRunOverride = null;
+    deletedRefs.length = 0;
+    for (const key of Object.keys(committed)) delete committed[key];
+    Object.assign(committed, {
+      status: 'draft',
+      runNumber: 'PR-000001',
+      period: '2026-01',
+      currency: 'SAR',
+      totals: { netTotal: 7000 },
+    });
+  });
+
+  it('deletes a draft run', async () => {
+    await PayrollService.getInstance().deleteDraftRun('run-1', 'u', 'u@e.com');
+    expect(deletedRefs).toHaveLength(1);
+    expect(deletedRefs[0]).toContain('payroll_runs/run-1');
+  });
+
+  it('refuses to delete an approved run', async () => {
+    committed.status = 'approved';
+    await expect(PayrollService.getInstance().deleteDraftRun('run-1', 'u', 'u@e.com'))
+      .rejects.toThrow('لا يمكن حذف كشف رواتب معتمد');
+    expect(deletedRefs).toEqual([]);
+  });
+
+  it('re-reads the status inside the transaction, so a concurrent approval wins', async () => {
+    // The outside read still says draft; the transaction sees the approval.
+    txnRunOverride = { ...committed, status: 'approved' };
+    await expect(PayrollService.getInstance().deleteDraftRun('run-1', 'u', 'u@e.com'))
+      .rejects.toThrow('لا يمكن حذف كشف رواتب معتمد');
+    expect(deletedRefs).toEqual([]);
+  });
+});
 
   // ─────────────────────────────────────────────────────────────────────────
   // Schema parity: the document createDraft writes vs what the rules require.
@@ -424,6 +773,21 @@ expect(committed.status).toBe('approved');
 
     beforeEach(() => {
       for (const key of Object.keys(committed)) delete committed[key];
+      numberCalls.length = 0;
+      eligibleEmployees = [
+        { id: 'EMP-0001', code: 'EMP-0001', fullName: 'أحمد', status: 'active', salary: { basic: 6000, housingAllowance: 1000 }, isActive: true },
+      ];
+    });
+
+    it('does not consume a run number when the calculation is zero', async () => {
+      eligibleEmployees = [
+        { id: 'EMP-0001', code: 'EMP-0001', fullName: 'أحمد', status: 'active', salary: { basic: 0 }, isActive: true },
+      ];
+      await expect(PayrollService.getInstance().createDraft(
+        '2026-10', new Date(2026, 9, 3), 'u1', 'u1@example.com',
+      )).rejects.toThrow('صافي الرواتب صفر');
+      // The PR counter is allocated only after the run is known to be postable.
+      expect(numberCalls).not.toContain('PR');
     });
 
     it('writes every key the schema requires', async () => {
@@ -453,3 +817,87 @@ expect(committed.status).toBe('approved');
       expect('notes' in committed).toBe(false);
     });
   });
+
+describe('PayrollService.settleRun', () => {
+  beforeEach(() => {
+    requireAllPermissions.mockClear();
+    upsertCalls.length = 0;
+    journalWrites.length = 0;
+    for (const key of Object.keys(journalEntryStatus)) delete journalEntryStatus[key];
+    for (const key of Object.keys(committed)) delete committed[key];
+    Object.assign(committed, {
+      status: 'approved',
+      runNumber: 'PR-000001',
+      period: '2026-01',
+      payDate: new Date(2026, 0, 31),
+      currency: 'SAR',
+      totals: {
+        employeeCount: 1, netTotal: 1000, grossTotal: 1100,
+        employeeInsuranceTotal: 100, employerInsuranceTotal: 0,
+        deductionTotal: 100,
+      },
+      payslips: [{
+        id: 'p1', employeeId: 'EMP-0001', employeeCode: 'EMP-0001', employeeName: 'أحمد',
+        netPay: 1000, employeeInsurance: 100, payrollExpenseAccountId: 'acc-salary-expense',
+      }],
+      postedEntryId: 'je-1',
+      entryNumber: 'JE-000001',
+      payableAmount: 1100,
+    });
+  });
+
+  it('requires hr:approve plus both accounting authorities', async () => {
+    await PayrollService.getInstance().settleRun('run-1', 'bank', new Date(2026, 1, 1), 'u', 'u@e.com');
+    expect(requireAllPermissions).toHaveBeenCalledWith(['hr:approve', 'accounting:write', 'accounting:post']);
+  });
+
+  it('refuses a run that is not approved', async () => {
+    committed.status = 'draft';
+    await expect(PayrollService.getInstance().settleRun('run-1', 'bank', new Date(2026, 1, 1), 'u', 'u@e.com'))
+      .rejects.toThrow('غير معتمد');
+    expect(journalWrites).toHaveLength(0);
+  });
+
+  it('refuses a run that was already paid', async () => {
+    committed.paymentEntryId = 'je-pay';
+    await expect(PayrollService.getInstance().settleRun('run-1', 'bank', new Date(2026, 1, 1), 'u', 'u@e.com'))
+      .rejects.toThrow('مسبقاً');
+    expect(journalWrites).toHaveLength(0);
+  });
+
+  it('refuses when the payment account is not configured', async () => {
+    getSettings.mockResolvedValueOnce({
+      currency: 'SAR', autoPostEnabled: true, defaultPayrollPayableAccountId: 'acc-payroll-payable',
+    });
+    await expect(PayrollService.getInstance().settleRun('run-1', 'bank', new Date(2026, 1, 1), 'u', 'u@e.com'))
+      .rejects.toThrow('حساب البنك');
+  });
+
+  // A reversal restores the liability: paying the run afterwards would create a
+  // debit balance on the payable.
+  it('refuses when the payroll journal entry was reversed', async () => {
+    journalEntryStatus['je-1'] = 'reversed';
+    await expect(PayrollService.getInstance().settleRun('run-1', 'bank', new Date(2026, 1, 1), 'u', 'u@e.com'))
+      .rejects.toThrow('معكوس');
+    expect(journalWrites).toHaveLength(0);
+  });
+
+  it('posts the disbursement and stamps the run as paid', async () => {
+    await PayrollService.getInstance().settleRun('run-1', 'bank', new Date(2026, 1, 1), 'u', 'u@e.com');
+
+    const journal = journalWrites[0]?.data as Record<string, unknown>;
+    expect(journal.sourceDocumentType).toBe('payroll_payment');
+    expect(journal.currency).toBe('SAR');
+    const lines = journal.lines as Array<{ accountId: string; debit: number; credit: number }>;
+    expect(lines.find((l) => l.accountId === 'acc-payroll-payable')?.debit).toBe(1100);
+    expect(lines.find((l) => l.accountId === 'acc-bank')?.credit).toBe(1100);
+    expect(lines.reduce((s, l) => s + l.debit, 0)).toBe(lines.reduce((s, l) => s + l.credit, 0));
+
+    expect(committed.paymentEntryNumber).toBe('JE-000001');
+    expect(committed.paymentMethod).toBe('bank');
+    expect(committed.paymentAccountId).toBe('acc-bank');
+    // Settlement is a post-approval event; it must not change the run's status.
+    expect(committed.status).toBe('approved');
+    expect(upsertCalls).toHaveLength(1);
+  });
+});

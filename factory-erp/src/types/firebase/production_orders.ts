@@ -1,13 +1,61 @@
 import type { Timestamp } from 'firebase/firestore';
-import type { Timestamps, OrderStatus } from './common';
+import type { Timestamps, ProductionOrderStatus } from './common';
 import type { BusinessDocumentAudit } from './business_document';
+import type { BomItem } from './boms';
+import type { LotComponentLine } from './production_lots';
+
+/**
+ * The order's frozen copy of its BOM, taken at CREATION.
+ *
+ * Cost authority. `bomId` alone was not enough: the BOM document is mutable in
+ * place (`BomRevisionService.approveRevision` overwrites `items`/`totalCost`), so
+ * an order that stored only the id had its cost silently rewritten whenever the
+ * formula changed — or whenever a component's `Product.costPrice` moved, which
+ * the previous costing policy consulted on every completion.
+ *
+ * Mirrors the existing routing snapshots (`expectedMaterialCost` and friends,
+ * `ProductionService.createProductionOrder`) and the stage timing snapshot
+ * (`plannedSetupTimeMinutes`). It is written in the same creation batch, so there
+ * is no second write site to keep in sync.
+ *
+ * IMMUTABLE once written. `firestore.rules` blocks any later change, so a
+ * completed or in-flight order always costs what it cost when it was raised.
+ * Absent on orders created before the migration; see the in-flight backfill.
+ */
+export interface ProductionOrderBomSnapshot {
+  bomId: string;
+  bomName: string;
+  bomVersion: string;
+  /** Complete frozen BOM lines, including each `unitCost`. */
+  items: BomItem[];
+  /** BOM total cost at snapshot time — the same figure the cost sheet shows. */
+  totalCost: number;
+  snapshottedAt: Timestamp;
+}
 
 export interface ProductionOrder extends Timestamps, BusinessDocumentAudit {
   id: string;
   orderNumber: string;
   productId: string;
   bomId: string;
+  /** Frozen BOM cost basis. Absent only on pre-migration orders. */
+  bomSnapshot?: ProductionOrderBomSnapshot;
   routingId?: string;
+  /**
+   * تشغيلة (production lot) this order draws from. A lot is one machine load:
+   * materials are charged once for the whole group, and each member order
+   * carries its share (see `lotPlannedQuantities`). Orders may also be created
+   * WITHOUT a lot — the standalone per-order flow is unchanged.
+   */
+  lotId?: string;
+  /** Denormalized lot number for display, mirroring `bomSnapshot`'s rationale. */
+  lotNumber?: string;
+  /**
+   * This order's component share of the lot load, frozen at creation from the
+   * order's own BOM × quantity × waste. Display/trace only — the authoritative
+   * consumption still follows the order's frozen `bomSnapshot` at completion.
+   */
+  lotPlannedQuantities?: LotComponentLine[];
   quantity: number;
   /** Cumulative good output across (possibly partial) completions. */
   producedQuantity: number;
@@ -19,12 +67,20 @@ export interface ProductionOrder extends Timestamps, BusinessDocumentAudit {
   /** True when closed with remaining quantity unproduced (short-close). */
   shortClosed?: boolean;
   shortCloseReason?: string;
-  status: OrderStatus;
+  /**
+   * Idempotency key of the last accepted completion submission. A retry that
+   * carries the same key is a no-op, so a network retry cannot post a second
+   * receipt or a second quality inspection.
+   */
+  lastCompletionKey?: string;
+  status: ProductionOrderStatus;
   startedBy?: string;
   startedAt?: Timestamp;
   startDate?: Timestamp;
   endDate?: Timestamp;
   assignedTo?: string;
+  /** Display name of `assignedTo`, denormalized so lists need no user read. */
+  assignedToName?: string;
   notes?: string;
   createdBy: string;
   costCenterId?: string;
@@ -65,6 +121,20 @@ export interface ProductionOrder extends Timestamps, BusinessDocumentAudit {
   completionEntryIds?: string[];
   /** Every production-variance entry posted for this order, one per completion. */
   varianceEntryIds?: string[];
+  /**
+   * Cumulative material cost of the units that did not survive production, split
+   * out of `totalMaterialCost` and expensed to the scrap account rather than
+   * capitalised into finished goods.
+   *
+   * `totalMaterialCost` covers material consumed for BOTH good output and scrap
+   * (it is computed on `producedQuantity + scrapQuantity`), so it alone cannot
+   * answer "how much of this order's material was wasted?" — this field can.
+   */
+  scrapMaterialCost?: number;
+  /** Journal entry ID for the scrap expense (Dr Scrap / Cr WIP). Latest completion. */
+  scrapEntryId?: string;
+  /** Every scrap-expense entry posted for this order, one per completion. */
+  scrapEntryIds?: string[];
   /** Expected material cost = standardMaterialCostPerUnit × quantity. Snapshot from routing at creation. */
   expectedMaterialCost?: number;
   /** Expected labor cost = standardLaborCostPerUnit × quantity. Snapshot from routing at creation. */
@@ -83,9 +153,12 @@ export interface ProductionOrderCreate {
   productId: string;
   bomId: string;
   routingId?: string;
+  /** Create the order as a member of this تشغيلة (validated by the service). */
+  lotId?: string;
   quantity: number;
   startDate?: Date;
   assignedTo?: string;
+  assignedToName?: string;
   notes?: string;
   costCenterId?: string;
   /** Optional receiving/output warehouse (persisted as-is, never required). */
@@ -95,13 +168,22 @@ export interface ProductionOrderCreate {
 export interface ProductionOrderUpdate {
   quantity?: number;
   producedQuantity?: number;
-  status?: OrderStatus;
+  status?: ProductionOrderStatus;
   startDate?: Timestamp;
   endDate?: Timestamp;
   assignedTo?: string;
+  assignedToName?: string;
   notes?: string;
   costCenterId?: string;
   warehouseId?: string;
+  /**
+   * Present ONLY in the additive in-flight backfill, never in an ordinary edit.
+   *
+   * Firestore rules refuse any other write of this field, so it exists purely to
+   * move pre-migration open orders onto a frozen cost basis exactly once; from
+   * then on it is immutable like every other snapshot. Do not add it to a form.
+   */
+  bomSnapshot?: ProductionOrderBomSnapshot;
   totalMaterialCost?: number;
   totalLaborCost?: number;
   totalOverheadCost?: number;
@@ -115,6 +197,9 @@ export interface ProductionOrderUpdate {
   laborEntryIds?: string[];
   overheadEntryIds?: string[];
   completionEntryIds?: string[];
+  scrapMaterialCost?: number;
+  scrapEntryId?: string;
+  scrapEntryIds?: string[];
   expectedMaterialCost?: number;
   expectedLaborCost?: number;
   expectedOverheadCost?: number;

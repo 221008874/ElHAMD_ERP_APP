@@ -137,13 +137,13 @@ describe('GeneralSettingsPage form geometry', () => {
 
     // The input classes live on the button…
     expect(trigger.className).toContain('h-10');
-    expect(trigger.className).toContain('border-input');
+    expect(trigger.className).toContain('border-light-outline-variant');
     expect(trigger.className).toContain('px-3');
 
     // …and the wrapper carries layout only. Before the fix the wrapper was
     // styled as a control AND the trigger kept its own border: two borders.
     const wrapper = trigger.parentElement!;
-    expect(wrapper.className).not.toContain('border-input');
+    expect(wrapper.className).not.toContain('border-light-outline-variant');
     expect(wrapper.className).not.toContain('px-3');
   });
 

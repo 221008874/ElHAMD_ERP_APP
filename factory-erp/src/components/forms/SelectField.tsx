@@ -61,6 +61,12 @@ interface SelectFieldProps extends Omit<React.SelectHTMLAttributes<HTMLSelectEle
    * really do mean the button.
    */
   triggerClassName?: string;
+  /**
+   * Helper text under the control. Mirrors the `TextField` prop of the same
+   * name so a form can explain a picker the same way it explains an input;
+   * hidden while `error` is shown, because the error replaces it.
+   */
+  hint?: string;
 }
 
 function toSyntheticEvent(name: string | undefined, value: string) {
@@ -111,6 +117,7 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
       loadError,
       emptyMessage,
       triggerClassName,
+      hint,
       ...rest
     },
     ref,
@@ -258,23 +265,22 @@ const selectId = id ?? `select-${autoId}`;
       const spaceBelow = window.innerHeight - r.bottom;
       const flip = spaceBelow < 260 && r.top > spaceBelow;
       const maxHeight = Math.max(160, Math.min(320, flip ? r.top - 16 : spaceBelow - 16));
-      // Horizontal clamp into [EDGE, innerWidth - width - EDGE]. `r.left` was
-      // used raw, so a trigger near an inline edge (a filter picker in a
-      // right-to-left toolbar is at the LEFT edge; a full-width one in a
-      // 272px content column is close to BOTH) produced a panel that ran off
-      // the screen. `Math.max(EDGE, …)` then `Math.min(…, …)` keeps the clamp
-      // valid even on a viewport narrower than the panel.
       const EDGE = 8;
-      const left = Math.max(
-        EDGE,
-        Math.min(r.left, window.innerWidth - r.width - EDGE),
-      );
+      // Never narrower than a readable option row: a 256px trigger used to
+      // force long account names to truncate after ~20 characters. The panel
+      // may be wider than its trigger, but never wider than the viewport.
+      const width = Math.min(Math.max(r.width, 320), window.innerWidth - EDGE * 2);
+      // Grow toward the trigger's inline end: align right edges in RTL and
+      // left edges in LTR, then clamp into the viewport.
+      const rtl = window.getComputedStyle(trigger).direction === 'rtl';
+      const preferredLeft = rtl ? r.right - width : r.left;
+      const left = Math.max(EDGE, Math.min(preferredLeft, window.innerWidth - width - EDGE));
       setPanelStyle({
         position: 'fixed',
         top: flip ? undefined : r.bottom + 4,
         bottom: flip ? window.innerHeight - r.top + 4 : undefined,
         left,
-        width: r.width,
+        width,
         maxHeight,
       });
     }, []);
@@ -430,11 +436,12 @@ const selectId = id ?? `select-${autoId}`;
           className={cn(
             // `h-10` (40px) to match every other form control and the dialog's
             // own `h-10` buttons; it was `h-9`.
-            'flex h-10 w-full items-center justify-between gap-2 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background shadow-xs transition-colors',
-            'hover:border-ring/60',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:border-ring',
+            'flex h-10 w-full items-center justify-between gap-2 rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-warm-body text-warm-body-md text-light-on-surface shadow-xs transition-colors',
+            'hover:border-light-primary/60 dark:hover:border-dark-primary/60',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 focus-visible:border-light-primary dark:focus-visible:ring-dark-primary dark:focus-visible:border-dark-primary',
             'disabled:cursor-not-allowed disabled:opacity-50',
-            error ? 'border-destructive focus-visible:ring-destructive/40' : 'border-input',
+            'dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface',
+            error ? 'border-light-error focus-visible:ring-light-error/40 dark:border-dark-error' : '',
             triggerClassName,
           )}
         >
@@ -444,7 +451,7 @@ const selectId = id ?? `select-${autoId}`;
               `title` a long name was silently ellipsised and unrecoverable. */}
           <span
             title={selected ? collapsed : (placeholder ?? '')}
-            className={cn('min-w-0 flex-1 truncate text-start', !selected && 'text-muted-foreground')}
+            className={cn('min-w-0 flex-1 truncate text-start', !selected && 'text-light-on-surface-variant dark:text-dark-on-surface-variant')}
           >
             {selected ? collapsed : (placeholder ?? '')}
           </span>
@@ -456,7 +463,7 @@ const selectId = id ?? `select-${autoId}`;
             fill="none"
             stroke="currentColor"
             strokeWidth="2"
-            className="shrink-0 text-muted-foreground"
+            className="shrink-0 text-light-on-surface-variant dark:text-dark-on-surface-variant"
           >
             <path d="m6 9 6 6 6-6" />
           </svg>
@@ -471,9 +478,9 @@ const selectId = id ?? `select-${autoId}`;
           <div
             ref={panelRef}
             style={panelStyle}
-            className="z-[60] flex flex-col overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md"
+            className="z-[60] flex flex-col overflow-hidden rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest font-warm-body text-light-on-surface shadow-lg outline-none dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface"
           >
-            <div className="border-b bg-background p-2" onClick={(e) => e.stopPropagation()}>
+            <div className="border-b border-light-outline-variant bg-light-surface-container-low p-2 dark:border-dark-outline-variant dark:bg-dark-surface-container-high" onClick={(e) => e.stopPropagation()}>
               <span id={searchLabelId} className="sr-only">بحث</span>
               <input
                 ref={searchRef}
@@ -482,14 +489,14 @@ const selectId = id ?? `select-${autoId}`;
                 onKeyDown={onSearchKeyDown}
                 placeholder="بحث بالاسم أو الكود..."
                 aria-labelledby={searchLabelId}
-                className="flex h-8 w-full rounded-md border border-input bg-background px-3 py-1 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex h-8 w-full rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1 font-warm-body text-warm-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:placeholder:text-dark-on-surface-variant dark:focus-visible:ring-dark-primary"
               />
             </div>
             {/* The list itself scrolls; the panel's maxHeight is set inline by
                 `reposition` so the whole panel (search box included) fits the
                 space available above or below the trigger.
 
-                `aria-activedescendant`: ArrowDown/ArrowUp moved a `bg-accent`
+                `aria-activedescendant`: ArrowDown/ArrowUp moved a `bg-light-surface-container dark:bg-dark-surface-container-high`
                 highlight, but the listbox itself never said what was
                 highlighted, so a keyboard (or screen-reader) user pressing
                 ArrowDown got silence and had no way to know which option Enter
@@ -515,21 +522,21 @@ const selectId = id ?? `select-${autoId}`;
               {loading ? (
                 <li
                   aria-disabled="true"
-                  className="px-3 py-4 text-center text-sm text-muted-foreground"
+                  className="px-3 py-4 text-center font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
                 >
                   جاري تحميل العناصر…
                 </li>
               ) : loadError ? (
                 <li
                   aria-disabled="true"
-                  className="px-3 py-4 text-center text-sm text-destructive"
+                  className="px-3 py-4 text-center font-warm-body text-warm-body-sm text-light-error dark:text-dark-error"
                 >
                   تعذّر تحميل العناصر: {loadError}
                 </li>
               ) : filtered.length === 0 ? (
                 <li
                   aria-disabled="true"
-                  className="px-3 py-4 text-center text-sm text-muted-foreground"
+                  className="px-3 py-4 text-center font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
                 >
                   {query
                     ? 'لا توجد نتائج مطابقة'
@@ -545,7 +552,7 @@ const selectId = id ?? `select-${autoId}`;
                 typing, so this is specifically about the scroll-only path.
               */}
               {hasMore && filtered.length > 0 && (
-                <li aria-disabled="true" className="px-3 py-2 text-center text-xs text-muted-foreground">
+                <li aria-disabled="true" className="px-3 py-2 text-center font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   يُعرض أول {filtered.length} عنصر فقط — استخدم البحث للوصول إلى بقية العناصر.
                 </li>
               )}
@@ -561,23 +568,54 @@ const selectId = id ?? `select-${autoId}`;
                     onClick={() => choose(o.value)}
                     onMouseEnter={() => setActiveValue(o.value)}
                     className={cn(
-                      'flex cursor-pointer flex-col gap-0.5 rounded-sm px-3 py-2 text-sm',
-                      isActive && 'bg-accent text-accent-foreground',
+                      'flex cursor-pointer flex-col gap-0.5 rounded-warm px-3 py-2 font-warm-body text-warm-body-md text-light-on-surface transition-colors dark:text-dark-on-surface',
+                      isActive && 'bg-light-surface-container dark:bg-dark-surface-container-high',
                     )}
                   >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className={cn('min-w-0 flex-1 truncate font-medium', o.value === '' && 'font-normal text-muted-foreground')}>
+                    <span className="flex min-w-0 items-start gap-2">
+                      {/* Two lines instead of one: the old `truncate` cut a
+                          long Arabic account/product name after ~20 chars and
+                          the rest was unrecoverable on touch. The title keeps
+                          the full text on hover, and the clamp still bounds
+                          the row height. */}
+                      <span
+                        className={cn('min-w-0 flex-1 line-clamp-2 font-medium leading-snug', o.value === '' && 'font-normal text-light-on-surface-variant dark:text-dark-on-surface-variant')}
+                        title={o.label}
+                      >
                         <BidiText text={o.label} />
                       </span>
+                      {/*
+                        The code badge NEVER gets to crowd out the name. It used
+                        to be `shrink-0` with no width bound, so a long code
+                        (e.g. a warehouse code that embeds the warehouse name)
+                        consumed the whole row and the human-readable label was
+                        clamped to `FIX4 ...` while the identifier stayed fully
+                        visible. The label is the primary meaning; the code is
+                        audit context. `max-w-[40%]` guarantees the label keeps
+                        at least 60% of the row, and `truncate` + `title` keeps
+                        a long code recoverable on hover instead of pushing the
+                        name out. `min-w-0` is required for truncation inside a
+                        flex item.
+                      */}
                       {o.code && (
-                        <span className="shrink-0 font-mono text-xs text-muted-foreground"><BidiText text={o.code} /></span>
+                        <span
+                          className="min-w-0 max-w-[40%] shrink truncate text-end font-warm-mono text-warm-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                          title={o.code}
+                        >
+                          <BidiText text={o.code} />
+                        </span>
                       )}
                       {isSelected && (
-                        <span aria-hidden="true" className="shrink-0 text-primary">✓</span>
+                        <span aria-hidden="true" className="shrink-0 text-light-primary dark:text-dark-primary">✓</span>
                       )}
                     </span>
                     {o.secondary && (
-                      <span className="truncate text-xs text-muted-foreground"><BidiText text={o.secondary} /></span>
+                      <span
+                        className="truncate font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                        title={o.secondary}
+                      >
+                        <BidiText text={o.secondary} />
+                      </span>
                     )}
                   </li>
                 );
@@ -610,7 +648,10 @@ const selectId = id ?? `select-${autoId}`;
         </select>
 
         {error && (
-          <p role="alert" className="text-sm text-destructive">{error}</p>
+          <p role="alert" className="font-warm-body text-warm-body-sm text-light-error dark:text-dark-error">{error}</p>
+        )}
+        {hint && !error && (
+          <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{hint}</p>
         )}
       </div>
     );

@@ -6,6 +6,56 @@ import { StatusBadge } from '../data-display/StatusBadge';
 interface DetailField {
   label: string;
   value: ReactNode;
+  /**
+   * Render on its own full-width row. Long content (line tables, notes,
+   * document chains) is unreadable in the narrow value column of the
+   * label/value pair that short scalars use.
+   */
+  wide?: boolean;
+  /**
+   * Optional group heading. Consecutive fields sharing a section render under
+   * one heading, so a long record (an invoice carries ~20 fields) reads as
+   * blocks instead of one flat list. Absent = an ungrouped block.
+   */
+  section?: string;
+}
+
+interface DetailFieldGroup {
+  section?: string;
+  fields: DetailField[];
+}
+
+/** Consecutive fields with the same section, preserving caller order. */
+function groupFields(fields: DetailField[]): DetailFieldGroup[] {
+  const groups: DetailFieldGroup[] = [];
+  for (const field of fields) {
+    const last = groups[groups.length - 1];
+    if (last && last.section === field.section) last.fields.push(field);
+    else groups.push({ section: field.section, fields: [field] });
+  }
+  return groups;
+}
+
+/**
+ * One row.
+ *
+ * A scalar is a label/value PAIR with a fixed label column, so five short
+ * fields no longer occupy ten stacked lines. `wide` fields stack because their
+ * content (a line-item table, a document chain) needs the whole width.
+ */
+function FieldRow({ field }: { field: DetailField }) {
+  return (
+    <div
+      className={
+        field.wide
+          ? 'flex flex-col gap-1.5 py-3 first:pt-0 last:pb-0'
+          : 'grid grid-cols-1 gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[minmax(6.5rem,auto)_minmax(0,1fr)] sm:items-baseline sm:gap-4'
+      }
+    >
+      <dt className="font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">{field.label}</dt>
+      <dd className="min-w-0 break-words font-warm-body text-warm-body-md text-light-on-surface dark:text-dark-on-surface">{field.value}</dd>
+    </div>
+  );
 }
 
 interface DetailsDrawerProps {
@@ -125,22 +175,22 @@ export function DetailsDrawer({ open, onOpenChange, title, fields }: DetailsDraw
         // and left NO strip of backdrop to tap as a dismissal affordance. 92vw
         // keeps an 8%-width strip visible at every phone width while leaving
         // the desktop width unchanged.
-        className="relative z-50 flex h-full w-full max-w-[92vw] flex-col border-s bg-card shadow-xl md:max-w-md"
+        className="relative z-50 flex h-full w-full max-w-[92vw] flex-col border-s border-light-outline-variant bg-light-surface-container-lowest font-warm-body text-light-on-surface shadow-xl dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface md:max-w-md"
       >
-        <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b px-6">
+        <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-light-outline-variant bg-light-surface-container-low px-6 dark:border-dark-outline-variant dark:bg-dark-surface-container-high">
           {/* `min-w-0` + `truncate` + `title`, and `shrink-0` on the close
               button. The heading had no width constraint while the button is a
               fixed 32px box, so a long title pushed the ONLY keyboard
               dismissal control off the panel edge. `DocumentsPage.tsx` passes a
               40+ character raw filename here. The `title` attribute keeps the
               full identity recoverable on hover now that it is ellipsised. */}
-          <h2 id={titleId} title={title} className="min-w-0 flex-1 truncate text-lg font-semibold">
+          <h2 id={titleId} title={title} className="min-w-0 flex-1 truncate font-warm-headline text-warm-title-lg text-light-on-surface dark:text-dark-on-surface">
             {title}
           </h2>
           <button
             ref={closeRef}
             onClick={() => onOpenChange(false)}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-warm text-light-on-surface-variant transition-colors hover:bg-light-surface-container hover:text-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container-high dark:hover:text-dark-primary dark:focus-visible:ring-dark-primary"
             aria-label="إغلاق"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -150,14 +200,25 @@ export function DetailsDrawer({ open, onOpenChange, title, fields }: DetailsDraw
           </button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
-          <dl className="space-y-4">
-            {fields.map((field) => (
-              <div key={field.label}>
-                <dt className="text-sm font-medium text-muted-foreground">{field.label}</dt>
-                <dd className="mt-1 text-sm">{field.value}</dd>
-              </div>
+          <div className="flex flex-col gap-5">
+            {groupFields(fields).map((group, index) => (
+              <section
+                key={`${group.section ?? 'details'}-${index}`}
+                aria-label={group.section}
+              >
+                {group.section && (
+                  <h3 className="mb-1.5 font-warm-headline text-warm-title-sm text-light-on-surface dark:text-dark-on-surface">
+                    {group.section}
+                  </h3>
+                )}
+                <dl className="divide-y divide-light-outline-variant/70 dark:divide-dark-outline-variant/70">
+                  {group.fields.map((field) => (
+                    <FieldRow key={field.label} field={field} />
+                  ))}
+                </dl>
+              </section>
             ))}
-          </dl>
+          </div>
         </div>
       </div>
     </div>,

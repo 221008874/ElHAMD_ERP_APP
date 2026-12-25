@@ -73,9 +73,10 @@ describe('GoodsReceiptStatus has no phantom states', () => {
 
   it('the Goods Receipts status filter offers exactly the three reachable states', () => {
     const src = read('modules/procurement/pages/GoodsReceiptsPage.tsx');
-    const m = src.match(/statusOptions=\{\[([\s\S]*?)\]\}/);
+    // The warm redesign renders the filter as chips driven by one constant.
+    const m = src.match(/GR_STATUS_FILTERS\s*=\s*\[([\s\S]*?)\]/);
     expect(m).not.toBeNull();
-    const values = (m![1].match(/value:\s*'([^']+)'/g) ?? []).map((v) => v.match(/'([^']+)'/)![1]);
+    const values = (m![1].match(/'([^']+)'/g) ?? []).map((v) => v.replace(/'/g, ''));
     expect(values).toEqual(['draft', 'posted', 'cancelled']);
   });
 

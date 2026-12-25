@@ -37,9 +37,13 @@ vi.mock('firebase/firestore', () => {
 
 // `vi.hoisted`, because every `vi.mock` factory below is hoisted above the
 // top-level `const`s and would otherwise hit a TDZ error at import time.
-const { requirePermission, mockRequireActiveReference } = vi.hoisted(() => ({
+const { requirePermission, mockRequireActiveReference, accounts } = vi.hoisted(() => ({
   requirePermission: vi.fn(async () => undefined),
   mockRequireActiveReference: vi.fn(async () => undefined),
+  // Seeded `accounts` documents, keyed by id. `EmployeesService` resolves the
+  // salary-expense account through `ctx.get`, so the harness has to answer it —
+  // the default `exists: () => false` would make every account test vacuous.
+  accounts: new Map<string, Record<string, unknown>>(),
 }));
 
 // EmployeesService -> BaseService -> lib/firebase, which constructs a Firestore
@@ -58,7 +62,15 @@ vi.mock('../TransactionContext', () => ({
   }) => {
     const ctx = {
       userId: 'tester',
-      get: async () => ({ exists: () => false, id: '', data: () => undefined }),
+      // Serves the seeded `accounts` documents, so the salary-expense guard is
+      // exercised against real data instead of always reporting "not found".
+      get: async (ref: string) => {
+        const id = String(ref).split('/').pop() ?? '';
+        const data = accounts.get(id);
+        return data
+          ? { exists: () => true, id, data: () => data }
+          : { exists: () => false, id, data: () => undefined };
+      },
       set: () => undefined,
       update: () => undefined,
       docRef: (...parts: string[]) => parts.join('/'),
@@ -96,6 +108,7 @@ const baseEmployee = {
   hireDate: new Date('2026-01-15'),
   status: 'active' as const,
   salary: { basic: 5000, housingAllowance: 1000, transportAllowance: 500 },
+  payrollExpenseAccountId: 'acc-manufacturing',
   isActive: true,
 };
 
@@ -103,6 +116,23 @@ describe('EmployeesService', () => {
   beforeEach(() => {
     requirePermission.mockClear();
     mockRequireActiveReference.mockClear();
+    accounts.clear();
+    accounts.set('acc-manufacturing', {
+      id: 'acc-manufacturing',
+      code: '5500',
+      name: 'مصروفات التصنيع',
+      accountType: 'expense',
+      isActive: true,
+      deletedAt: null,
+    });
+    accounts.set('acc-operational', {
+      id: 'acc-operational',
+      code: '5200',
+      name: 'مصروفات التشغيل',
+      accountType: 'expense',
+      isActive: true,
+      deletedAt: null,
+    });
   });
 
   describe('monthlyGross', () => {
@@ -182,6 +212,162 @@ describe('EmployeesService', () => {
         'Missing permission',
       );
       expect(requirePermission).toHaveBeenCalledWith('hr:write');
+    });
+  });
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Salary-expense account: where THIS employee's gross is charged.
+  //
+  // The field is required and validated more strictly than a plain reference,
+  // because unlike `costCenterId` (an analytic dimension) it is an accounting
+  // DESTINATION. Anything that passes a "does this id resolve" check but is not
+  // a postable leaf expense account would put a payroll debit on the wrong side
+  // of the ledger — a revenue, liability, group or non-posting account.
+  // ─────────────────────────────────────────────────────────────────────────
+  describe('salary-expense account', () => {
+    it('accepts a postable leaf expense account', async () => {
+      await expect(
+        employeesService.createWithAudit(
+          { ...baseEmployee, payrollExpenseAccountId: 'acc-operational' },
+          'u',
+          'u@e.com',
+        ),
+      ).resolves.toBeDefined();
+    });
+
+    it('refuses a create with no account at all', async () => {
+      await expect(
+        employeesService.createWithAudit(
+          { ...baseEmployee, payrollExpenseAccountId: undefined },
+          'u',
+          'u@e.com',
+        ),
+      ).rejects.toThrow('حساب مصروف راتب الموظف مطلوب');
+    });
+
+    it('refuses a blank string', async () => {
+      await expect(
+        employeesService.createWithAudit(
+          { ...baseEmployee, payrollExpenseAccountId: '   ' },
+          'u',
+          'u@e.com',
+        ),
+      ).rejects.toThrow('حساب مصروف راتب الموظف مطلوب');
+    });
+
+    it('refuses an account that does not exist', async () => {
+      await expect(
+        employeesService.createWithAudit(
+          { ...baseEmployee, payrollExpenseAccountId: 'acc-gone' },
+          'u',
+          'u@e.com',
+        ),
+      ).rejects.toThrow('غير موجود أو غير نشط');
+    });
+
+    it('refuses a deactivated account', async () => {
+      accounts.set('acc-off', { id: 'acc-off', code: '5300', name: 'الرواتب', accountType: 'expense', isActive: false });
+      await expect(
+        employeesService.createWithAudit(
+          { ...baseEmployee, payrollExpenseAccountId: 'acc-off' },
+          'u',
+          'u@e.com',
+        ),
+      ).rejects.toThrow('غير موجود أو غير نشط');
+    });
+
+    it('refuses a soft-deleted account', async () => {
+      accounts.set('acc-del', {
+        id: 'acc-del', code: '5300', name: 'الرواتب',
+        accountType: 'expense', isActive: true, deletedAt: new Date(),
+      });
+      await expect(
+        employeesService.createWithAudit(
+          { ...baseEmployee, payrollExpenseAccountId: 'acc-del' },
+          'u',
+          'u@e.com',
+        ),
+      ).rejects.toThrow('غير موجود أو غير نشط');
+    });
+
+    it('refuses a group account', async () => {
+      accounts.set('acc-group', {
+        id: 'acc-group', code: '5000', name: 'المصروفات',
+        accountType: 'expense', isGroup: true, isActive: true,
+      });
+      await expect(
+        employeesService.createWithAudit(
+          { ...baseEmployee, payrollExpenseAccountId: 'acc-group' },
+          'u',
+          'u@e.com',
+        ),
+      ).rejects.toThrow('حساب تجميعي');
+    });
+
+    it('refuses a non-posting account', async () => {
+      accounts.set('acc-nopost', {
+        id: 'acc-nopost', code: '5301', name: 'رواتب موقوفة',
+        accountType: 'expense', allowPosting: false, isActive: true,
+      });
+      await expect(
+        employeesService.createWithAudit(
+          { ...baseEmployee, payrollExpenseAccountId: 'acc-nopost' },
+          'u',
+          'u@e.com',
+        ),
+      ).rejects.toThrow('غير مسموح بالترحيل');
+    });
+
+    // The four wrong-side-of-the-ledger cases. Each would make a payroll debit
+    // land outside the income statement entirely.
+    it.each([
+      ['revenue', 'إيرادات'],
+      ['liability', 'مستحقات'],
+      ['asset', 'أصول'],
+      ['equity', 'حقوق ملكية'],
+    ])('refuses an %s account', async (accountType, label) => {
+      accounts.set('acc-wrong', {
+        id: 'acc-wrong', code: 'X', name: label,
+        accountType, isActive: true,
+      });
+      await expect(
+        employeesService.createWithAudit(
+          { ...baseEmployee, payrollExpenseAccountId: 'acc-wrong' },
+          'u',
+          'u@e.com',
+        ),
+      ).rejects.toThrow('يجب أن يكون من نوع مصروف');
+    });
+
+    // Re-pointing an EXISTING employee between the manufacturing and operational
+    // salary accounts is the whole feature, so the update path must accept it.
+    it('allows an existing employee to be re-pointed at another expense account', async () => {
+      accounts.set('EMP-0001', {
+        ...baseEmployee,
+        id: 'EMP-0001',
+        hireDate: new Date('2026-01-15'),
+        payrollExpenseAccountId: 'acc-manufacturing',
+      });
+      // `updateWithAudit` returns void; the assertion is that it does not throw.
+      await expect(
+        employeesService.updateWithAudit('EMP-0001', { payrollExpenseAccountId: 'acc-operational' }, 'u', 'u@e.com'),
+      ).resolves.toBeUndefined();
+    });
+
+    it('refuses re-pointing an existing employee at a non-expense account', async () => {
+      accounts.set('acc-wrong', {
+        id: 'acc-wrong', code: '2120', name: 'الاستحقاقات',
+        accountType: 'liability', isActive: true,
+      });
+      accounts.set('EMP-0001', {
+        ...baseEmployee,
+        id: 'EMP-0001',
+        hireDate: new Date('2026-01-15'),
+        payrollExpenseAccountId: 'acc-manufacturing',
+      });
+      await expect(
+        employeesService.updateWithAudit('EMP-0001', { payrollExpenseAccountId: 'acc-wrong' }, 'u', 'u@e.com'),
+      ).rejects.toThrow('يجب أن يكون من نوع مصروف');
     });
   });
 });

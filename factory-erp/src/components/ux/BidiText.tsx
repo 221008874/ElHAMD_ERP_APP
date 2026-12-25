@@ -14,9 +14,12 @@ import { splitBidiRuns } from './bidiRuns';
  * every text assertion keep working. A string with no machine token renders as
  * plain text with no extra elements at all.
  */
-export function BidiText({ text }: { text: string }) {
-  const runs = splitBidiRuns(text);
-  if (!runs.some((r) => r.machine)) return <>{text}</>;
+export function BidiText({ text }: { text?: string | null }) {
+  // Callers pass data-derived strings; a missing one must render as empty text
+  // rather than crash the whole screen (splitBidiRuns reads text.length).
+  const value = text ?? '';
+  const runs = splitBidiRuns(value);
+  if (!runs.some((r) => r.machine)) return <>{value}</>;
   return (
     <>
       {runs.map((r, i) =>

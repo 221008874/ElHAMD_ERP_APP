@@ -244,7 +244,19 @@ export class DocumentService extends BaseEntityService<DocumentRecord> {
     }
   }
 
-  async getDownloadUrl(id: string, userId: string, userEmail: string): Promise<DownloadResult> {
+  /**
+   * Signed content of one document.
+   *
+   * `purpose` only decides the audit action: viewing a document in the app is
+   * not a download, and the trail should say which one happened. Both are
+   * privilege-bearing reads, so both require `documents:read`.
+   */
+  async getDownloadUrl(
+    id: string,
+    userId: string,
+    userEmail: string,
+    purpose: 'view' | 'download' = 'download',
+  ): Promise<DownloadResult> {
     // Returning a signed URL is a privilege-bearing read, not a neutral one: it
     // hands the caller the bytes regardless of what the metadata row would let
     // them see, so documents:read is required before anything is looked up.
@@ -276,7 +288,7 @@ export class DocumentService extends BaseEntityService<DocumentRecord> {
       throw new Error('Failed to parse download response');
     }
 
-    await this.audit('download', id, actor.userId, actor.userEmail, {
+    await this.audit(purpose === 'view' ? 'view' : 'download', id, actor.userId, actor.userEmail, {
       fileName: doc.name,
       repositoryPath: doc.repositoryPath,
     });

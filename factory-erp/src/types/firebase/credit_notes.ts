@@ -14,6 +14,12 @@ export interface CreditNote extends Timestamps {
   /** Optional link to the invoice this credit reduces. */
   invoiceId?: string;
   invoiceNumber?: string;
+  /**
+   * Economic date of the credit note (the date its journal entry is posted
+   * on). Optional for notes created before the field existed; posting then
+   * falls back to today.
+   */
+  creditDate?: Timestamp;
   currency: string;
   /**
    * Base-currency amount per one unit of `currency`, captured when the note was
@@ -40,6 +46,8 @@ export interface CreditNoteCreate {
   direction: CreditNoteDirection;
   counterpartyId: string;
   invoiceId?: string;
+  /** Economic date; defaults to today when omitted. */
+  creditDate?: Date;
   currency?: string;
   /** Base-per-foreign rate at creation; see `CreditNote.exchangeRate`. */
   exchangeRate?: number;

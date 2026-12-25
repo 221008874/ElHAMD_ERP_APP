@@ -193,7 +193,14 @@ function bom(id: string, productId: string, plantId: string | undefined, items: 
     plantId,
     items: items.map((i) => ({
       productId: i.productId, productCode: i.productId, productName: i.productId,
-      quantity: i.qty, unit: 'pcs', unitPrice: 5,
+      // `unitCost`, NOT `unitPrice` — the BOM line field is `unitCost`, and
+      // `unitPrice` is the PRODUCT's selling price. This fixture wrote the wrong
+      // name, so every component arrived costless. Nothing caught it because
+      // these tests are about BOM SELECTION and demand sources, not cost, so the
+      // resulting NaN shortage cost went unasserted. `MrpService.runMrp` now
+      // refuses an unusable unit cost instead of estimating with it, which
+      // surfaced the typo.
+      quantity: i.qty, unit: 'pcs', unitCost: 5,
     })),
   };
 }
@@ -217,6 +224,15 @@ describe('MrpService effective BOM + demand sources', () => {
 
   beforeEach(() => {
     mockStore.data = {};
+    // A2-iii′: the explosion resolves each component's STOCK unit from its
+    // product master before netting. Every component these BOMs consume is
+    // authored in 'pcs', so seed masters stocked in 'pcs' -> factor 1.
+    mockStore.data[COLLECTIONS.PRODUCTS] = Object.fromEntries(
+      ['comp-A', 'comp-B', 'comp-old', 'comp-new', 'comp-1'].map((id) => [
+        id,
+        { id, code: id, name: id, unit: 'pcs', isActive: true },
+      ]),
+    );
     mockStore.docCounter = 0;
     mockStore.calls = [];
     vi.clearAllMocks();
@@ -336,8 +352,10 @@ describe('MrpService effective BOM + demand sources', () => {
       getBomsByProduct: vi.fn(async () => [bom('bom-1', 'fg-1', undefined, [{ productId: 'comp-1', qty: 1 }])]),
     };
     const run = await service.runMrp(mockProd, mockInventory({}));
-    // 5 (production) + 2 (sales) + 3 (forecast) = 10
-    expect(run.summary.totalGrossRequirements).toBe(10);
+    // 5 (production) + 2 (sales) + 1 (forecast 3 consumed by the 2 sold) = 8.
+    // Forecast consumption (APICS) is on by default: a forecast is the demand
+    // ABOVE actual orders, so adding it whole would plan the same customer twice.
+    expect(run.summary.totalGrossRequirements).toBe(8);
     const results = resultsOf();
     expect(((results[0] as Record<string, unknown>).demandSources as string[]).sort()).toEqual(['forecast', 'production_order', 'sales_order']);
     expect(run.productionOrdersProcessed).toBe(1);

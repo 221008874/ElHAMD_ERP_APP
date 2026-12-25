@@ -105,6 +105,8 @@ vi.mock('../hooks/useMaintenance', () => {
     useCompleteWorkOrder: () => ({ mutateAsync: completeWorkOrder, mutate: () => {}, isPending: false }),
     useCancelWorkOrder: mutation,
     useRecordWorkOrderTask: () => ({ mutateAsync: recordTask, mutate: () => {}, isPending: false }),
+    useMaintenancePlanList: () => ({ data: [], isLoading: false }),
+    useMaintenancePlan: () => ({ data: null, isLoading: false }),
   };
 });
 
@@ -217,6 +219,9 @@ describe('WorkOrdersPage completion dialog state', () => {
     openCompleteDialog();
     fireEvent.change(screen.getByLabelText('ملاحظات الإكمال'), { target: { value: 'تمت' } });
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'إغلاق' }));
+    // The shared FormDialog refuses to discard edits silently: the X asks
+    // first, and only the explicit discard closes the dialog.
+    fireEvent.click(screen.getByRole('button', { name: 'تجاهل والإغلاق' }));
 
     await waitFor(() => expect(screen.queryByLabelText('ملاحظات الإكمال')).not.toBeInTheDocument());
 
@@ -340,7 +345,7 @@ describe('WorkOrdersPage assignee capture (M14)', () => {
   test('sends the assignee user id together with the display name when creating', async () => {
     renderPage();
 
-    fireEvent.click(screen.getByRole('button', { name: 'أمر عمل جديد' }));
+    fireEvent.click(screen.getByRole('button', { name: 'فتح أمر صيانة' }));
     const dialog = within(screen.getByRole('dialog'));
     fireEvent.change(dialog.getByLabelText('العنوان'), { target: { value: 'صيانة' } });
     fireEvent.click(dialog.getByText('الأصل').closest('div')!.querySelector('button')!);
@@ -374,7 +379,7 @@ describe('WorkOrdersPage assignee capture (M14)', () => {
 describe('WorkOrdersPage create validation (L4)', () => {
   function openCreateDialog() {
     renderPage();
-    fireEvent.click(screen.getByRole('button', { name: 'أمر عمل جديد' }));
+    fireEvent.click(screen.getByRole('button', { name: 'فتح أمر صيانة' }));
     const dialog = within(screen.getByRole('dialog'));
     fireEvent.change(dialog.getByLabelText('العنوان'), { target: { value: 'صيانة' } });
     fireEvent.click(dialog.getByText('الأصل').closest('div')!.querySelector('button')!);

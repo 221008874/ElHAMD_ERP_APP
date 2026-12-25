@@ -39,6 +39,38 @@ interface Finding {
 
 const TOAST_CALL = /toast\(\s*\{([\s\S]{0,400}?)\}\s*\)/g;
 
+/**
+ * BYPASS 1's predicate, extracted so the leak shapes it exists to catch are
+ * asserted directly in this suite — a regex this subtle must not be allowed
+ * to rot back into the narrow `{ident.message}` form that let seven ternary
+ * leaks through (Profile, ChangePassword, GeneralSettings, BomRevisions,
+ * DeliveryPickList ×2, AccountingSettings and CustomerInvoices all shipped
+ * `{cond ? x.error.message : 'عربي'}` past the old pattern).
+ *
+ * Flagged: a `.message` whose receiver chain names the error object
+ * (`error`, `err`, `e`) inside a JSX brace — direct child, ternary branch,
+ * or `${…}` interpolation inside a template literal.
+ * NOT flagged (authored Arabic, or non-UI by design):
+ *   - react-hook-form validation `errors.field?.message` (zod schemas author
+ *     these in Arabic; the word `errors` is not the word `error`);
+ *   - posting-gate `issues[0]?.message` (authored Arabic in postingGates.ts);
+ *   - any `.ts` file's template-throws (isTsx === false): services throw in
+ *     English by design and the UI layer translates.
+ * `toUserMessage(` anywhere on the line clears it.
+ *
+ * Exported from a test file on purpose: its only consumer is this suite.
+ */
+export function jsxRawErrorLine(codeOnly: string, isTsx: boolean): boolean {
+  // A `.ts` file cannot contain JSX, so ANY brace-shaped `.message` there is a
+  // template literal or object literal — including `${e.message}` inside an
+  // English throw, which is the designed service-layer contract.
+  if (!isTsx) return false;
+  const namesErrorObject =
+    /\{[^{}]*\b(?:err|error|e)\b[^{}]*\.\s*message\b/.test(codeOnly)
+    || /\{[A-Za-z_$][\w$]*\??\.message\}/.test(codeOnly);
+  return namesErrorObject && !/toUserMessage\s*\(/.test(codeOnly);
+}
+
 const files = walk('src').map((f) => f.replace(/\\/g, '/'));
 
 function scan(): Finding[] {
@@ -46,6 +78,11 @@ function scan(): Finding[] {
   for (const file of files) {
     const src = readFileSync(file, 'utf8');
     const lines = src.split(/\r?\n/);
+    // JSX expression containers only exist in .tsx. In a .ts service, a
+    // template literal like `… Cause: ${e.message}` is an ENGLISH THROW by
+    // design (the UI layer translates it) — scanning it for the JSX leak
+    // shape would only produce false positives.
+    const isTsx = file.endsWith('.tsx');
 
     // Line ranges covered by an ERROR toast. The provider localises the whole
     // description of every one of these, so a raw `.message` inside them is NOT
@@ -67,7 +104,21 @@ function scan(): Finding[] {
       if (errorToastLines.has(i + 1)) continue;
 
       // --- BYPASS 1: a raw message rendered straight into JSX ---------------
-      if (/\{([A-Za-z_$][\w$]*)\??\.(message)\}/.test(line)) {
+      // Flag a `.message` whose RECEIVER chain names the error object
+      // (`error`, `err`, `e` — e.g. `{x.error.message}` in a ternary, the
+      // idiom Profile, ChangePassword, GeneralSettings, BomRevisions,
+      // DeliveryPickList, AccountingSettings and CustomerInvoices all shipped
+      // with). It deliberately does NOT flag the authored-Arabic accessors:
+      //   - react-hook-form validation `errors.field?.message` (zod schemas
+      //     author these in Arabic; `errors` ≠ the word `error`);
+      //   - posting-gate `issues[0]?.message` (authored Arabic in
+      //     postingGates.ts — see the PostingGateAlert allowlist entry);
+      //   - service template-throws `${e.message}` / `${cause.message}`
+      //     (English by design; the UI layer translates).
+      // Trailing `//` comments are stripped first; prose about the pattern
+      // must not look like a leak.
+      const codeOnly = trimmed.replace(/\/\/.*$/, '');
+      if (jsxRawErrorLine(codeOnly, isTsx)) {
         findings.push({ file, line: i + 1, text: trimmed.slice(0, 140), why: 'JSX' });
         continue;
       }
@@ -154,5 +205,21 @@ describe('no raw error message can reach the Arabic UI', () => {
     const toastSrc = readFileSync('src/components/feedback/toast/Toast.tsx', 'utf8');
     expect(toastSrc).toContain('localizeErrorToast');
     expect(toastSrc).toContain('toUserMessage');
+  });
+
+  test('the JSX leak predicate catches the ternary idiom and clears authored-Arabic accessors', () => {
+    // The exact shapes that shipped raw English before the tightening.
+    expect(jsxRawErrorLine("{updateProfile.error instanceof Error ? updateProfile.error.message : 'فشل'}", true)).toBe(true);
+    expect(jsxRawErrorLine('{deliveryQuery.error.message}', true)).toBe(true);
+    expect(jsxRawErrorLine("{cond ? createMutation.error.message : 'عربي'}", true)).toBe(true);
+    expect(jsxRawErrorLine('{err?.message}', true)).toBe(true);
+    expect(jsxRawErrorLine('{e.message}', true)).toBe(true);
+    // Authored-Arabic accessors stay out of the report.
+    expect(jsxRawErrorLine('error={form.formState.errors.name?.message}', true)).toBe(false);
+    expect(jsxRawErrorLine('error={errors.items?.[index]?.quantity?.message}', true)).toBe(false);
+    expect(jsxRawErrorLine('title={gate.issues[0]?.message}', true)).toBe(false);
+    // toUserMessage on the line clears it; .ts services are never scanned broadly.
+    expect(jsxRawErrorLine('{toUserMessage(updateProfile.error, { fallback: "x" })}', true)).toBe(false);
+    expect(jsxRawErrorLine('`Cause: ${e.message} abort`', false)).toBe(false);
   });
 });

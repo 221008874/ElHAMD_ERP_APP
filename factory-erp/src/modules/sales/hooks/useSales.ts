@@ -203,11 +203,13 @@ export function useConvertToOrder() {
 export function useConfirmSalesOrder() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => salesService.confirmSalesOrder(id),
+    mutationFn: ({ id, creditOverrideReason }: { id: string; creditOverrideReason?: string }) =>
+      salesService.confirmSalesOrder(id, { creditOverrideReason }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: QK.orders() });
       qc.invalidateQueries({ queryKey: ['stockLevels'] });
       qc.invalidateQueries({ queryKey: ['inventory'] });
+      qc.invalidateQueries({ queryKey: ['customerExposure'] });
     },
   });
 }
@@ -220,6 +222,7 @@ export function useCancelSalesOrder() {
       qc.invalidateQueries({ queryKey: QK.orders() });
       qc.invalidateQueries({ queryKey: ['stockLevels'] });
       qc.invalidateQueries({ queryKey: ['inventory'] });
+      qc.invalidateQueries({ queryKey: ['customerExposure'] });
     },
   });
 }
@@ -228,14 +231,22 @@ export function useShortCloseSalesOrder() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => salesService.shortCloseSalesOrder(id, reason),
-    onSuccess: () => qc.invalidateQueries({ queryKey: QK.orders() }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: QK.orders() });
+      // Short-closing releases the order's stock reservations in its
+      // transaction, so inventory reads are stale until they are refetched.
+      qc.invalidateQueries({ queryKey: ['stockLevels'] });
+      qc.invalidateQueries({ queryKey: ['inventory'] });
+      qc.invalidateQueries({ queryKey: ['customerExposure'] });
+    },
   });
 }
 
 export function useCreateDelivery() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: DeliveryCreate) => salesService.createDelivery(data),
+    mutationFn: ({ data, creditOverrideReason }: { data: DeliveryCreate; creditOverrideReason?: string }) =>
+      salesService.createDelivery(data, { creditOverrideReason }),
     onSuccess: () => qc.invalidateQueries({ queryKey: QK.deliveries() }),
   });
 }
@@ -256,7 +267,7 @@ export function usePickLine() {
       pickId: string;
       productId: string;
       quantity: number;
-      options?: { binId?: string; lotId?: string; serialNumberId?: string };
+      options?: { lineIndex?: number; binId?: string; lotId?: string; serialNumberId?: string };
     }) => salesService.pickLine(pickId, productId, quantity, options),
     onSuccess: () => qc.invalidateQueries({ queryKey: QK.pickLists() }),
   });
@@ -303,6 +314,19 @@ export function usePostSalesReturn() {
       qc.invalidateQueries({ queryKey: QK.returns() });
       qc.invalidateQueries({ queryKey: ['stockLevels'] });
       qc.invalidateQueries({ queryKey: ['inventory'] });
+      // Posting relieves AR on the linked customer invoices.
+      qc.invalidateQueries({ queryKey: ['customerInvoices'] });
+    },
+  });
+}
+
+export function useCancelSalesReturn() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => salesService.cancelSalesReturn(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: QK.returns() });
+      qc.invalidateQueries({ queryKey: QK.deliveries() });
     },
   });
 }
@@ -323,7 +347,9 @@ export function useSalesDashboard() {
   const data = {
     draftQuotations: quotations.data?.filter((q) => q.status === 'draft').length ?? 0,
     pendingOrders: orders.data?.filter((o) => o.status === 'pending').length ?? 0,
-    processingOrders: orders.data?.filter((o) => o.status === 'processing').length ?? 0,
+    // Sales orders never carry `processing` (that is a production-order
+    // status): the in-progress state of a sales order is partially_delivered.
+    processingOrders: orders.data?.filter((o) => o.status === 'partially_delivered').length ?? 0,
     completedOrders: orders.data?.filter((o) => o.status === 'completed').length ?? 0,
     pendingDeliveries: deliveries.data?.filter((d) => d.status === 'pending').length ?? 0,
     completedDeliveries: deliveries.data?.filter((d) => d.status === 'completed').length ?? 0,

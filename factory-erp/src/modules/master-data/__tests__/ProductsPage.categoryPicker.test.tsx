@@ -38,6 +38,12 @@ vi.mock('../../../services/CategoriesService', () => ({
 }));
 
 vi.mock('../../../services/ProductsService', () => ({ productsService: products }));
+vi.mock('../../../services/AccountingService', () => ({
+  accountingSettingsService: { getSettings: vi.fn(async () => ({ currency: 'EGP' })) },
+}));
+vi.mock('../../../services/SuppliersService', () => ({
+  suppliersService: { getAllActive: vi.fn(async () => []) },
+}));
 
 vi.mock('../../../stores/authStore', () => ({
   useAuthStore: () => ({ user: { id: 'u1', email: 'u@test.com' }, hasPermission: () => true }),
@@ -174,6 +180,11 @@ describe('product form category picker', () => {
     });
     await openPicker('unit');
     fireEvent.click(optionsFor('unit')[1] as HTMLElement);
+
+    // The item type is required: it is what keeps materials out of the
+    // finished-product pickers, so a product cannot be saved unclassified.
+    await openPicker('itemType');
+    fireEvent.click(optionsFor('itemType')[0] as HTMLElement);
 
     fireEvent.click(within(screen.getByRole('dialog')).getAllByRole('button').at(-1) as HTMLButtonElement);
 

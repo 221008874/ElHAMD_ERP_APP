@@ -41,9 +41,9 @@ export function RouteError({ error }: { error?: unknown }) {
 
   return (
     // `p-4 sm:p-8` (audit D18): a flat `p-8` left 192px of usable width at 320px.
-    <div className="flex min-h-[60vh] flex-col items-center justify-center bg-background p-4 sm:p-8">
+    <div className="flex min-h-[60vh] flex-col items-center justify-center bg-light-surface-container-lowest dark:bg-dark-surface-container p-4 sm:p-8">
       <div className="w-full max-w-md space-y-6 text-center">
-        <div className="mx-auto w-fit rounded-full bg-destructive/10 p-4">
+        <div className="mx-auto w-fit rounded-full bg-light-error-container dark:bg-dark-error-container p-4">
           <svg
             xmlns="http://www.w3.org/2000/svg"
             width="48"
@@ -54,7 +54,7 @@ export function RouteError({ error }: { error?: unknown }) {
             strokeWidth="2"
             strokeLinecap="round"
             strokeLinejoin="round"
-            className="text-destructive"
+            className="text-light-error dark:text-dark-error"
           >
             <circle cx="12" cy="12" r="10" />
             <line x1="12" y1="8" x2="12" y2="12" />
@@ -64,11 +64,11 @@ export function RouteError({ error }: { error?: unknown }) {
 
         <div className="space-y-2">
           <h1 className="text-xl font-semibold">تعذّر عرض هذه الشاشة</h1>
-          <p className="text-sm text-muted-foreground">{message}</p>
+          <p className="text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{message}</p>
         </div>
 
-        <div className="rounded-md bg-muted p-4 text-start">
-          <p className="text-sm text-muted-foreground">
+        <div className="rounded-warm bg-light-surface-container dark:bg-dark-surface-container-high p-4 text-start">
+          <p className="text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
             إذا تكرر هذا الخطأ، تواصل مع مدير النظام واذكر اسم الشاشة التي ظهرت فيها المشكلة.
           </p>
         </div>
@@ -76,7 +76,7 @@ export function RouteError({ error }: { error?: unknown }) {
         <div className="flex justify-center">
           <button
             onClick={() => navigate(0)}
-            className="inline-flex items-center justify-center whitespace-nowrap rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className="inline-flex items-center justify-center whitespace-nowrap rounded-warm bg-light-primary dark:bg-dark-primary px-4 py-2 text-sm font-medium text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             حاول مرة أخرى
           </button>

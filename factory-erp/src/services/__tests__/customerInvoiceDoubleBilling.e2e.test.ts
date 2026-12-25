@@ -23,6 +23,46 @@
  * Two invoices created concurrently could therefore both pass the check. That is
  * a real but separate concurrency finding; asserting it here would fail this
  * suite for a reason that is not what this suite is about.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * KNOWN PRE-EXISTING DEFECT — all 4 tests in this suite currently FAIL.
+ * Emulator regression status is 778/782, NOT green. Filed separately; do not
+ * fix as part of an unrelated campaign, and do not "fix" it here.
+ * ═══════════════════════════════════════════════════════════════════════════
+ *
+ * WHAT FAILS: every test reports
+ *
+ *     Ledger base currency is not configured. Set the currency in Accounting
+ *     Settings before creating monetary documents.
+ *
+ * instead of the expected `/already invoiced/i`.
+ *
+ * CAUSE — an ordering flaw inside the service, not a fixture gap:
+ *
+ *     CustomerInvoiceService.ts:285   resolveConfiguredBaseCurrency(...)  <-- runs FIRST
+ *     CustomerInvoiceService.ts:310   throw 'Delivery already invoiced'    <-- never reached
+ *
+ * `createInvoice` resolves the ledger base currency before it checks whether the
+ * delivery is already invoiced. So on a ledger with no configured currency, the
+ * more general configuration precondition MASKS the specific business-rule
+ * rejection this suite exists to prove.
+ *
+ * PROVEN PRE-EXISTING, not a regression from current work:
+ *   - The failure reproduces with the CUSTOMER_INVOICE emission disabled
+ *     entirely, so it is not caused by that feature.
+ *   - Both lines above sit OUTSIDE the current diff to CustomerInvoiceService.ts,
+ *     whose only hunk is in `postInvoice`.
+ *   - Nothing in the negative-stock / `firestore.rules` work touches this path.
+ *
+ * WHERE THE REAL FIX BELONGS: move the double-billing guard ahead of the
+ * currency resolution in `createInvoice`. "Delivery already invoiced" is a more
+ * specific and more actionable rejection than "currency not configured", and the
+ * double-billing guarantee should hold regardless of how the ledger is
+ * configured.
+ *
+ * DO NOT silence this by seeding a currency into this suite's fixture. That would
+ * turn the assertions green while leaving the production ordering wrong — the
+ * masking would simply move to the next deployment that has no currency set.
  */
 import { assertRealFirestoreEmulator } from '../../tests/emulatorProbe';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -62,11 +102,16 @@ const DELIVERY_ID = 'inv-del-1';
 const PRODUCT_ID = 'inv-prod-1';
 const WAREHOUSE_ID = 'inv-wh-1';
 
-let testEnv: RulesTestEnvironment | undefined;
-
+/**
+ * POSITIVE emulator identification. Asserting only that the suite SKIPS when the
+ * emulator is absent is not enough: it once reported "emulator up" and then ran
+ * every rules test against nothing, so they all passed meaninglessly. This
+ * positively confirms a real Firestore is listening before the environment is
+ * built. It must stay BEFORE `initializeTestEnvironment`.
+ */
 await assertRealFirestoreEmulator(PROJECT_ID);
 
-testEnv = await initializeTestEnvironment({
+const testEnv: RulesTestEnvironment = await initializeTestEnvironment({
   projectId: PROJECT_ID,
   firestore: { rules: fs.readFileSync(path.resolve(__dirname, '../../..', 'firestore.rules'), 'utf8'), host: HOST, port: PORT },
 });
@@ -107,6 +152,17 @@ describe('#3 one delivery cannot be invoiced twice', () => {
       await setDoc(doc(d, 'users', ACTOR), {
         firebaseUid: ACTOR, email: 'invoice@example.com', displayName: 'Invoice Test',
         roleId: ROLE_ID, isActive: true, deletedAt: null,
+      });
+
+      // A company currency is required before any monetary document can be
+      // created: the write paths resolve the base currency from accounting
+      // settings and REFUSE to invent one ("Ledger base currency is not
+      // configured"). They used to fall back to the literal 'SAR', which is what
+      // let an unconfigured deployment label documents with a currency nobody
+      // chose. The fixture therefore has to configure one, as production does.
+      await setDoc(doc(d, COLLECTIONS.ACCOUNTING_SETTINGS, 'default'), {
+        id: 'default', currency: 'SAR', autoPostEnabled: true,
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
       });
 
       await setDoc(doc(d, COLLECTIONS.CUSTOMERS, CUSTOMER_ID), {

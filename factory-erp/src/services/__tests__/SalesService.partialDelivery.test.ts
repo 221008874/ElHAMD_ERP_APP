@@ -145,10 +145,10 @@ function seedBase() {
     'cust-1': { id: 'cust-1', name: 'Test Customer', code: 'CUST-001', createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   mockStore.data[COLLECTIONS.ACCOUNTS] = {
-    'acc-ar': { id: 'acc-ar', code: '1130', name: 'AR', accountType: 'asset', createdAt: mockTimestamp, updatedAt: mockTimestamp },
-    'acc-rev': { id: 'acc-rev', code: '4100', name: 'Revenue', accountType: 'revenue', createdAt: mockTimestamp, updatedAt: mockTimestamp },
-    'acc-cogs': { id: 'acc-cogs', code: '5100', name: 'COGS', accountType: 'expense', createdAt: mockTimestamp, updatedAt: mockTimestamp },
-    'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', accountType: 'asset', createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-ar': { id: 'acc-ar', code: '1130', name: 'AR', accountType: 'asset', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-rev': { id: 'acc-rev', code: '4100', name: 'Revenue', accountType: 'revenue', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-cogs': { id: 'acc-cogs', code: '5100', name: 'COGS', accountType: 'expense', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', accountType: 'asset', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
     default: {
@@ -248,6 +248,18 @@ describe('partial delivery + backorder + short-close + ship', () => {
       status: 'consumed', reservedQuantity: 0, consumedQuantity: 10,
     });
     expect((await service.getSalesOrderBackorder('so-1'))[0]!.remainingQty).toBe(0);
+  });
+
+  it('counts open (pending) deliveries in the over-delivery guard', async () => {
+    seedOrder('approved');
+    await service.createDelivery({
+      salesOrderId: 'so-1', customerId: 'cust-1', items: [delLine(6)], deliveredBy: 'user-1', warehouseId: 'wh-1',
+    });
+    // The first delivery is still pending (nothing completed yet) but it has
+    // already promised 6 of the 10 ordered units.
+    await expect(service.createDelivery({
+      salesOrderId: 'so-1', customerId: 'cust-1', items: [delLine(6)], deliveredBy: 'user-1', warehouseId: 'wh-1',
+    })).rejects.toThrow(/Over-delivery blocked/);
   });
 
   it('blocks over-delivery at creation', async () => {

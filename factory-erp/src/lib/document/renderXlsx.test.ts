@@ -183,6 +183,86 @@ describe('XLSX renderer', () => {
     }
   });
 
+  it('sanitises an illegal sheet name instead of throwing', async () => {
+    const model = buildCanonicalDocument({ ...data(), title: 'تقرير/المبيعات: 2026 [نسخة]' });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const workbook = buildXlsxWorkbook(ExcelJS, model, identity);
+    const business = workbook.worksheets[0]!;
+    expect(business.name).toBe('تقرير-المبيعات- 2026 -نسخة-');
+    expect(business.name).not.toMatch(/[\\/*?:[\]]/);
+  });
+
+  it('writes totals as numbers from the COLUMN type, even with no data rows', async () => {
+    // The first data row used to supply the totals cell's type; with zero rows
+    // there is no first row, so a numeric total silently became text.
+    const model = buildCanonicalDocument({
+      ...data(),
+      rows: [],
+      totals: { label: 'الإجمالي', values: { debit: 200, credit: 0 } },
+    });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const business = buildXlsxWorkbook(ExcelJS, model, identity).worksheets[0]!;
+    const totalsRow = findRow(business, (v) => v[1] === 'الإجمالي')!;
+    const debit = totalsRow.getCell(6);
+    expect(debit.value).toBe(200);
+    expect(debit.numFmt).toBe('#,##0.00');
+  });
+
+  it('keeps a percent total numeric instead of dropping it to text', async () => {
+    const model = buildCanonicalDocument({
+      ...data(),
+      columns: [
+        { key: 'item', label: 'البند' },
+        { key: 'pct', label: 'النسبة', type: 'percent', aggregate: 'sum' },
+      ],
+      rows: [{ item: 'أ', pct: 10 }, { item: 'ب', pct: 20 }],
+    });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const business = buildXlsxWorkbook(ExcelJS, model, identity).worksheets[0]!;
+    const totalsRow = findRow(business, (v) => v[1] === 'الإجمالي')!;
+    const percent = totalsRow.getCell(2);
+    expect(percent.value).toBe(30);
+    expect(percent.numFmt).toBe('0.00"%"');
+  });
+
+  it('shows an explicit empty state instead of a header with nothing under it', async () => {
+    const model = buildCanonicalDocument({ ...data(), rows: [] });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const business = buildXlsxWorkbook(ExcelJS, model, identity).worksheets[0]!;
+
+    const empty = findRow(business, (v) => v[1] === 'لا توجد بيانات لعرضها');
+    expect(empty).toBeDefined();
+    // The message row is not a filterable business record.
+    expect(business.autoFilter).toBeFalsy();
+  });
+
+  it('carries document properties, so the file is attributed outside the app', async () => {
+    const { workbook, identity } = await build();
+    expect(workbook.title).toBe('دفتر الأستاذ العام');
+    expect(workbook.company).toBe('مصنع الهمد');
+    expect(workbook.keywords).toBe(identity.exportId);
+    expect(workbook.description).toContain(identity.sha256);
+  });
+
+  it('sizes a numeric column tightly and a prose column from its content', async () => {
+    const { workbook } = await build();
+    const business = workbook.worksheets[0]!;
+    // debit/credit are numbers: a fixed, tight width instead of header-driven.
+    expect(business.getColumn(6).width).toBe(16);
+    expect(business.getColumn(7).width).toBe(16);
+    // The description column is prose and gets more room than a number column.
+    expect(business.getColumn(5).width).toBeGreaterThan(16);
+  });
+
+  it('records the issue details on the export-info sheet', async () => {
+    const { workbook } = await build();
+    const info = collectText(workbook.worksheets[1]!);
+    expect(info).toContain('بيانات الإصدار');
+    expect(info).toContain('أصدره');
+    expect(info).toContain('محمد');
+    expect(info).toContain('الاعتماد (ختم حي)');
+  });
+
   it('round-trips through the real xlsx writer', async () => {
     const { model, identity, workbook } = await build();
     const buffer = await workbook.xlsx.writeBuffer();

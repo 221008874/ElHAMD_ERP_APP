@@ -6,6 +6,7 @@ import { runBusinessTransaction } from './TransactionContext';
 import type { TransactionContext } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { journalService, buildProportionalReversalLines, journalRemainingAmount, accrualProductRelease, type ReversalRequest } from './JournalService';
+import { resolvePostingAccounts } from './postingAccounts';
 import { COLLECTIONS } from '../constants/collections';
 import type { PurchaseOrder } from '../types/firebase/purchase_orders';
 import type { GoodsReceipt } from '../types/firebase/goods_receipts';
@@ -23,8 +24,9 @@ import type {
   ThreeWayMatchResult,
   MatchResult,
 } from '../types/firebase/supplier_invoices';
-import { accountingSettingsService } from './AccountingService';
+import { accountingService, accountingSettingsService } from './AccountingService';
 import { assertDocumentCurrency, resolveConfiguredBaseCurrency } from '../lib/currency';
+import { assertNotInFuture, assertOnOrAfter } from './dateCompatibility';
 import { accountingEventHandler } from './AccountingEventHandler';
 import { fiscalPeriodService } from './FiscalPeriodService';
 import { procurementService } from './ProcurementService';
@@ -47,14 +49,14 @@ const DEFAULT_QTY_TOLERANCE_PCT = 5; // 5%
  * Approved contract: `taxRate -> taxAmount -> taxTotal -> total`.
  *
  * Mirrors the sales-side rule in `SalesService.getSalesLineAmounts`
- * (`SalesService.ts:74-85`) â€” percent rate, clamped to 0-100, rounded to 2dp â€”
+ * (`SalesService.ts:74-85`) — percent rate, clamped to 0-100, rounded to 2dp —
  * with one deliberate difference in precedence. Sales lets an explicit
  * `taxAmount` win; here the **rate** wins when present, because the AP line form
  * (`SupplierInvoicesPage.tsx:131-134`) exposes `taxRate` as its only tax control
  * and seeds `taxAmount: 0` (`:652`). With sales precedence the seed `0` would
  * always win and the rate the user typed would stay inert, which is the defect
  * this replaces. An explicit `taxAmount` is therefore honoured only when no
- * positive rate is supplied â€” which is exactly the shape used by programmatic
+ * positive rate is supplied — which is exactly the shape used by programmatic
  * callers, imports and `VatPosting.test.ts` (which set `taxAmount` with no
  * `taxRate`, and are unaffected).
  *
@@ -110,6 +112,10 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     super(COLLECTIONS.SUPPLIER_INVOICES);
   }
 
+  override async create(_data: Partial<SupplierInvoice> & Record<string, unknown>): Promise<SupplierInvoice> {
+    throw new Error('InvoiceService.create() is disabled; use createInvoice()');
+  }
+
   static getInstance(): InvoiceService {
     if (!InvoiceService.instance) {
       InvoiceService.instance = new InvoiceService();
@@ -126,7 +132,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
    * invoiceable. `postGoodsReceipt` (`ProcurementService`) assigns `completed`
    * the moment cumulative posted receipts reach the ordered quantity, so a fully
    * received PO left this list at exactly the point the supplier's invoice
-   * becomes due â€” the picker reported "no eligible order" for the one document
+   * becomes due — the picker reported "no eligible order" for the one document
    * the user was invoicing. Nothing else in the invoice flow cared about the
    * status: `createInvoice` only requires the PO to exist and
    * `computeThreeWayMatch` compares PO lines against posted receipt quantities,
@@ -149,7 +155,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
    *
    * `po.status` is a wider union than the eligible list, so a bare
    * `.includes(po.status)` will not type-check without widening the array to
-   * the whole union â€” which would defeat the point of naming the eligible set.
+   * the whole union — which would defeat the point of naming the eligible set.
    * Narrowing to `readonly string[]` here keeps the list narrow and the cast in
    * one documented place.
    */
@@ -168,7 +174,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
    * is what keeps a fully-consumed PO from producing phantom lines.
    *
    * Remaining is also capped at the PO line quantity, because `poQty` is what
-   * `computeThreeWayMatch` compares the invoice against â€” a line above it would
+   * `computeThreeWayMatch` compares the invoice against — a line above it would
    * be rejected by the match the user is explicitly trying to pass.
    *
    * A DRAFT invoice counts as claimed. It has not yet reduced any accrual, but
@@ -268,13 +274,13 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     return claimed;
   }
 
-  // â”€â”€ Supplier-invoice integrity boundary â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Supplier-invoice integrity boundary ──────────────────────────────────────
   //
   // ONE boundary, THREE call sites: `createInvoice`, `matchInvoice`,
   // `postInvoice`.
   //
   // Until now the only thing standing between a supplier invoice and a double
-  // billing was `getInvoiceablePurchaseOrderLines` â€” a READ helper called from
+  // billing was `getInvoiceablePurchaseOrderLines` — a READ helper called from
   // two React hooks. The service itself enforced nothing on the write path:
   //
   //   * `createInvoice` checked that each linked goods receipt *existed* and
@@ -301,8 +307,8 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
   //
   // `getInvoiceablePurchaseOrderLines` keeps its own copy of the
   // remaining-quantity arithmetic for the picker. Invariant 4 deliberately uses
-  // the SAME figures â€” posted receipts across the whole purchase order, in PO
-  // line units, capped at the ordered quantity â€” so the helper can only ever be
+  // the SAME figures — posted receipts across the whole purchase order, in PO
+  // line units, capped at the ordered quantity — so the helper can only ever be
   // MORE permissive than the boundary, never stricter. A picker offering a line
   // the boundary then refuses is a stale-read race; a picker offering less is a
   // bug.
@@ -310,8 +316,8 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
   /**
    * Inputs the boundary needs that CANNOT be read inside a transaction.
    *
-   * Two of the three reads are queries â€” posted receipts across the purchase
-   * order, and the sibling invoices claiming them â€” and the Firestore client
+   * Two of the three reads are queries — posted receipts across the purchase
+   * order, and the sibling invoices claiming them — and the Firestore client
    * SDK cannot run a query inside a transaction (`TransactionContext` documents
    * this; `Transaction.get` strictly validates a `DocumentReference`). So the
    * query-shaped half is gathered here, before the transaction opens, and only
@@ -672,7 +678,7 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
   /**
    * Get invoices linked to a goods receipt (read-only reverse finder for the
    * GR details drawer). Matches invoices whose `goodsReceiptIds` array
-   * contains the GR id â€” the inverse of the invoice â†’ GR reference.
+   * contains the GR id — the inverse of the invoice → GR reference.
    */
   async getInvoicesByGoodsReceipt(goodsReceiptId: string): Promise<SupplierInvoice[]> {
     return this.query({
@@ -683,31 +689,6 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
   }
 
   /** Create a draft supplier invoice. */
-  /**
-   * Bare-create bypass guard.
-   *
-   * $(System.Collections.Hashtable.ent) has domain invariants that ONLY `createInvoice()` enforces, because
-   * it validates the goods-receipt link and invoiceability before any accrual is touched. BaseService.create() is a plain ddDoc with no such check, so
-   * reaching for it produces a document that silently violates those invariants.
-   *
-   * Deliberately a runtime THROW rather than protected: create() is public on
-   * the base class and is the idiomatic path for entities with no extra rules, so
-   * narrowing the base would break ~6 legitimate master-data call sites for no
-   * benefit. This throws instead, so an untyped or s any caller fails loudly
-   * rather than writing a bad document.
-   *
-   * NOT a security boundary - any client with SDK access can ddDoc this
-   * collection directly. irestore.rules is the actual enforcement; see the
-   * delivery_invoice_locks work for the uniqueness this cannot provide.
-   */
-  override async create(
-    _data: Partial<SupplierInvoice> & Record<string, unknown>,
-  ): Promise<SupplierInvoice> {
-    throw new Error(
-      'InvoiceService.create() is disabled: it bypasses createInvoice() and the invariants it enforces. ' +
-        'Call createInvoice() instead.',
-    );
-  }
   async createInvoice(
     data: SupplierInvoiceCreate,
     _userId: string,
@@ -901,6 +882,16 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
     if (data.supplierInvoiceNumber) payload.supplierInvoiceNumber = data.supplierInvoiceNumber;
     if (data.invoiceDate) payload.invoiceDate = Timestamp.fromDate(data.invoiceDate);
     if (data.dueDate) payload.dueDate = Timestamp.fromDate(data.dueDate);
+    // Same date coherence rules as every other document path: no future
+    // invoice date, and a due date never before the invoice date (on the
+    // RESULTING pair, so editing only one of the two is still checked).
+    if (data.invoiceDate) assertNotInFuture(data.invoiceDate, 'Invoice date');
+    assertOnOrAfter(
+      data.dueDate ?? existing.dueDate.toDate(),
+      data.invoiceDate ?? existing.invoiceDate.toDate(),
+      'Due date',
+      'Invoice date',
+    );
     if (data.currency !== undefined || data.exchangeRate !== undefined) {
       // Currency and rate are validated as a PAIR, never one at a time. Setting
       // them independently is what let an edit retag an EGP invoice as SAR while
@@ -926,7 +917,7 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
   }
 
   /**
-   * Perform three-way match: Invoice â†” PO â†” GR.
+   * Perform three-way match: Invoice ↔ PO ↔ GR.
    *
    * The matching model is defined entirely by the existing domain types
    * (no new business rules invented here):
@@ -939,22 +930,22 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
    *   - Price is compared against the PO (ordered) unit price using
    *     `matchTolerance.priceTolerancePct` (default 2%).
    *   - Per-line `matchResult` (from the `MatchResult` union):
-   *       matched        â†’ qty and price agree within tolerance
-   *       qty_variance   â†’ qty differs but within tolerance (acceptable)
-   *       price_variance â†’ price differs but within tolerance (acceptable)
-   *       mismatch       â†’ qty or price exceeds tolerance (blocks posting)
-   *       missing_gr     â†’ no GR line for this product (blocks posting)
-   *       pending        â†’ not evaluated (no PO / no GR reference)
+   *       matched        → qty and price agree within tolerance
+   *       qty_variance   → qty differs but within tolerance (acceptable)
+   *       price_variance → price differs but within tolerance (acceptable)
+   *       mismatch       → qty or price exceeds tolerance (blocks posting)
+   *       missing_gr     → no GR line for this product (blocks posting)
+   *       pending        → not evaluated (no PO / no GR reference)
    *   - Overall `matchStatus`:
-   *       fully_matched â†’ every line `matched`
-   *       partial_match â†’ all lines acceptable, some within-tolerance variance
-   *       mismatch      â†’ at least one line `mismatch` or `missing_gr`
-   *       pending       â†’ nothing to compare (no PO or no GR)
+   *       fully_matched → every line `matched`
+   *       partial_match → all lines acceptable, some within-tolerance variance
+   *       mismatch      → at least one line `mismatch` or `missing_gr`
+   *       pending       → nothing to compare (no PO or no GR)
    *
    * On success (fully_matched or partial_match) the invoice status becomes
    * `matched`, making it eligible for `postInvoice`. On `mismatch` the
    * invoice stays `draft` so it cannot be posted until corrected and re-matched.
-   * Matching is idempotent â€” re-matching an already-matched invoice recomputes
+   * Matching is idempotent — re-matching an already-matched invoice recomputes
    * the same result. A posted/paid/cancelled invoice cannot be matched.
    */
   async matchInvoice(id: string, _userId: string, userEmail: string): Promise<ThreeWayMatchResult> {
@@ -1279,7 +1270,7 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
     // Pre-fetch the entry number, resolve the invoice period, and resolve the
     // posting OUTSIDE the transaction: documentNumberService runs its own
     // transaction and the handler reads accounts/settings non-transactionally
-    // â€” neither can run inside the pending business transaction.
+    // — neither can run inside the pending business transaction.
     const entryNumber = await documentNumberService.next('JE');
     const invoicePeriod = await fiscalPeriodService.requireOpenPeriod(invoice.invoiceDate.toDate());
     // Resolve cost-center from invoice or fallback to PO
@@ -1292,7 +1283,7 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
       eventType: 'SUPPLIER_INVOICE',
       sourceDocumentId: id,
       sourceModule: 'procurement',
-      description: `ظپط§طھظˆط±ط© ظ…ظˆط±ط¯ ${invoice.invoiceNumber} - ${invoice.supplierName}`,
+          description: `فاتورة مورد ${invoice.invoiceNumber} - ${invoice.supplierName}`,
       entryDate: invoice.invoiceDate.toDate(),
       data: {
         invoiceNumber: invoice.invoiceNumber,
@@ -1417,7 +1408,7 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
     // Integrity inputs needing a QUERY, gathered before the transaction and
     // re-verified by `assertInvoiceIntegrity` inside it. `excludeInvoiceId` is
     // what stops this invoice from counting its own quantity as a sibling
-    // claim â€” without it a faithful re-post would always exceed the allowance.
+    // claim — without it a faithful re-post would always exceed the allowance.
     const integrityRefs = await this.prepareInvoiceIntegrity({
       purchaseOrderId: invoice.purchaseOrderId,
       goodsReceiptIds: invoice.goodsReceiptIds,
@@ -1442,6 +1433,29 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
         ) {
           throw new Error('Only matched invoices can be posted');
         }
+
+        // The persisted line totals are what `supplierInvoice` debits inventory
+        // with, and `total` is what it credits AP with. They are priced at
+        // create/update, but the rules only freeze them once the invoice is
+        // RECOGNISED -- a direct client write can still alter a `matched`
+        // invoice. Re-derive each line's net (quantity x unit price) and its
+        // tax, then refuse if the stored figures disagree, instead of posting
+        // an unverifiable amount.
+        const expectedLines = (fresh.lines ?? []).map((l) => ({
+          ...l,
+          totalPrice: Math.round((l.quantity ?? 0) * (l.unitPrice ?? 0) * 100) / 100,
+        }));
+        const repriced = priceSupplierInvoiceLines(expectedLines);
+        if (
+          Math.abs(repriced.subtotal - (fresh.subtotal ?? repriced.subtotal)) > 0.005
+          || Math.abs(repriced.taxTotal - (fresh.taxTotal ?? repriced.taxTotal)) > 0.005
+          || Math.abs(repriced.total - (fresh.total ?? repriced.total)) > 0.005
+        ) {
+          throw new Error(
+            'Invoice totals do not match its lines (quantity × unit price + tax). '
+            + 'Re-save the invoice before posting it.',
+          );
+        }
         const postedAt = Timestamp.now();
 
 // Document integrity, then the AUTHORITATIVE claim check, LAST-READ /
@@ -1462,14 +1476,23 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
           orderedByProduct,
         );
 
-        // Period race: re-validate inside the transaction before any write â€”
+        // Validate that all accounts referenced by the supplier-invoice journal
+        // lines are real, postable, active and not deleted — BEFORE any write.
+        const accountIds = [...new Set(supplierLines.map((l) => l.accountId))];
+        await resolvePostingAccounts(
+          accountIds,
+          (accId) => accountingService.getById(accId),
+          'supplier invoice posting',
+        );
+
+        // Period race: re-validate inside the transaction before any write —
         // covers the accrual reversals and the invoice JE as one unit.
         await fiscalPeriodService.requireOpenPeriodInTxn(ctx, invoicePeriod, invoice.invoiceDate.toDate());
 
         // Reverse the linked GR accruals AND upsert the supplier-invoice
         // balances inside the same transaction, in one read-then-write phase.
         // If any piece fails the whole operation (accrual reversals included)
-        // rolls back â€” there is no committed "accruals reversed, invoice not
+        // rolls back — there is no committed "accruals reversed, invoice not
         // posted" state.
         const reversals = await journalService.reverseEntries(
           accrualItems,
@@ -1477,7 +1500,7 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
           [{ periodId: invoicePeriod.id, lines: supplierLines }],
         );
 
-        // Post the supplier-invoice journal (Dr Inventory / Cr AP) inline â€”
+        // Post the supplier-invoice journal (Dr Inventory / Cr AP) inline —
         // its lines came from the AccountingEventHandler's resolveEntry, the
         // single source of truth for posting logic.
         const jeRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
@@ -1491,7 +1514,7 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
           sourceModule: 'procurement',
           sourceDocumentId: id,
           sourceDocumentType: 'supplier_invoice',
-          description: `ظپط§طھظˆط±ط© ظ…ظˆط±ط¯ ${invoice.invoiceNumber} - ${invoice.supplierName}`,
+      description: `فاتورة مورد ${invoice.invoiceNumber} - ${invoice.supplierName}`,
           currency: resolved.currency,
           // FX provenance: recorded only for a converted entry, so the base
           // figures on `lines` can always be traced back to the foreign amount
@@ -1517,7 +1540,7 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
         });
 
         // G10: before = status read in-transaction above; after = values
-        // written (additive only â€” existing keys untouched).
+        // written (additive only — existing keys untouched).
         const prevStatus = (fresh as { status: SupplierInvoiceStatus }).status;
         ctx.addAuditEntry('INVOICE_POSTED', COLLECTIONS.SUPPLIER_INVOICES, id, {
           invoiceNumber: invoice.invoiceNumber,
@@ -1575,42 +1598,6 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
     }, userId, userEmail);
   }
 
-  /** Apply payment to invoice (updates paidAmount, balance, status). */
-  async applyPayment(
-    invoiceId: string,
-    amount: number,
-    _paymentId: string,
-    userId: string,
-    userEmail: string,
-  ): Promise<SupplierInvoice> {
-    const invoice = await this.getById(invoiceId);
-    if (!invoice) throw new Error('Invoice not found');
-    if (invoice.status === 'cancelled') throw new Error('Cannot apply payment to cancelled invoice');
-
-    const newPaidAmount = invoice.paidAmount + amount;
-    const newBalance = invoice.total - newPaidAmount;
-
-    let newStatus: SupplierInvoiceStatus;
-    if (newBalance <= 0.005) {
-      newStatus = 'paid';
-    } else if (newPaidAmount > 0) {
-      newStatus = 'partially_paid';
-    } else {
-      newStatus = invoice.status;
-    }
-
-    await this.updateWithAudit(invoiceId, {
-      paidAmount: newPaidAmount,
-      balance: Math.max(0, newBalance),
-      status: newStatus,
-      updatedAt: Timestamp.now(),
-    }, userId, userEmail);
-
-    const updatedInvoice = await this.getById(invoiceId);
-    if (!updatedInvoice) throw new Error('Invoice not found after update');
-    return updatedInvoice;
-  }
-
   /**
    * Get AP Aging report.
    *
@@ -1618,7 +1605,7 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
    * `posted`/`partially_paid`) aged from the invoice due date against an
    * as-of date. The `balance` field is the domain-canonical outstanding
    * amount (invoice total minus valid allocations and credits, maintained
-   * by applyPayment / reversePayment), so no separate allocation walk is
+   * by postPayment / reversePayment), so no separate allocation walk is
    * required.
    */
   async getApAging(asOfDate: Date = new Date()): Promise<ApAgingBucket[]> {
@@ -1649,7 +1636,7 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
       }
 
       const dueDate = invoice.dueDate.toDate();
-      const diffDays = Math.ceil((asOfDate.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
+      const diffDays = Math.floor((asOfDate.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
 
       if (diffDays <= 0) {
         bucket.current += invoice.balance;
@@ -1672,7 +1659,7 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
    * AP Aging invoice-level detail (G05): every posted/partially_paid
    * supplier invoice with an outstanding balance, ordered by due date,
    * each tagged with the exact bucket `getApAging` aggregates it into
-   * (same status filter, same balance skip, same due-date banding) â€” so
+   * (same status filter, same balance skip, same due-date banding) — so
    * per-supplier and grand-total sums reconcile to the bucket totals by
    * construction. Read-only mirror of `getArAgingDetail`; aggregation
    * logic untouched.
@@ -1689,7 +1676,7 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
       if (invoice.balance <= 0.005) continue;
 
       const dueDate = invoice.dueDate.toDate();
-      const daysOverdue = Math.ceil((asOfDate.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
+      const daysOverdue = Math.floor((asOfDate.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
       const bucket: ApAgingBucketKey =
         daysOverdue <= 0 ? 'current'
         : daysOverdue <= 30 ? 'days1_30'
@@ -1715,7 +1702,7 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
 
 export const invoiceService = InvoiceService.getInstance();
 
-// â”€â”€ Three-way match computation (pure, unit-testable) â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Three-way match computation (pure, unit-testable) ─────────
 
 export interface MatchTolerances {
   priceTolerancePct: number;
@@ -1723,9 +1710,9 @@ export interface MatchTolerances {
 }
 
 /**
- * Pure three-way match computation: Invoice â†” PO â†” GR.
+ * Pure three-way match computation: Invoice ↔ PO ↔ GR.
  *
- * Uses only the fields defined by the domain types â€” no invented rules.
+ * Uses only the fields defined by the domain types — no invented rules.
  * See `matchInvoice` for the full description of the model.
  *
  * Per invoice line (matched by `productId`):
@@ -1760,7 +1747,7 @@ export function computeThreeWayMatch(
     const poPrice = poItem?.unitPrice ?? line.unitPrice;
     const poQty = poItem?.quantity ?? 0;
 
-    // No purchase order (or no PO line) for this product â†’ cannot compare
+    // No purchase order (or no PO line) for this product → cannot compare
     // price; nothing grounded to match against.
     if (!poItem || !po || !invoice.purchaseOrderId) {
       return {
@@ -1776,11 +1763,11 @@ export function computeThreeWayMatch(
         matchResult: 'pending' as MatchResult,
         priceVariance: 0,
         qtyVariance: 0,
-        notes: 'ظ„ط§ ظٹظˆط¬ط¯ ط¨ظ†ط¯ ظپظٹ ط£ظ…ط± ط§ظ„ط´ط±ط§ط، ظٹظ…ظƒظ† ط§ظ„ظ…ظ‚ط§ط±ظ†ط© ظ…ط¹ظ‡',
+        notes: 'لا يوجد بند في أمر الشراء يمكن المقارنة معه',
       };
     }
 
-    // No goods receipt for this product â†’ not matched.
+    // No goods receipt for this product → not matched.
     if (grQty === undefined) {
       return {
         lineId: line.id,
@@ -1795,7 +1782,7 @@ export function computeThreeWayMatch(
         matchResult: 'missing_gr' as MatchResult,
         priceVariance: 0,
         qtyVariance: line.quantity,
-        notes: 'ظ„ظ… ظٹظڈط¹ط«ط± ط¹ظ„ظ‰ ط§ط³طھظ„ط§ظ… ط¨ط¶ط§ط¦ط¹ ظ„ظ‡ط°ط§ ط§ظ„ظ…ظ†طھط¬',
+        notes: 'لم يُعثر على استلام بضائع لهذا المنتج',
       };
     }
 

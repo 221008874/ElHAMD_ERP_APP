@@ -69,6 +69,7 @@ vi.mock('../../sales/hooks/useSales', () => ({ useSalesDeliveries: () => ({ data
 vi.mock('../hooks/useCustomerInvoices', () => ({
   useCustomerInvoices: () => ({ data: { data: rows, hasMore: false }, isLoading: false, error: null, refetch: () => {} }),
   useCreateCustomerInvoice: mutation,
+  useUpdateCustomerInvoice: mutation,
   usePostCustomerInvoice: mutation,
   useCancelCustomerInvoice: mutation,
   useCustomers: () => [],
@@ -91,6 +92,7 @@ vi.mock('../hooks/useInvoices', () => ({
 vi.mock('../hooks/usePayments', () => ({
   usePayments: () => ({ data: { data: rows, hasMore: false, nextCursor: null }, isLoading: false, error: null, refetch: () => {} }),
   useCreatePayment: mutation,
+  useUpdatePayment: mutation,
   usePostPayment: mutation,
   useCancelPayment: mutation,
   useReversePayment: mutation,
@@ -151,7 +153,11 @@ describe('customer invoice line editor (B25 + C10)', () => {
     const picker = row.querySelector('div.relative') as HTMLElement;
     expect(picker.className).toContain('min-w-0');
     expect(picker.className).toContain('basis-full');
-    expect(picker.className).toContain('sm:flex-1');
+    // `grow` + a real basis, not `flex-1`: the shorthand sets flex-basis to 0
+    // (so the picker could be squeezed away) and tailwind-merge would drop the
+    // basis utility entirely.
+    expect(picker.className).toContain('sm:grow');
+    expect(picker.className).toContain('sm:basis-[13rem]');
   });
 
   test('the numeric fields sit in a responsive grid, not one long line', async () => {
@@ -201,6 +207,39 @@ describe('supplier invoice line editor (B25 + C8)', () => {
     expect(remove.className).toContain('ms-auto');
     expect(remove.className).not.toContain('ml-auto');
     expect(remove.className).not.toContain('mr-auto');
+
+    // Fixed input widths overflowed their grid cell and drew the neighbouring
+    // field's border on top of them. The inputs fill the cell now.
+    const qty = within(row).getByLabelText('الكمية') as HTMLElement;
+    expect(qty.className).toContain('w-full');
+    expect(qty.className).not.toContain('sm:w-24');
+  });
+});
+
+describe('customer invoice line editor', () => {
+  test('numeric inputs fill their grid cell instead of a fixed width that overlapped', async () => {
+    renderPage(<CustomerInvoicesPage />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'إضافة فاتورة' }));
+    });
+    const dialog = screen.getByRole('dialog');
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'إضافة بند' }));
+    });
+
+    // The form opens with one line and «إضافة بند» adds another: scope to the
+    // first row's controls.
+    const qty = within(dialog).getAllByLabelText('الكمية')[0] as HTMLElement;
+    expect(qty.className).toContain('w-full');
+    expect(qty.className).not.toContain('sm:w-20');
+    const price = within(dialog).getAllByLabelText('السعر')[0] as HTMLElement;
+    expect(price.className).toContain('w-full');
+    expect(price.className).not.toContain('sm:w-24');
+
+    // A real basis, so a tight row wraps rather than squeezing the grid below
+    // the width of its own fields (`flex-1` would be basis 0).
+    const grid = qty.closest('.grid') as HTMLElement;
+    expect(grid.className).toContain('sm:basis-[18rem]');
   });
 });
 

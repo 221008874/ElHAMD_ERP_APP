@@ -158,7 +158,8 @@ const EMULATOR_UP = await probeFirestoreEmulator(EMULATOR_PORT, PROJECT_ID);
 // named the port, they asked for the emulator to be there: if the positive probe
 // fails, that is a failed run, not a reason to quietly skip the whole suite.
 // Only the unconfigured default port may fall back to a skip, and it warns loudly.
-const EMULATOR_PORT_REQUESTED = process.env.FACTORY_ERP_EMULATOR_PORT != null;
+const EMULATOR_PORT_REQUESTED = process.env.FACTORY_ERP_EMULATOR_PORT != null
+  || process.env.FACTORY_ERP_ALLOW_FIRESTORE_IO === '1';
 if (!EMULATOR_UP && EMULATOR_PORT_REQUESTED) {
   throw new Error(
     `[firestore-emulator-probe] FACTORY_ERP_EMULATOR_PORT=${EMULATOR_PORT} was requested, but ` +
@@ -558,6 +559,19 @@ async function seedRoles() {
       // roles:write gate rather than by a missing document.
       'manager-role': { name: 'Manager', permissions: ['products:read', 'inventory:read'], isSystem: false },
       'admin-role-target': { name: 'Admin Target', permissions: ['users:read'], isSystem: false },
+      // Phase 6 - the maintenance read boundary. These lock the mapping
+      // `maintenance:* -> assets:read`, so each role is planted HERE, in the one
+      // privileged helper, rather than in the Phase 6 beforeAll: a role planted
+      // elsewhere is invisible to audit/static/role-fixture-coupling.mjs, which
+      // reads role ids out of this map, so an actor could be CLAIMed against a
+      // role document that does not exist and the assertion would decide on the
+      // wrong thing.
+      'p6-asset-role': { name: 'p6-asset-role', permissions: ['assets:read'], isSystem: false },
+      'p6-asset-writer-role': { name: 'p6-asset-writer-role', permissions: ['assets:read', 'assets:write'], isSystem: false },
+      // Holds maintenance:read + maintenance:write but NOT assets:*.
+      // This is the case that proves the mapping is not a coincidence.
+      'p6-maintenance-only-role': { name: 'p6-maintenance-only-role', permissions: ['maintenance:read', 'maintenance:write'], isSystem: false },
+      'p6-nobody-role': { name: 'p6-nobody-role', permissions: ['products:read'], isSystem: false },
     };
     for (const [roleId, data] of Object.entries(roles)) {
       await setDoc(doc(seedDb, 'roles', roleId), data);
@@ -1997,6 +2011,96 @@ maybeDescribe('Quality collection rules', () => {
       await setDoc(doc(adminDb(), 'boms', 'bom-delete-viewer'), { status: 'active' });
       await assertFails(deleteDoc(doc(viewerDb, 'boms', 'bom-delete-viewer')));
     });
+
+    /**
+     * Content editing — the material list and its descriptive fields, without a
+     * lifecycle move. This is the write `ProductionService.updateBom` performs.
+     *
+     * Safe for in-flight production because each order froze its own
+     * `bomSnapshot` at creation and the production_orders rules block any later
+     * change to it, so an edit re-prices future orders only.
+     */
+    it('should allow editing items and the descriptive fields while active', async () => {
+      // A FRESH bom: `bom-v1` has been archived by the tests above, and an
+      // archived BOM is deliberately not editable.
+      await setDoc(doc(adminDb(), 'boms', 'bom-edit-active'), { status: 'active' });
+      await assertSucceeds(updateDoc(doc(adminDb(), 'boms', 'bom-edit-active'), {
+        items: [{ productId: 'p1', quantity: 2, unit: 'pcs', unitCost: 5 }],
+        totalCost: 10,
+        version: '2.0',
+        name: 'Revised recipe',
+        notes: 'second pass',
+        plantId: 'plant-1',
+        effectiveFrom: new Date('2026-01-01'),
+        effectiveTo: new Date('2026-12-31'),
+        updatedAt: serverTimestamp(),
+      }));
+      const snap = await getDoc(doc(adminDb(), 'boms', 'bom-edit-active'));
+      expect(snap.data()?.version).toBe('2.0');
+      expect(snap.data()?.totalCost).toBe(10);
+      // The edit must not move the lifecycle.
+      expect(snap.data()?.status).toBe('active');
+    });
+
+    it('should allow editing a draft BOM too', async () => {
+      await setDoc(doc(adminDb(), 'boms', 'bom-edit-draft'), { status: 'draft' });
+      await assertSucceeds(updateDoc(doc(adminDb(), 'boms', 'bom-edit-draft'), {
+        items: [{ productId: 'p1', quantity: 3, unit: 'pcs', unitCost: 7 }],
+        totalCost: 21,
+        updatedAt: serverTimestamp(),
+      }));
+      expect((await getDoc(doc(adminDb(), 'boms', 'bom-edit-draft'))).data()?.totalCost).toBe(21);
+    });
+
+    it('should still deny an ARCHIVED BOM edit — the recipe is frozen', async () => {
+      await setDoc(doc(adminDb(), 'boms', 'bom-edit-archived'), { status: 'archived' });
+      await assertFails(updateDoc(doc(adminDb(), 'boms', 'bom-edit-archived'), {
+        items: [{ productId: 'p1', quantity: 9, unit: 'pcs', unitCost: 1 }],
+        totalCost: 9,
+        updatedAt: serverTimestamp(),
+      }));
+    });
+
+    it('should deny an ILLEGAL lifecycle move riding along with a content edit', async () => {
+      // `status` is absent from the content-edit key set, so that branch can
+      // never become a backdoor into a status change. Proved with a reverse
+      // transition (active -> draft), which `validTransition` refuses.
+      //
+      // Note the converse is NOT true and never was: a LEGAL transition
+      // (draft -> active) may carry extra fields, because `validTransition`
+      // does not constrain the affected key set. That is pre-existing
+      // behaviour, unchanged here.
+      await setDoc(doc(adminDb(), 'boms', 'bom-smuggle'), { status: 'active' });
+      await assertFails(updateDoc(doc(adminDb(), 'boms', 'bom-smuggle'), {
+        items: [{ productId: 'p1', quantity: 1, unit: 'pcs', unitCost: 5 }],
+        totalCost: 5,
+        status: 'draft',
+        updatedAt: serverTimestamp(),
+      }));
+      const snap = await getDoc(doc(adminDb(), 'boms', 'bom-smuggle'));
+      expect(snap.data()?.status).toBe('active');
+      expect(snap.data()?.totalCost).toBeUndefined();
+    });
+
+    it('should deny a content edit that touches a field outside the permitted set', async () => {
+      await setDoc(doc(adminDb(), 'boms', 'bom-extra'), { status: 'active' });
+      await assertFails(updateDoc(doc(adminDb(), 'boms', 'bom-extra'), {
+        items: [{ productId: 'p1', quantity: 1, unit: 'pcs', unitCost: 5 }],
+        totalCost: 5,
+        productId: 'a-different-product',
+        updatedAt: serverTimestamp(),
+      }));
+    });
+
+    it('should deny a content edit from a read-only production role', async () => {
+      const viewerDb = testEnv.authenticatedContext('viewer-bom-edit', { roleId: 'viewer-role' }).firestore();
+      await setDoc(doc(adminDb(), 'boms', 'bom-edit-viewer'), { status: 'active' });
+      await assertFails(updateDoc(doc(viewerDb, 'boms', 'bom-edit-viewer'), {
+        items: [{ productId: 'p1', quantity: 1, unit: 'pcs', unitCost: 5 }],
+        totalCost: 5,
+        updatedAt: serverTimestamp(),
+      }));
+    });
   });
 
   describe('BOM activation claims', () => {
@@ -2574,6 +2678,24 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
     await assertSucceeds(updateDoc(doc(adminDb(), 'users', 'u-normal'), { isActive: true, updatedAt: serverTimestamp(), updatedBy: 'admin-user' }));
   });
 
+  it('should deny a hard delete even to a holder of users:delete', async () => {
+    // Offboarding is the SOFT delete (an update that sets deletedAt), which the
+    // UI can restore. A document delete would destroy the audit identity and
+    // make restore impossible, so the rule refuses it outright.
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'users', 'u-hard-delete'),
+      userCreateData('u-hard-delete', { email: 'd@x.com', displayName: 'D', roleId: 'manager-role', firebaseUid: 'u-hard-delete', isActive: true }),
+    ));
+    // `hr-role` holds users:delete (seeded above), so this refusal is the
+    // delete rule itself, not a missing permission.
+    const hrDb = testEnv.authenticatedContext('hr-user', { roleId: 'hr-role' }).firestore();
+    await assertFails(deleteDoc(doc(hrDb, 'users', 'u-hard-delete')));
+    // The supported offboarding path still works.
+    await assertSucceeds(updateDoc(doc(adminDb(), 'users', 'u-hard-delete'), {
+      deletedAt: serverTimestamp(), isActive: false, updatedAt: serverTimestamp(), updatedBy: 'admin-user',
+    }));
+  });
+
   it('should deny backdating updatedAt on a profile edit', async () => {
     await assertFails(updateDoc(doc(adminDb(), 'users', 'u-normal'), { displayName: 'Backdated', updatedAt: new Date('2020-01-01') }));
   });
@@ -3042,6 +3164,14 @@ function roleUpdateMeta(uid: string) {
         updatedAt: serverTimestamp(),
       }));
     });
+
+    it('lets a posting module writer READ the settings it must resolve', async () => {
+      // `sales-writer-role` has sales:write but no accounting permission; every
+      // delivery posting resolves its GL legs from this singleton inside the
+      // client transaction, so the read itself must be allowed.
+      const salesDb = testEnv.authenticatedContext('sales-only', { roleId: 'sales-writer-role' }).firestore();
+      await assertSucceeds(getDoc(doc(salesDb, 'accounting_settings', 'default')));
+    });
   });
 
   // customer_invoices: once recognised, the billed amount and detail are frozen
@@ -3340,6 +3470,15 @@ function roleUpdateMeta(uid: string) {
     const clerkDb = testEnv.authenticatedContext('boundary-clerk', { roleId: 'inventory-clerk-role' }).firestore();
     await assertFails(setDoc(doc(clerkDb, 'settings', 'other'), { companyName: 'X' }));
     await assertFails(updateDoc(doc(clerkDb, 'settings', 'general'), { currency: 'USD' }));
+  });
+
+  it('refuses malformed policy values written directly', async () => {
+    // These fields steer every stock service, so a direct write may not turn
+    // them into shapes the consumers cannot interpret.
+    await assertFails(setDoc(doc(adminDb(), 'settings', 'general'), { allowNegativeStock: 'yes' }));
+    await assertFails(setDoc(doc(adminDb(), 'settings', 'general'), { expiryAlertDays: 999 }));
+    await assertFails(setDoc(doc(adminDb(), 'settings', 'general'), { cycleCountDays: { A: 0 } }));
+    await assertFails(setDoc(doc(adminDb(), 'settings', 'general'), { cycleCountDays: { D: 30 } }));
   });
 });
 
@@ -4547,6 +4686,94 @@ maybeDescribe('Journal entry integrity rules', () => {
         reversedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+    }));
+  });
+
+  // Accrual slice release (`reversedAmount` / `productRelease`) — the release
+  // ledger that `InvoiceService.postInvoice` and the purchase-return release
+  // rollback write. These two fields appeared nowhere in the rules, so the
+  // posted->reversed and same-status branches both refused them (the commit
+  // surfaced as permission-denied on the first write, account_balances).
+  it('allows an accrual slice release to advance the release ledger while staying posted', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'journal_entries', 'accrual-open'), postedEntry({
+        totalDebit: 1000,
+        totalCredit: 1000,
+        lines: [line('line-1', 1000, 0), line('line-2', 0, 1000)],
+      }));
+    });
+
+    // postInvoice's partial-release shape: only the release ledger moves.
+    await assertSucceeds(updateDoc(doc(adminDb(), 'journal_entries', 'accrual-open'), {
+      reversedAmount: 400,
+      productRelease: { 'p-1': { receivedQty: 10, releasedQty: 4, returnedQty: 0, accrualValue: 400 } },
+      updatedBy: adminUser,
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('allows a product-only release rollback (the purchase-return shape)', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'journal_entries', 'accrual-pr'), postedEntry());
+    });
+
+    await assertSucceeds(updateDoc(doc(adminDb(), 'journal_entries', 'accrual-pr'), {
+      productRelease: { 'p-1': { receivedQty: 10, releasedQty: 0, returnedQty: 2, accrualValue: 50 } },
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('closes a partially-released accrual atomically with its release ledger', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'journal_entries', 'accrual-close'), postedEntry({
+        totalDebit: 1000,
+        totalCredit: 1000,
+        lines: [line('line-1', 1000, 0), line('line-2', 0, 1000)],
+      }));
+    });
+
+    const db = adminDb();
+    await assertSucceeds(runTransaction(db, async (transaction) => {
+      transaction.set(doc(db, 'journal_entries', 'accrual-close-rev'), postedEntry({
+        entryNumber: 'JE-REV-CLOSE',
+        reversalOfId: 'accrual-close',
+        reversesEntryId: 'accrual-close',
+        sourceDocumentId: 'gr-1',
+        sourceDocumentType: 'purchase_receipt',
+      }));
+      transaction.update(doc(db, 'journal_entries', 'accrual-close'), {
+        status: 'reversed',
+        reversedByEntryId: 'accrual-close-rev',
+        reversedById: 'accrual-close-rev',
+        reversedBy: adminUser,
+        reversedAt: serverTimestamp(),
+        reversedAmount: 1000,
+        productRelease: { 'p-1': { receivedQty: 10, releasedQty: 10, returnedQty: 0, accrualValue: 1000 } },
+        updatedBy: adminUser,
+        updatedAt: serverTimestamp(),
+      });
+    }));
+  });
+
+  it('refuses a release ledger that is rewound or overstated', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'journal_entries', 'accrual-rewind'), postedEntry({
+        totalDebit: 1000,
+        totalCredit: 1000,
+        lines: [line('line-1', 1000, 0), line('line-2', 0, 1000)],
+        reversedAmount: 500,
+      }));
+    });
+
+    // Rewind: 500 -> 200 would let a second invoice re-release the same value.
+    await assertFails(updateDoc(doc(adminDb(), 'journal_entries', 'accrual-rewind'), {
+      reversedAmount: 200,
+      updatedAt: serverTimestamp(),
+    }));
+    // Over-cap: cannot release more than the entry actually booked.
+    await assertFails(updateDoc(doc(adminDb(), 'journal_entries', 'accrual-rewind'), {
+      reversedAmount: 1500,
+      updatedAt: serverTimestamp(),
     }));
   });
 });
@@ -6761,19 +6988,8 @@ maybeDescribe('Phase 6 - maintenance read boundary is assets:read', () => {
     await seedRoles();
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore();
-      const roles: Record<string, string[]> = {
-        // Holds assets:read only - the intended maintenance READ boundary.
-        'p6-asset-role': ['assets:read'],
-        // Holds assets:read + assets:write, i.e. the maintenance write boundary.
-        'p6-asset-writer-role': ['assets:read', 'assets:write'],
-        // Holds maintenance:read + maintenance:write but NOT assets:*.
-        // This is the case that proves the mapping is not a coincidence.
-        'p6-maintenance-only-role': ['maintenance:read', 'maintenance:write'],
-        'p6-nobody-role': ['products:read'],
-      };
-      for (const [roleId, permissions] of Object.entries(roles)) {
-        await setDoc(doc(db, 'roles', roleId), { name: roleId, permissions, isSystem: false });
-      }
+      // The p6-* ROLES are planted by seedRoles() above; only the actors that
+      // CLAIM them belong here.
       const users: Record<string, string> = {
         'p6-asset-reader': 'p6-asset-role',
         'p6-asset-writer': 'p6-asset-writer-role',

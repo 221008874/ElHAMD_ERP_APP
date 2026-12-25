@@ -190,6 +190,54 @@ describe('SelectField readability and keyboard announcement', () => {
     expect(value).toHaveAttribute('title', 'صنف باسم طويل جداً لا يمكن اختصاره داخل العمود الصغير · P-0001');
   });
 
+  test('the listbox is never narrower than a readable 320px, even under a narrow trigger', () => {
+    const { container } = render(<SelectField label="المنتج" options={options} className="w-48" />);
+    openDropdown(container);
+    const panel = screen.getByRole('listbox').parentElement as HTMLElement;
+    // jsdom reports a zero-width trigger, so this asserts the floor itself.
+    expect(panel.style.width).toBe('320px');
+  });
+
+  test('long option labels wrap to two lines instead of being truncated', () => {
+    const long = [{ value: 'p1', label: 'مواد التعبئة والتغليف - أعلى', code: '114014' }];
+    const { container } = render(<SelectField label="الحساب" options={long} />);
+    openDropdown(container);
+    const option = within(screen.getByRole('listbox')).getByRole('option');
+    const primary = option.firstElementChild!.firstElementChild as HTMLElement;
+    expect(primary.className).toContain('line-clamp-2');
+    expect(primary.className).not.toContain('truncate');
+    expect(primary).toHaveAttribute('title', 'مواد التعبئة والتغليف - أعلى');
+  });
+
+  /**
+   * The reported defect: in the warehouse picker the code badge was `shrink-0`
+   * with no width bound, so a long code (`FIX4WFIX4 مخزن`) consumed the row and
+   * the warehouse name was clamped to `FIX4 ...` while the identifier stayed
+   * fully visible. The name is the primary meaning and must never lose to the
+   * code.
+   */
+  test('a long code truncates instead of crowding out the option name', () => {
+    const optionsWithLongCode = [
+      { value: 'w1', label: 'FIX4 مخزن', code: 'FIX4WFIX4 مخزن', secondary: 'الاقصر' },
+    ];
+    const { container } = render(<SelectField label="المخزن" options={optionsWithLongCode} />);
+    openDropdown(container);
+    const option = within(screen.getByRole('listbox')).getByRole('option');
+
+    // The identifier is bounded and ellipsised (and stays recoverable via title)…
+    const code = option.querySelector('[title="FIX4WFIX4 مخزن"]') as HTMLElement;
+    expect(code).toBeTruthy();
+    expect(code.className).toContain('max-w-[40%]');
+    expect(code.className).toContain('min-w-0');
+    expect(code.className).toContain('truncate');
+
+    // …while the name keeps the flexible, wrapping primary slot.
+    const label = option.querySelector('[title="FIX4 مخزن"]') as HTMLElement;
+    expect(label.className).toContain('flex-1');
+    expect(label.className).toContain('min-w-0');
+    expect(label.className).toContain('line-clamp-2');
+  });
+
   test('the placeholder is the title when nothing is selected', () => {
     const { container } = render(<SelectField label="المنتج" options={options} placeholder="اختر المنتج" />);
     const value = container.querySelector('button[aria-haspopup="listbox"] span')!;

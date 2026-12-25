@@ -23,8 +23,8 @@ export type { Location, LocationCreate, LocationUpdate } from './locations';
 export type { Employee, EmployeeCreate, EmployeeUpdate, EmployeeStatus, EmployeeSalary, EmploymentType } from './employees';
 export { isEmployeePayrollEligible, monthlyGross } from './employees';
 export type { EmployeeAttendance, AttendanceStatus, AttendanceEntryInput, AttendanceDayResult } from './attendance';
-export { ATTENDANCE_STATUSES, isPaidDay, attendanceDocId, dateKey, dateFromKey } from './attendance';
-export type { PayrollRun, PayrollRunStatus, PayrollTotals, Payslip, PayslipInput } from './payroll_runs';
+export { ATTENDANCE_STATUSES, isPaidDay, attendanceDocId, dateKey, dateFromKey, isWorkingDay } from './attendance';
+export type { PayrollRun, PayrollRunStatus, PayrollPaymentMethod, PayrollTotals, Payslip, PayslipInput } from './payroll_runs';
 export { computePayslip, sumPayslips, assertPayslipsFit, round2, payrollPeriodKey, payrollPeriodBounds, workingDaysInPeriod } from './payroll_runs';
 export type { StockLevel, StockLevelUpdate } from './stock_levels';
 export type { StockBinBalance, StockBinBalanceListParams } from './stock_bin_balances';
@@ -47,7 +47,16 @@ export type { Rfq, RfqCreate, RfqQuote, RfqQuoteInput, RfqQuoteLine, RfqLine, Rf
 export type { Bom, BomCreate, BomUpdate } from './boms';
 export type { BomRevision, BomRevisionCreate, BomRevisionListParams } from './bom_revisions';
 export type { WorkCenter, WorkCenterCreate, WorkCenterUpdate, WorkCenterListParams, WorkCenterStatus } from './work_centers';
-export type { ProductionRouting, ProductionRoutingCreate, ProductionRoutingUpdate, ProductionRoutingListParams, RoutingStep } from './production_routings';
+export type {
+  ProductionLot,
+  ProductionLotCreate,
+  ProductionLotStatus,
+  ProductionLotAllocation,
+  LotComponentLine,
+} from './production_lots';
+export { lotAllocatedQuantities, aggregateLotQuantities } from './production_lots';
+export type { ProductionReservation, ProductionReservationStatus, ProductionReservationReleaseReason } from './production_reservations';
+export type { ProductionRouting, ProductionRoutingCreate, ProductionRoutingUpdate, ProductionRoutingListParams, RoutingStep, RoutingActivationClaim, RoutingActivationClaimEntry } from './production_routings';
 export type { ProductionStage, ProductionStageCreate, ProductionStageUpdate, ProductionStageListParams, StageStatus } from './production_stages';
 export type { MrpRun, MrpRunCreate, MrpResult, MrpResultUpdate, MrpPlannedOrder, MrpPlannedOrderUpdate, MrpRunSummary, DemandForecast, DemandForecastCreate } from './mrp';
 export type { QualityInspection, QualityInspectionCreate, QualityInspectionUpdate, QualityInspectionListParams, InspectionCheck, InspectionType, InspectionResult } from './quality_inspections';
@@ -80,6 +89,7 @@ export type { CreditNote, CreditNoteCreate, CreditNoteUpdate, CreditNoteStatus, 
 export type { DunningNotice, DunningNoticeCreate, DunningChannel } from './dunning_notices';
 export type { TaxCode, TaxCodeCreate, TaxCodeUpdate, TaxCodeType } from './tax_codes';
 export type { CostCenter, CostCenterCreate, CostCenterUpdate } from './cost_centers';
+export type { CrmLead, CrmLeadCreate, CrmLeadUpdate, CrmLeadListParams, LeadStatus, LeadSource } from './crm_leads';
 export type { FxRate, FxRateCreate } from './fx_rates';
 export type { FxRevaluation } from './fx_revaluations';
 export type { PriceListEntry, PriceListEntryCreate } from './price_lists';
@@ -133,8 +143,8 @@ export type {
   JournalEntryPostResult,
 } from './journal_entries';
 export type {
-  Timestamps, Status,
-  OrderStatus, InventoryMovementType, TransferStatus,
+  Timestamps, Status, StoredDate,
+  OrderStatus, ProductionOrderStatus, SalesOrderStatus, DeliveryStatus, InventoryMovementType, TransferStatus,
   LotStatus, SerialStatus, QualityStatus, ZoneType,
   LineItem, LineItemLotAllocation, Address, ContactInfo,
 } from './common';

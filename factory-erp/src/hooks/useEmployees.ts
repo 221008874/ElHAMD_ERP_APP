@@ -36,6 +36,21 @@ export function useAttendanceForDate(dateKey: string) {
   });
 }
 
+/**
+ * Working days with no attendance saved, for the page's warning panel.
+ *
+ * Keyed by today so a tab left open across midnight re-scans on its next
+ * render/refetch instead of serving yesterday's answer forever.
+ */
+export function usePendingAttendanceDays() {
+  const today = dateKey(new Date());
+  return useQuery({
+    queryKey: ['attendance', 'pending', today],
+    queryFn: () => attendanceService.listPendingWorkingDays(),
+    staleTime: 60 * 1000,
+  });
+}
+
 export function useRecordAttendanceDay() {
   const qc = useQueryClient();
   return useMutation({
@@ -47,6 +62,7 @@ export function useRecordAttendanceDay() {
     }) => attendanceService.recordDay(input.date, input.entries, input.userId, input.userEmail),
     onSuccess: (_result, variables) => {
       qc.invalidateQueries({ queryKey: ['attendance', 'date', dateKey(variables.date)] });
+      qc.invalidateQueries({ queryKey: ['attendance', 'pending'] });
       qc.invalidateQueries({ queryKey: ['attendance'] });
     },
   });

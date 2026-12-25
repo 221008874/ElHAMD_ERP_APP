@@ -117,7 +117,7 @@ export function ConfirmDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descId}
-        className="relative z-50 flex max-h-[85dvh] w-full max-w-md flex-col rounded-xl border bg-card text-card-foreground shadow-2xl"
+        className="relative z-50 flex max-h-[85dvh] w-full max-w-md flex-col rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest font-warm-body text-light-on-surface shadow-xl dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface"
       >
         {/*
           `shrink-0` header. The header used to be the only part of the panel
@@ -132,7 +132,7 @@ export function ConfirmDialog({
           became unreachable: the one control the user needs to dismiss a
           destructive prompt was pushed off the dialog.
         */}
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b bg-muted/30 px-6 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-light-outline-variant bg-light-surface-container-low px-6 py-4 dark:border-dark-outline-variant dark:bg-dark-surface-container-high">
           {/* `min-w-0` + truncate: a long title used to push the close button
               off the panel, because the button is `shrink-0` and the heading
               had no width constraint.
@@ -142,7 +142,7 @@ export function ConfirmDialog({
               `leading-none`) because line-height 1 clips Arabic descenders and
               stacked diacritics. */}
           <div className="min-w-0">
-            <h2 id={titleId} title={title} className="truncate text-lg font-bold leading-snug">{title}</h2>
+            <h2 id={titleId} title={title} className="truncate font-warm-headline text-warm-title-lg leading-snug text-light-on-surface dark:text-dark-on-surface">{title}</h2>
             {/* `max-h-[28dvh] overflow-y-auto`: the description is the variable
                 part of the header, so it is the part that gets a scroll window.
                 The clamp is bounded well below the panel's `85dvh` so the
@@ -150,7 +150,7 @@ export function ConfirmDialog({
                 call site's string is. */}
             <p
               id={descId}
-              className="mt-1.5 max-h-[28dvh] overflow-y-auto text-sm text-muted-foreground"
+              className="mt-1.5 max-h-[28dvh] overflow-y-auto font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
             >
               {description}
             </p>
@@ -164,7 +164,7 @@ export function ConfirmDialog({
             onClick={() => onOpenChange(false)}
             disabled={isLoading}
             aria-label="إغلاق"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-warm text-light-on-surface-variant transition-colors hover:bg-light-surface-container hover:text-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:pointer-events-none disabled:opacity-50 dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container-high dark:hover:text-dark-primary dark:focus-visible:ring-dark-primary"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <line x1="18" y1="6" x2="6" y2="18" />
@@ -188,13 +188,13 @@ export function ConfirmDialog({
           never breaks mid-word. `shrink-0` keeps the footer itself from being
           squeezed by a tall header above it.
         */}
-        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-6 py-4 sm:gap-3">
+        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-light-outline-variant px-6 py-4 dark:border-dark-outline-variant sm:gap-3">
           <button
             ref={cancelRef}
             type="button"
             onClick={() => onOpenChange(false)}
             disabled={isLoading}
-            className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-md border border-input bg-background px-4 py-2 text-sm font-medium ring-offset-background transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+            className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-4 py-2 font-warm-label text-warm-label-lg text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:pointer-events-none disabled:opacity-50 dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high dark:focus-visible:ring-dark-primary"
           >
             {cancelLabel}
           </button>
@@ -203,10 +203,10 @@ export function ConfirmDialog({
             onClick={onConfirm}
             disabled={isLoading || confirmDisabled}
             className={cn(
-              'inline-flex h-10 flex-1 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-semibold ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 sm:flex-none',
+              'inline-flex h-10 flex-1 items-center justify-center whitespace-nowrap rounded-warm px-4 py-2 font-warm-label text-warm-label-lg font-semibold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50 sm:flex-none',
               variant === 'destructive'
-                ? 'bg-destructive text-white shadow-md shadow-destructive/25 hover:bg-destructive/90'
-                : 'bg-primary text-primary-foreground shadow-md shadow-primary/25 hover:bg-primary/90',
+                ? 'bg-light-error text-light-on-error hover:bg-light-error/90 focus-visible:ring-light-error dark:bg-dark-error dark:text-dark-on-error dark:focus-visible:ring-dark-error'
+                : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container focus-visible:ring-light-primary dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary',
             )}
           >
             {isLoading ? (

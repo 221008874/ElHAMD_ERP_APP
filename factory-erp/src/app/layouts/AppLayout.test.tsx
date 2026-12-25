@@ -1,15 +1,22 @@
-import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act, waitFor } from '@testing-library/react';
 import { axe, toHaveNoViolations } from 'jest-axe';
 import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppLayout } from './AppLayout';
+import { __resetModalStack, createModalId, popModal, pushModal } from '../../lib/modalStack';
 import { describe, test, beforeEach, afterEach, vi } from 'vitest';
 import '@testing-library/jest-dom';
 
 expect.extend(toHaveNoViolations);
 
-// Avoid firebase init at import time.
+// Avoid firebase init at import time. The layout reads the store through
+// selectors (`useAuthStore((s) => s.user)`), so the mock has to honour the
+// selector instead of always returning the whole state object.
 vi.mock('../../stores/authStore', () => ({
-  useAuthStore: () => ({ user: null, role: null, roleMissing: false, hasPermission: () => false }),
+  useAuthStore: (selector?: (state: unknown) => unknown) => {
+    const state = { user: null, role: null, roleMissing: false, hasPermission: () => false };
+    return selector ? selector(state) : state;
+  },
 }));
 
 // Rendered as a marker rather than null so the suite can assert HOW MANY bells
@@ -30,6 +37,8 @@ vi.mock('../components/StatusBanners', () => ({
 
 beforeEach(() => {
   cleanup();
+  __resetModalStack();
+  window.localStorage.clear();
   // jsdom has no matchMedia. The layout's `useIsDesktop` degrades to "mobile"
   // when it is absent, which is the state these regressions are about.
   // @ts-expect-error - deliberately stubbing a missing jsdom API
@@ -38,13 +47,16 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  __resetModalStack();
 });
 
 function renderLayout() {
   return render(
-    <MemoryRouter initialEntries={['/']}>
-      <AppLayout />
-    </MemoryRouter>,
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/']}>
+        <AppLayout />
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 
@@ -201,5 +213,26 @@ describe('AppLayout off-canvas drawer inertness (B12)', () => {
     renderLayout();
     const sidebar = document.getElementById('app-sidebar')!;
     expect(sidebar).toHaveAttribute('tabindex', '-1');
+  });
+});
+
+describe('AppLayout command palette shortcut', () => {
+  test('Ctrl+K opens the palette and Escape closes it', async () => {
+    renderLayout();
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
+    expect(await screen.findByRole('dialog', { name: 'لوحة الأوامر' })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'لوحة الأوامر' })).not.toBeInTheDocument(),
+    );
+  });
+
+  test('Ctrl+K is ignored while another dialog owns the keyboard', () => {
+    renderLayout();
+    const id = createModalId();
+    pushModal(id);
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
+    expect(screen.queryByRole('dialog', { name: 'لوحة الأوامر' })).not.toBeInTheDocument();
+    popModal(id);
   });
 });

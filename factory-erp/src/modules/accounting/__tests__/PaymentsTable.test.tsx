@@ -59,6 +59,7 @@ vi.mock('../hooks/usePayments', () => {
   return {
     usePayments: () => ({ data: { data: payments, hasMore: false }, isLoading: false, error: null, refetch: () => {} }),
     useCreatePayment: mutation,
+    useUpdatePayment: mutation,
     usePostPayment: mutation,
     useCancelPayment: mutation,
     useReversePayment: mutation,

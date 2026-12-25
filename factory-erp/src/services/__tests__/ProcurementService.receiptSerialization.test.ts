@@ -159,7 +159,10 @@ vi.mock('firebase/firestore', () => {
             staged.set(key(ref.col, ref.id), { kind: 'delete', data: {} });
           },
         };
-        await cb(txn);
+        // Real runTransaction resolves with the callback's return value; the
+        // operation result must survive the retry loop (createGoodsReceipt now
+        // runs as a transaction and returns the created document).
+        const result = await cb(txn);
         let conflict = false;
         for (const [k, rev] of readRevs) {
           if (revOf(k) !== rev) { conflict = true; break; }
@@ -182,7 +185,7 @@ vi.mock('firebase/firestore', () => {
           }
           bump(k);
         }
-        return;
+        return result;
       }
       throw new Error('Transaction failed: too many contention retries');
     }),
@@ -235,6 +238,9 @@ function get(collection: string, id: string) {
 }
 
 function seedBase() {
+  mockStore.data[COLLECTIONS.WAREHOUSES] = {
+    'wh-1': { id: 'wh-1', name: 'Main WH', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
   mockStore.data[COLLECTIONS.SUPPLIERS] = {
     'supplier-1': { id: 'supplier-1', name: 'Test Supplier', code: 'SUP-001', createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };

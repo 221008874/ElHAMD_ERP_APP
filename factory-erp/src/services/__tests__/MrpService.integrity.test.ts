@@ -158,6 +158,12 @@ vi.mock('../NotificationFanout', () => ({
   notifyUsers: vi.fn().mockResolvedValue(undefined),
 }));
 
+// The release path resolves the production warehouse: the planned order's own
+// scope, else the configured default.
+vi.mock('../SettingsService', () => ({
+  settingsService: { getGeneralSettings: vi.fn(async () => ({ defaultWarehouseId: 'wh-default' })) },
+}));
+
 let prCounter = 0;
 vi.mock('../DocumentNumberService', () => ({
   documentNumberService: {
@@ -223,6 +229,12 @@ describe('MRP integrity', () => {
 
   beforeEach(() => {
     mockStore.data = {};
+    // A2-iii′: the explosion resolves each component's STOCK unit from its
+    // product master before netting, so fixtures whose BOMs consume `rm-1`
+    // must seed a master for it (stocked in 'kg', matching the BOM lines).
+    mockStore.data[COLLECTIONS.PRODUCTS] = {
+      'rm-1': { id: 'rm-1', code: 'RM', name: 'Raw', unit: 'kg', isActive: true },
+    };
     mockStore.docCounter = 0;
     prCounter = 0;
     vi.clearAllMocks();
@@ -456,6 +468,78 @@ describe('MRP integrity', () => {
       vi.mocked(AuthorizationService.requirePermission).mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
       await expect(service.convertToRequisition('po-1', makeProcurement()))
         .rejects.toThrow('PERMISSION_DENIED');
+    });
+  });
+
+  // ── Make-order release ────────────────────────────────────────────────────
+  describe('releasing a manufacturing planned order as a production order', () => {
+    function makeProduction(overrides: Record<string, unknown> = {}) {
+      return {
+        getEffectiveBom: vi.fn(async () => makeBom('p', [])),
+        getBomsByProduct: vi.fn(async () => [makeBom('p', [])]),
+        createProductionOrder: vi.fn(async (data: Record<string, unknown>) => ({
+          id: 'prod-1',
+          orderNumber: 'PO-0001',
+          ...data,
+        })),
+        ...overrides,
+      };
+    }
+
+    it('releases the planned quantity and links the planned order to the new order', async () => {
+      seedPlannedOrder('po-1', { orderType: 'manufacturing', warehouseId: 'wh-1' });
+      const production = makeProduction();
+
+      const result = await service.releaseToProductionOrder('po-1', production as never);
+
+      expect(result).toEqual({ plannedOrderId: 'po-1', productionOrderId: 'prod-1', orderNumber: 'PO-0001' });
+      expect(production.createProductionOrder).toHaveBeenCalledWith(
+        expect.objectContaining({
+          productId: 'p',
+          bomId: 'bom-p',
+          quantity: 10,
+          warehouseId: 'wh-1',
+          notes: expect.stringContaining('PO-001'),
+        }),
+        { plannedOrderId: 'po-1' },
+      );
+    });
+
+    it('falls back to the default warehouse for an unscoped run', async () => {
+      seedPlannedOrder('po-1', { orderType: 'manufacturing' });
+      const production = makeProduction();
+
+      await service.releaseToProductionOrder('po-1', production as never);
+
+      expect(production.createProductionOrder).toHaveBeenCalledWith(
+        expect.objectContaining({ warehouseId: 'wh-default' }),
+        expect.anything(),
+      );
+    });
+
+    it('refuses a purchase planned order', async () => {
+      seedPlannedOrder('po-1', { orderType: 'purchase' });
+      await expect(service.releaseToProductionOrder('po-1', makeProduction() as never))
+        .rejects.toThrow(/manufacturing planned order/);
+    });
+
+    it('refuses an already converted planned order', async () => {
+      seedPlannedOrder('po-1', { orderType: 'manufacturing', status: 'converted_to_production' });
+      const production = makeProduction();
+      await expect(service.releaseToProductionOrder('po-1', production as never))
+        .rejects.toThrow(/Only pending or approved/);
+      expect(production.createProductionOrder).not.toHaveBeenCalled();
+    });
+
+    it('refuses when no effective BOM exists, before creating anything', async () => {
+      seedPlannedOrder('po-1', { orderType: 'manufacturing' });
+      const production = makeProduction({
+        getEffectiveBom: vi.fn(async () => null),
+        getBomsByProduct: vi.fn(async () => []),
+      });
+      await expect(service.releaseToProductionOrder('po-1', production as never))
+        .rejects.toThrow(/قائمة مواد نشطة/);
+      expect(production.createProductionOrder).not.toHaveBeenCalled();
     });
   });
 

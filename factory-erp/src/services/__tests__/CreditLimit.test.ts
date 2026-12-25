@@ -98,6 +98,26 @@ vi.mock('firebase/firestore', () => {
 
 vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
+// P0-03: `postInvoice` now emits a `CUSTOMER_INVOICE` journal entry for a
+// DELIVERY-LESS invoice, so it reads the accounting settings and resolves
+// accounts. This suite is about CREDIT LIMITS, not accounting: without these the
+// first `postInvoice` call fails on the accounting precondition and the
+// credit-limit assertions are never reached.
+//
+// Only the emission is stubbed — `postInvoice`'s status change, `postedBy`,
+// `postedAt` and the `CREDIT_OVERRIDE` audit entry all still run for real, which
+// is exactly what these tests assert. The CUSTOMER_INVOICE event itself is proved
+// against the real handler in `CustomerInvoiceService.deliveryless.test.ts`.
+vi.mock('../AccountingEventHandler', () => ({
+  accountingEventHandler: {
+    resolveEntry: vi.fn(async () => ({
+      lines: [{ accountId: 'acc-ar', accountCode: '1130', accountName: 'AR', debit: 1, credit: 0 }],
+      currency: 'SAR',
+    })),
+    emit: vi.fn(async () => 'je-mocked-1'),
+  },
+}));
+
 const { SalesService } = await import('../SalesService');
 const { customerInvoiceService } = await import('../CustomerInvoiceService');
 
@@ -150,13 +170,23 @@ function audits(): Record<string, unknown>[] {
 
 describe('customer credit-limit enforcement', () => {
   let sales: SalesService;
-  beforeEach(() => {
-    mockStore.data = {};
-    mockStore.docCounter = 0;
-    mockStore.transactionTail = Promise.resolve();
-    vi.clearAllMocks();
-    sales = new SalesService();
-  });
+beforeEach(() => {
+  mockStore.data = {};
+  mockStore.docCounter = 0;
+  mockStore.transactionTail = Promise.resolve();
+  vi.clearAllMocks();
+  // P0-03: `postInvoice` reads this before recognising revenue/AR. Every sibling
+  // posting service requires auto-posting to be on, so a system in which an
+  // invoice cannot be posted is not a valid fixture for the credit-limit rules.
+  mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
+    default: {
+      id: 'default', currency: 'SAR', autoPostEnabled: true,
+      defaultReceivablesAccountId: 'acc-ar', defaultRevenueAccountId: 'acc-rev',
+      createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    },
+  };
+  sales = new SalesService();
+});
 
   it('confirms below the limit and exactly at the limit', async () => {
     seedCustomer(5000);
@@ -252,6 +282,28 @@ describe('customer credit-limit enforcement', () => {
   it('blocks invoice posting over the limit, with override path', async () => {
     seedCustomer(500);
     seedInvoice('draft-1', 'draft', 600, 0, 600);
+    // A delivery-less invoice posts its own journal entry, so the real posting
+    // preconditions apply: an open fiscal period covering today and the
+    // resolved accounts must exist (the handler's LINES are stubbed, not the
+    // period/account checks around them).
+    const now = new Date();
+    const periodStart = new Date(now.getFullYear(), 0, 1);
+    const periodEnd = new Date(now.getFullYear(), 11, 31);
+    mockStore.data[COLLECTIONS.FISCAL_PERIODS] = {
+      'fp-open': {
+        id: 'fp-open', status: 'open',
+        startDate: { toDate: () => periodStart, valueOf: () => periodStart.getTime() },
+        endDate: { toDate: () => periodEnd, valueOf: () => periodEnd.getTime() },
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      },
+    };
+    mockStore.data[COLLECTIONS.ACCOUNTS] = {
+      'acc-ar': {
+        id: 'acc-ar', code: '1130', name: 'AR', accountType: 'asset',
+        isGroup: false, allowPosting: true, isActive: true,
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      },
+    };
     await expect(customerInvoiceService.postInvoice('draft-1', 'u', 'u@e')).rejects.toThrow(/Credit limit exceeded/);
     expect((await customerInvoiceService.getById('draft-1'))!.status).toBe('draft');
 

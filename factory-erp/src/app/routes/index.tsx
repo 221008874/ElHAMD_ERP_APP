@@ -10,6 +10,7 @@ import { Permissions } from '../../constants/permissions';
 import type { Permission } from '../../types/firebase/roles';
 
 const DashboardPage = lazy(() => import('../pages/DashboardPage'));
+const ApprovalsPage = lazy(() => import('../pages/ApprovalsPage'));
 const NotFoundPage = lazy(() => import('../pages/NotFoundPage'));
 const LoginPage = lazy(() => import('../../modules/auth/pages/LoginPage'));
 const CategoriesPage = lazy(() => import('../../modules/master-data/pages/CategoriesPage'));
@@ -33,6 +34,7 @@ const StocktakesPage = lazy(() => import('../../modules/inventory/pages/Stocktak
 const ProcurementDashboardPage = lazy(() => import('../../modules/procurement/pages/ProcurementDashboardPage'));
 const RequisitionsPage = lazy(() => import('../../modules/procurement/pages/RequisitionsPage'));
 const PurchaseOrdersPage = lazy(() => import('../../modules/procurement/pages/PurchaseOrdersPage'));
+const PurchaseOrderDetailPage = lazy(() => import('../../modules/procurement/pages/PurchaseOrderDetailPage'));
 const GoodsReceiptsPage = lazy(() => import('../../modules/procurement/pages/GoodsReceiptsPage'));
 const ProductionDashboardPage = lazy(() => import('../../modules/production/pages/ProductionDashboardPage'));
 const BomsPage = lazy(() => import('../../modules/production/pages/BomsPage'));
@@ -40,6 +42,7 @@ const ProductionOrdersPage = lazy(() => import('../../modules/production/pages/P
 const WorkCentersPage = lazy(() => import('../../modules/production/pages/WorkCentersPage'));
 const RoutingsPage = lazy(() => import('../../modules/production/pages/RoutingsPage'));
 const ProductionOrderDetailPage = lazy(() => import('../../modules/production/pages/ProductionOrderDetailPage'));
+const ProductionLotsPage = lazy(() => import('../../modules/production/pages/ProductionLotsPage'));
 const MrpDashboardPage = lazy(() => import('../../modules/production/pages/MrpDashboardPage'));
 const QualityDashboardPage = lazy(() => import('../../modules/quality/pages/QualityDashboardPage'));
 const InspectionsPage = lazy(() => import('../../modules/quality/pages/InspectionsPage'));
@@ -56,7 +59,10 @@ const SalesOrdersPage = lazy(() => import('../../modules/sales/pages/SalesOrders
 const DeliveriesPage = lazy(() => import('../../modules/sales/pages/DeliveriesPage'));
 const DeliveryPickListPage = lazy(() => import('../../modules/sales/pages/DeliveryPickListPage'));
 const PriceListsPage = lazy(() => import('../../modules/sales/pages/PriceListsPage'));
+const CrmLeadsPage = lazy(() => import('../../modules/sales/pages/CrmLeadsPage'));
 const ReportsPage = lazy(() => import('../../modules/reports/pages/ReportsPage'));
+const VerifyDocumentPage = lazy(() => import('../../modules/documents/pages/VerifyDocumentPage'));
+const DocumentScanPage = lazy(() => import('../../modules/documents/pages/DocumentScanPage'));
 const ProfilePage = lazy(() => import('../../modules/settings/pages/ProfilePage'));
 const GeneralSettingsPage = lazy(() => import('../../modules/settings/pages/GeneralSettingsPage'));
 const ChangePasswordPage = lazy(() => import('../../modules/settings/pages/ChangePasswordPage'));
@@ -70,12 +76,14 @@ const PaymentsPage = lazy(() => import('../../modules/accounting/pages/PaymentsP
 const JournalEntriesPage = lazy(() => import('../../modules/accounting/pages/JournalEntriesPage'));
 const JournalEntryDetailPage = lazy(() => import('../../modules/accounting/pages/JournalEntryDetailPage'));
 const FiscalPeriodsPage = lazy(() => import('../../modules/accounting/pages/FiscalPeriodsPage'));
+const OpeningEntriesPage = lazy(() => import('../../modules/accounting/pages/OpeningEntriesPage'));
 const CustomerInvoicesPage = lazy(() => import('../../modules/accounting/pages/CustomerInvoicesPage'));
 const CreditNotesPage = lazy(() => import('../../modules/accounting/pages/CreditNotesPage'));
 const FinancialMastersPage = lazy(() => import('../../modules/accounting/pages/FinancialMastersPage'));
 const AccountingReportsPage = lazy(() => import('../../modules/accounting/pages/AccountingReportsPage'));
 const DepreciationSchedulePage = lazy(() => import('../../modules/assets/pages/DepreciationSchedulePage'));
 const DocumentsPage = lazy(() => import('../../modules/documents/pages/DocumentsPage'));
+const DataImportPage = lazy(() => import('../../modules/master-data/pages/DataImportPage'));
 const UsersPage = lazy(() => import('../../modules/admin/pages/UsersPage'));
 const UserManualPage = lazy(() => import('../../modules/help/pages/UserManualPage'));
 
@@ -151,12 +159,24 @@ export const router = createBrowserRouter([
     ],
   },
   {
+    // PUBLIC on purpose: the QR printed on a document links here, and the
+    // person holding the paper (customer, auditor, driver) has no account.
+    // The scanner is its own route because the camera is a phone experience.
+    path: '/verify',
+    errorElement: <RouteError />,
+    children: [
+      { index: true, element: <LazyLoad><VerifyDocumentPage /></LazyLoad> },
+      { path: 'scan', element: <LazyLoad><DocumentScanPage /></LazyLoad> },
+    ],
+  },
+  {
     path: '/',
     element: <AppOutlet />,
     errorElement: <RouteError />,
     children: [
       { index: true, element: <Navigate to="/dashboard" replace /> },
       { path: 'dashboard', element: <DashboardPage /> },
+      { path: 'approvals', element: <ProtectedRouteConfig requiredPermissions={['procurement:read']}><ApprovalsPage /></ProtectedRouteConfig> },
       {
         path: 'master-data',
         children: [
@@ -167,6 +187,20 @@ export const router = createBrowserRouter([
           { path: 'customers', element: <ProtectedRouteConfig requiredPermissions={['customers:read']}><CustomersPage /></ProtectedRouteConfig> },
           { path: 'warehouses', element: <ProtectedRouteConfig requiredPermissions={['warehouses:read']}><WarehousesPage /></ProtectedRouteConfig> },
           { path: 'locations', element: <ProtectedRouteConfig requiredPermissions={['locations:read']}><LocationsPage /></ProtectedRouteConfig> },
+          {
+            path: 'import',
+            // Any one of the importable targets' read permissions is enough to
+            // OPEN the screen; each write is still gated by the owning service's
+            // own write permission at import time.
+            element: (
+              <ProtectedRouteConfig
+                requiredPermissions={['products:read', 'customers:read', 'suppliers:read', 'warehouses:read']}
+                requireAll={false}
+              >
+                <DataImportPage />
+              </ProtectedRouteConfig>
+            ),
+          },
         ],
       },
       {
@@ -209,6 +243,7 @@ export const router = createBrowserRouter([
           { path: 'dashboard', element: <ProcurementDashboardPage /> },
           { path: 'requisitions', element: <RequisitionsPage /> },
           { path: 'purchase-orders', element: <PurchaseOrdersPage /> },
+          { path: 'purchase-orders/:id', element: <PurchaseOrderDetailPage /> },
           { path: 'goods-receipts', element: <GoodsReceiptsPage /> },
         ],
       },
@@ -223,6 +258,7 @@ export const router = createBrowserRouter([
           { path: 'boms', element: <BomsPage /> },
           { path: 'orders', element: <ProductionOrdersPage /> },
           { path: 'orders/:id', element: <ProtectedRouteConfig requiredPermissions={['production:read']}><ProductionOrderDetailPage /></ProtectedRouteConfig> },
+          { path: 'lots', element: <ProductionLotsPage /> },
           { path: 'work-centers', element: <WorkCentersPage /> },
           { path: 'routings', element: <RoutingsPage /> },
           { path: 'mrp', element: <MrpDashboardPage /> },
@@ -241,6 +277,7 @@ export const router = createBrowserRouter([
           { path: 'deliveries', element: <DeliveriesPage /> },
           { path: 'deliveries/:deliveryId/pick-list', element: <DeliveryPickListPage /> },
           { path: 'price-lists', element: <PriceListsPage /> },
+          { path: 'leads', element: <CrmLeadsPage /> },
         ],
       },
       {
@@ -281,6 +318,7 @@ export const router = createBrowserRouter([
           { index: true, element: <Navigate to="/accounting/chart-of-accounts" replace /> },
           { path: 'chart-of-accounts', element: <ChartOfAccountsPage /> },
           { path: 'fiscal-periods', element: <FiscalPeriodsPage /> },
+          { path: 'opening-entries', element: <OpeningEntriesPage /> },
           { path: 'settings', element: <AccountingSettingsPage /> },
           { path: 'supplier-invoices', element: <ProtectedRouteConfig requiredPermissions={[Permissions.PROCUREMENT_READ]}><SupplierInvoicesPage /></ProtectedRouteConfig> },
           // `firestore.rules` reads `customer_invoices` on `accounting:read` OR

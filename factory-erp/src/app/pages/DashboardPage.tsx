@@ -6,36 +6,36 @@ import { DashboardSkeleton } from '../../components/feedback/Skeleton';
 import { EmptyState } from '../../components/feedback/EmptyState';
 import { useToast } from '../../components/feedback/toast/Toast';
 import { PageTransition } from '../../components/motion/PageTransition';
-import { fmtNum } from '../../lib/arLocale';
+import { arDateTime, fmtNum } from '../../lib/arLocale';
 
 interface ModuleLink {
   label: string;
   description: string;
   to: string;
   permission?: string;
-  color: string;
-  /**
-   * Explicit 1–2 character mark (audit D14). `label.charAt(0)` was the previous
-   * source: every one of these labels is Arabic, so every one of them begins
-   * with "ا" and all 11 module cards rendered an identical glyph. The map is
-   * keyed by route so it is stable regardless of translation.
-   */
-  mark: string;
 }
 
 const MODULE_LINKS: ModuleLink[] = [
-  { label: 'المخزون', description: 'مستويات المخزون والحركات والتحويلات', to: '/inventory/dashboard', permission: 'inventory:read', color: 'bg-linear-to-br from-blue-500 to-blue-600', mark: 'مخ' },
-  { label: 'المشتريات', description: 'طلبات الشراء وأوامر الشراء والبضائع', to: '/procurement/dashboard', permission: 'procurement:read', color: 'bg-linear-to-br from-emerald-500 to-emerald-600', mark: 'مش' },
-  { label: 'الإنتاج', description: 'قوائم المواد وأوامر الإنتاج', to: '/production/dashboard', permission: 'production:read', color: 'bg-linear-to-br from-amber-500 to-orange-500', mark: 'إن' },
-  { label: 'الجودة', description: 'الفحوصات وتقارير عدم المطابقة والإجراءات التصحيحية', to: '/quality/dashboard', permission: 'quality:read', color: 'bg-linear-to-br from-violet-500 to-purple-600', mark: 'جو' },
-  { label: 'الأصول والصيانة', description: 'الأصول وأوامر الصيانة وقطع الغيار', to: '/assets/dashboard', permission: 'assets:read', color: 'bg-linear-to-br from-rose-500 to-red-600', mark: 'أص' },
-  { label: 'المبيعات', description: 'الطلبات والفواتير', to: '/sales/dashboard', permission: 'sales:read', color: 'bg-linear-to-br from-cyan-500 to-sky-600', mark: 'مب' },
-  { label: 'المحاسبة', description: 'الدليل والقيود والفواتير والمدفوعات', to: '/accounting', permission: 'accounting:read', color: 'bg-linear-to-br from-indigo-500 to-indigo-600', mark: 'مح' },
-  { label: 'المستندات', description: 'مستندات الشركة والمرفقات', to: '/documents', permission: 'documents:read', color: 'bg-linear-to-br from-teal-500 to-teal-600', mark: 'وث' },
-  { label: 'التقارير', description: 'تقارير المخزون والإنتاج والمحاسبة', to: '/reports', permission: 'reports:read', color: 'bg-linear-to-br from-fuchsia-500 to-fuchsia-600', mark: 'تق' },
-  { label: 'إدارة المستخدمين', description: 'المستخدمون والأدوار وسجل التدقيق', to: '/users', permission: 'users:read', color: 'bg-linear-to-br from-slate-500 to-slate-600', mark: 'إد' },
-  { label: 'دليل الاستخدام', description: 'شرح خطوة بخطوة لكل شاشات النظام', to: '/user-manual', color: 'bg-linear-to-br from-stone-400 to-stone-500', mark: 'دل' },
+  { label: 'المخزون', description: 'مستويات المخزون والحركات والتحويلات', to: '/inventory/dashboard', permission: 'inventory:read' },
+  { label: 'المشتريات', description: 'طلبات الشراء وأوامر الشراء والبضائع', to: '/procurement/dashboard', permission: 'procurement:read' },
+  { label: 'الإنتاج', description: 'قوائم المواد وأوامر الإنتاج', to: '/production/dashboard', permission: 'production:read' },
+  { label: 'الجودة', description: 'الفحوصات وتقارير عدم المطابقة والإجراءات التصحيحية', to: '/quality/dashboard', permission: 'quality:read' },
+  { label: 'الأصول والصيانة', description: 'الأصول وأوامر الصيانة وقطع الغيار', to: '/assets/dashboard', permission: 'assets:read' },
+  { label: 'المبيعات', description: 'الطلبات والفواتير', to: '/sales/dashboard', permission: 'sales:read' },
+  { label: 'المحاسبة', description: 'الدليل والقيود والفواتير والمدفوعات', to: '/accounting', permission: 'accounting:read' },
+  { label: 'المستندات', description: 'مستندات الشركة والمرفقات', to: '/documents', permission: 'documents:read' },
+  { label: 'التقارير', description: 'تقارير المخزون والإنتاج والمحاسبة', to: '/reports', permission: 'reports:read' },
+  { label: 'إدارة المستخدمين', description: 'المستخدمون والأدوار وسجل التدقيق', to: '/users', permission: 'users:read' },
+  { label: 'دليل الاستخدام', description: 'شرح خطوة بخطوة لكل شاشات النظام', to: '/user-manual' },
 ];
+
+interface KpiCard {
+  label: string;
+  value: number | string;
+  hint?: string;
+  alert?: boolean;
+  title?: string;
+}
 
 /**
  * Names the real reason the KPI query failed. The previous copy told every user
@@ -63,7 +63,8 @@ function kpiErrorMessage(error: unknown): string {
 }
 
 /** Arabic names for KPI domains, used to explain hidden cards. */
-const KPI_DOMAIN_LABELS: Record<string, string> = {  inventory: 'المخزون',
+const KPI_DOMAIN_LABELS: Record<string, string> = {
+  inventory: 'المخزون',
   procurement: 'المشتريات',
   production: 'الإنتاج',
   quality: 'الجودة',
@@ -79,14 +80,26 @@ const ALL_KPI_DOMAINS = [
 /**
  * Shown when the auth context could not be RESOLVED, as distinct from being
  * resolved and found to lack permissions.
- *
- * Every domain is skipped in both cases, so without this flag the page said
- * "حسابك لا يملك دوراً صالحاً" about what was really an expired token or a
- * dropped connection — sending the user to fix a permissions problem they may
- * not have, and away from the retry that would actually have fixed it.
  */
 const AUTH_UNAVAILABLE_MESSAGE =
   'تعذّر التحقق من صلاحياتك مؤقتاً. تحقق من الاتصال ثم أعد المحاولة.';
+
+interface AlertItem {
+  title: string;
+  detail: string;
+  to: string;
+  cta: string;
+  tone: 'error' | 'warning' | 'info';
+}
+
+/** One row of the production status card, derived from the real production KPI. */
+interface ProductionRow {
+  key: string;
+  label: string;
+  value: number;
+  bar: string;
+  chip: string;
+}
 
 export default function DashboardPage() {
   const { user, hasPermission } = useAuthStore();
@@ -110,22 +123,17 @@ export default function DashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.state]);
 
-  const kpiCards = kpis
+  const kpiCards: KpiCard[] = kpis
     ? [
         ...(kpis.inventory
           ? [
-              { label: 'إجمالي المنتجات', value: kpis.inventory.totalProducts, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950' },
-                { label: 'عناصر المخزون', value: fmtNum(kpis.inventory.totalItems), color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950' },
-              { label: 'مخزون منخفض', value: kpis.inventory.lowStockCount, color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950', alert: kpis.inventory.lowStockCount > 0 },
-              // `negativeStockCount` is `null` when the count query failed, which
-              // is not the same as zero. Rendering `null` here would print "null"
-              // and, via `> 0`, raise no alert — so an em dash is used and the
-              // alert is suppressed rather than invented.
+              { label: 'إجمالي المنتجات', value: kpis.inventory.totalProducts, hint: `مخزون منخفض: ${fmtNum(kpis.inventory.lowStockCount)}` },
+              { label: 'عناصر المخزون', value: fmtNum(kpis.inventory.totalItems), hint: `مخزون سالب: ${kpis.inventory.negativeStockCount ?? '—'}` },
+              { label: 'مخزون منخفض', value: kpis.inventory.lowStockCount, hint: 'أصناف تحت حد إعادة الطلب', alert: kpis.inventory.lowStockCount > 0 },
               {
                 label: 'مخزون سالب',
                 value: kpis.inventory.negativeStockCount ?? '—',
-                color: 'text-red-600 dark:text-red-400',
-                bg: 'bg-red-50 dark:bg-red-950',
+                hint: 'يتطلب جرداً فورياً',
                 alert: (kpis.inventory.negativeStockCount ?? 0) > 0,
                 title: kpis.inventory.negativeStockCount === null ? 'تعذّر حساب المخزون السالب' : undefined,
               },
@@ -133,144 +141,325 @@ export default function DashboardPage() {
           : []),
         ...(kpis.production
           ? [
-              { label: 'أوامر الإنتاج قيد التنفيذ', value: kpis.production.processingOrders, color: 'text-purple-600 dark:text-purple-400', bg: 'bg-purple-50 dark:bg-purple-950' },
-              { label: 'أوامر إنتاج معلقة', value: kpis.production.pendingOrders, color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950' },
+              { label: 'أوامر الإنتاج قيد التنفيذ', value: kpis.production.processingOrders, hint: `معلقة: ${fmtNum(kpis.production.pendingOrders)}` },
+              { label: 'أوامر إنتاج معلقة', value: kpis.production.pendingOrders, hint: 'بانتظار البدء' },
             ]
           : []),
         ...(kpis.procurement
           ? [
-              { label: 'طلبات شراء مفتوحة', value: kpis.procurement.openRequisitions, color: 'text-cyan-600 dark:text-cyan-400', bg: 'bg-cyan-50 dark:bg-cyan-950' },
+              { label: 'طلبات شراء مفتوحة', value: kpis.procurement.openRequisitions, hint: 'بانتظار التحويل إلى أوامر شراء' },
             ]
           : []),
         ...(kpis.quality
           ? [
-              { label: 'تقارير عدم مطابقة مفتوحة', value: kpis.quality.openNcrs, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.quality.openNcrs > 0 },
-              { label: 'إجراءات تصحيحية متأخرة', value: kpis.quality.overdueCapas, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.quality.overdueCapas > 0 },
+              { label: 'NCRs مفتوحة', value: kpis.quality.openNcrs, hint: 'تقارير عدم مطابقة', alert: kpis.quality.openNcrs > 0 },
+              { label: 'إجراءات تصحيحية متأخرة', value: kpis.quality.overdueCapas, hint: 'CAPA تجاوزت موعدها', alert: kpis.quality.overdueCapas > 0 },
             ]
           : []),
         ...(kpis.maintenance
           ? [
-              { label: 'أوامر صيانة متأخرة', value: kpis.maintenance.overdueWorkOrders, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.maintenance.overdueWorkOrders > 0 },
-              { label: 'معدل التوفر', value: kpis.maintenance.availability > 0 ? `${kpis.maintenance.availability}%` : '--', color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950' },
+              { label: 'أوامر صيانة متأخرة', value: kpis.maintenance.overdueWorkOrders, hint: 'تجاوزت الخطة الزمنية', alert: kpis.maintenance.overdueWorkOrders > 0 },
+              { label: 'معدل التوفر', value: kpis.maintenance.availability > 0 ? `${kpis.maintenance.availability}%` : '--', hint: 'توفر المعدات' },
             ]
           : []),
         ...(kpis.mrp
           ? [
-              { label: 'عناصر مخططة (MRP)', value: kpis.mrp.pendingPlannedOrders, color: 'text-indigo-600 dark:text-indigo-400', bg: 'bg-indigo-50 dark:bg-indigo-950' },
+              { label: 'عناصر مخططة (MRP)', value: kpis.mrp.pendingPlannedOrders, hint: 'أوامر مخططة معلقة' },
             ]
           : []),
       ]
     : [];
+
+  const alerts: AlertItem[] = [];
+  if (kpis) {
+    if (kpis.inventory && kpis.inventory.lowStockCount > 0) {
+      alerts.push({ title: 'أصناف تحت حد إعادة الطلب', detail: `${fmtNum(kpis.inventory.lowStockCount)} صنف يحتاج إعادة شراء`, to: '/inventory/stock-levels', cta: 'مراجعة', tone: 'warning' });
+    }
+    if (kpis.inventory && (kpis.inventory.negativeStockCount ?? 0) > 0) {
+      alerts.push({ title: 'أرصدة مخزون سالبة', detail: `${fmtNum(kpis.inventory.negativeStockCount ?? 0)} عنصر برصيد سالب`, to: '/inventory/stock-levels', cta: 'جرد', tone: 'error' });
+    }
+    if (kpis.procurement && kpis.procurement.openRequisitions > 0) {
+      alerts.push({ title: 'طلبات شراء مفتوحة', detail: `${fmtNum(kpis.procurement.openRequisitions)} طلب بانتظار المعالجة`, to: '/procurement/requisitions', cta: 'عرض', tone: 'info' });
+    }
+    if (kpis.quality && kpis.quality.openNcrs > 0) {
+      alerts.push({ title: 'تقارير عدم مطابقة مفتوحة', detail: `${fmtNum(kpis.quality.openNcrs)} تقرير يحتاج إجراءً`, to: '/quality/ncrs', cta: 'عرض', tone: 'error' });
+    }
+    if (kpis.quality && kpis.quality.overdueCapas > 0) {
+      alerts.push({ title: 'إجراءات تصحيحية متأخرة', detail: `${fmtNum(kpis.quality.overdueCapas)} إجراء تجاوز موعده`, to: '/quality/capas', cta: 'متابعة', tone: 'error' });
+    }
+    if (kpis.maintenance && kpis.maintenance.overdueWorkOrders > 0) {
+      alerts.push({ title: 'أوامر صيانة متأخرة', detail: `${fmtNum(kpis.maintenance.overdueWorkOrders)} أمر تجاوز الخطة`, to: '/assets/work-orders', cta: 'عرض', tone: 'error' });
+    }
+    if (kpis.production && kpis.production.pendingOrders > 0) {
+      alerts.push({ title: 'أوامر إنتاج معلقة', detail: `${fmtNum(kpis.production.pendingOrders)} أمر بانتظار البدء`, to: '/production/orders', cta: 'بدء', tone: 'info' });
+    }
+  }
 
   const skippedDomainLabels = (kpis?.skippedDomains ?? [])
     .map((d) => KPI_DOMAIN_LABELS[d] ?? d)
     .join('، ');
 
   // Every domain is skipped when the account has no usable role at all, not
-  // merely when it lacks a few read permissions. Saying "some indicators are
-  // hidden" in that case sends an operator to fix a permissions configuration
-  // when the real cause is a missing role document — which is exactly what
-  // happened after the 2026-09-28 incident, where users saw this message while
-  // the `roles` collection held a single orphaned document.
+  // merely when it lacks a few read permissions.
   const allDomainsSkipped = ALL_KPI_DOMAINS.every((d) => (kpis?.skippedDomains ?? []).includes(d));
 
   // `skippedDomains` lists EVERY domain when the auth context could not be
   // resolved at all, which is indistinguishable from "you have no permissions".
-  // In that case the permissions verdict is unknown, so it must not be asserted.
   const authUnavailable = kpis?.authUnavailable ?? false;
 
   const visibleModules = MODULE_LINKS.filter((m) => !m.permission || hasPermission(m.permission as never));
 
+  // The mockup's "حالة خطوط الإنتاج" is line-level (WO ids, per-line %) and the
+  // app has no production-line entity, so the block is backed by the real
+  // production-order summary instead: no line names or percentages are invented.
+  const production = kpis?.production ?? null;
+  const productionTotal = production
+    ? production.processingOrders + production.pendingOrders + production.completedToday
+    : 0;
+  const productionRows: ProductionRow[] = production
+    ? [
+        { key: 'processing', label: 'أوامر قيد التنفيذ', value: production.processingOrders, bar: 'bg-light-info dark:bg-dark-info', chip: 'bg-light-info-container text-light-on-info-container dark:bg-dark-info-container dark:text-dark-on-info-container' },
+        { key: 'pending', label: 'أوامر معلقة', value: production.pendingOrders, bar: 'bg-light-warning dark:bg-dark-warning', chip: 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container' },
+        { key: 'completed', label: 'مكتملة اليوم', value: production.completedToday, bar: 'bg-light-success dark:bg-dark-success', chip: 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container' },
+      ]
+    : [];
+
+  const cardShell =
+    'rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest dark:border-dark-outline-variant dark:bg-dark-surface-container-low';
+
   return (
     <PageTransition>
-      <div className="space-y-6">
-        <div className="dashboard-header rounded-lg p-4 sm:p-6">
-          {/* `text-2xl sm:text-3xl` (audit D16): a 30px heading left ~11px of
-              slack on each side of a 288px content column at 320px. */}
-          <h1 className="text-2xl font-bold sm:text-3xl">لوحة التحكم</h1>
-          <p className="mt-1 text-muted-foreground">
-            مرحباً بعودتك، {user?.displayName ?? 'المستخدم'}
-          </p>
-        </div>
+      <div className="stitch-warm flex flex-col gap-gutter-xl bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+        {/* Greeting / priorities header band */}
+        <section className="dashboard-header rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest p-4 sm:p-6 dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+          <div className="flex flex-wrap items-start justify-between gap-gutter-md">
+            <div className="min-w-0">
+              <p className="font-warm-label text-warm-label-md text-light-primary dark:text-dark-primary">
+                مرحباً، {user?.displayName ?? 'المستخدم'}
+              </p>
+              {/* `text-warm-headline-md sm:text-warm-headline-lg`: the heading
+                  still softens below sm on a 320px viewport. */}
+              <h1 className="mt-gutter-xs font-warm-headline text-warm-headline-md text-light-on-surface sm:text-warm-headline-lg dark:text-dark-on-surface">
+                أولويات المصنع اليوم
+              </h1>
+              <p className="mt-gutter-xs font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                متابعة فورية لمؤشرات الإنتاج والمخزون والمشتريات والجودة والصيانة
+                {kpis && (
+                  <>
+                    {' '}حتى{' '}
+                    <bdi className="font-warm-mono text-warm-mono-sm tabular-nums">{arDateTime(kpis.generatedAt)}</bdi>
+                  </>
+                )}
+                .
+              </p>
+            </div>
+          </div>
+        </section>
 
         {isLoading ? (
           <DashboardSkeleton />
         ) : (
           <>
-            {/* `sm:` not `md:` on the KPI grid below. Every sibling dashboard
-                keys its grid off the `sm` breakpoint (Inventory, Quality,
-                Procurement, Sales, Production, MRP, Maintenance); this page
-                alone used `md`, so across 640-767px the home dashboard showed a
-                single column while every other dashboard showed two to four,
-                and card widths changed by up to 4x as the window crossed `sm`. */}
             {kpiCards.length > 0 ? (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              // `sm:` not `md:` on this grid: every sibling dashboard keys its
+              // grid off `sm`, and DashboardSkeleton matches the same classes.
+              <div className="grid gap-gutter-lg sm:grid-cols-2 lg:grid-cols-4">
                 {kpiCards.map((card) => (
-                  <div
+                  <article
                     key={card.label}
-                    title={'title' in card ? card.title : undefined}
-                    className={`rounded-xl border bg-card p-5 shadow-sm transition-all hover:shadow-md hover:-translate-y-0.5 ${card.alert ? 'border-destructive/30 bg-destructive/5' : ''}`}
+                    title={card.title}
+                    className={`flex flex-col justify-between gap-gutter-md rounded-warm-md border bg-light-surface-container-lowest p-gutter-lg transition-colors hover:border-light-primary dark:bg-dark-surface-container-low dark:hover:border-dark-primary ${
+                      card.alert
+                        ? 'border-light-error/40 dark:border-dark-error/40'
+                        : 'border-light-outline-variant dark:border-dark-outline-variant'
+                    }`}
                   >
-                    <p className="text-sm font-medium text-muted-foreground">{card.label}</p>
-                    {/* No `tracking-tight`: this KPI value renders an Arabic
-                        numeral run (`ar-EG` digits) inside a 3xl heading, and
-                        negative tracking degrades the joins. `tabular-nums`
-                        aligns the figures across cards instead. */}
-                    <p className={`mt-2 text-3xl font-bold tabular-nums ${card.color}`}>
-                      {card.value}
-                    </p>
-                  </div>
+                    <header className="flex items-start justify-between gap-gutter-md">
+                      <div className="flex min-w-0 flex-col gap-gutter-xs">
+                        <h2 className="font-warm-title text-warm-title-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{card.label}</h2>
+                        <p className={`font-warm-mono text-warm-headline-md tabular-nums ${card.alert ? 'text-light-error dark:text-dark-error' : 'text-light-on-surface dark:text-dark-on-surface'}`}>
+                          <bdi dir="ltr">{card.value}</bdi>
+                        </p>
+                      </div>
+                    </header>
+                    <div className="flex items-center justify-between gap-gutter-sm border-t border-light-outline-variant pt-gutter-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:border-dark-outline-variant dark:text-dark-on-surface-variant">
+                      {card.hint ? (
+                        <span className="truncate" title={card.hint}>{card.hint}</span>
+                      ) : (
+                        <span aria-hidden="true">—</span>
+                      )}
+                      {/* Status is never colour-only: the badge carries a label. */}
+                      {card.alert && (
+                        <span className="inline-flex shrink-0 items-center rounded-full bg-light-error-container px-gutter-sm py-gutter-xs font-warm-label text-warm-label-sm text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container">
+                          يتطلب إجراء
+                        </span>
+                      )}
+                    </div>
+                  </article>
                 ))}
               </div>
             ) : (
-              <div className="rounded-lg border border-dashed p-6 text-center">
-                <p className="text-sm font-medium text-muted-foreground">
+              <div className="rounded-warm-md border border-dashed border-light-outline-variant p-6 text-center dark:border-dark-outline-variant">
+                <p role="alert" className="font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   {authUnavailable ? AUTH_UNAVAILABLE_MESSAGE : kpiErrorMessage(error)}
                 </p>
                 <button
                   onClick={() => refetch()}
                   disabled={isFetching}
-                  className="mt-3 inline-flex h-9 items-center justify-center rounded-md border bg-background px-4 text-sm font-medium hover:bg-accent disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="mt-gutter-md inline-flex min-h-[44px] items-center justify-center rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-lg text-light-on-primary transition-colors hover:bg-light-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary/90 dark:focus-visible:ring-dark-primary"
                 >
                   {isFetching ? 'جارٍ إعادة المحاولة…' : 'إعادة المحاولة'}
                 </button>
               </div>
             )}
 
-            {/* Suppressed entirely when the auth check itself failed: every domain
-                is "skipped" in that case, so this box would print a list of all
-                seven modules against a permissions explanation that is not
-                supported by anything the server actually said. */}
+            {/* Suppressed entirely when the auth check itself failed: every
+                domain is "skipped" in that case, so this box would print a list
+                of all seven modules against a permissions explanation that is
+                not supported by anything the server actually said. */}
             {!authUnavailable && skippedDomainLabels && (
-              <p className="rounded-lg border border-dashed p-3 text-center text-xs text-muted-foreground">
+              <p className="rounded-warm border border-dashed border-light-outline-variant p-3 text-center font-warm-body text-warm-body-sm text-light-on-surface-variant dark:border-dark-outline-variant dark:text-dark-on-surface-variant">
                 {allDomainsSkipped
                   ? 'تعذّر عرض أي مؤشر لأن حسابك لا يملك دوراً صالحاً. راجع مدير النظام لإعادة تعيين صلاحياتك.'
                   : `بعض المؤشرات مخفية لأن حسابك لا يملك صلاحية قراءة الوحدات: ${skippedDomainLabels}.`}
               </p>
             )}
 
-            <div>
-              <h2 className="mb-4 text-lg font-semibold">الوحدات</h2>
+            <div className="grid grid-cols-1 items-start gap-gutter-xl xl:grid-cols-12">
+              {/* Priority / intervention queue */}
+              <section
+                aria-labelledby="priority-heading"
+                className={`flex flex-col xl:col-span-7 ${cardShell}`}
+              >
+                <header className="flex flex-wrap items-center justify-between gap-gutter-md border-b border-light-outline-variant px-gutter-lg py-gutter-md dark:border-dark-outline-variant">
+                  <h2 id="priority-heading" className="font-warm-headline text-warm-headline-sm text-light-on-surface dark:text-dark-on-surface">
+                    قائمة الأولويات والتدخل العاجل
+                  </h2>
+                  <span
+                    role="status"
+                    className={`inline-flex items-center rounded-full px-gutter-sm py-gutter-xs font-warm-label text-warm-label-sm tabular-nums ${
+                      alerts.some((a) => a.tone === 'error')
+                        ? 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container'
+                        : alerts.length > 0
+                          ? 'bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container'
+                          : 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant'
+                    }`}
+                  >
+                    {alerts.length > 0 ? `${fmtNum(alerts.length)} تنبيه` : 'لا تنبيهات'}
+                  </span>
+                </header>
+                {alerts.length > 0 ? (
+                  <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                    {alerts.map((alert) => (
+                      <article
+                        key={alert.title}
+                        className="flex flex-wrap items-start justify-between gap-gutter-md p-gutter-lg"
+                      >
+                        <div className="flex min-w-0 items-start gap-gutter-md">
+                          <div className="min-w-0">
+                            <span className="font-warm-title text-warm-title-md text-light-on-surface dark:text-dark-on-surface">
+                              {alert.title}
+                            </span>
+                            <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={alert.detail}>
+                              {alert.detail}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => navigate(alert.to)}
+                          className="inline-flex min-h-[38px] shrink-0 items-center justify-center rounded-warm border border-light-outline-variant px-gutter-md font-warm-label text-warm-label-sm text-light-on-surface transition-colors hover:border-light-primary hover:text-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:text-dark-on-surface dark:hover:border-dark-primary dark:hover:text-dark-primary dark:focus-visible:ring-dark-primary"
+                        >
+                          {alert.cta}
+                        </button>
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="m-gutter-lg rounded-warm border border-dashed border-light-outline-variant p-4 text-center font-warm-body text-warm-body-sm text-light-on-surface-variant dark:border-dark-outline-variant dark:text-dark-on-surface-variant">
+                    لا توجد تنبيهات تتطلب إجراءً حالياً.
+                  </p>
+                )}
+              </section>
+
+              {/* Production status */}
+              <section
+                aria-labelledby="production-status-heading"
+                className={`flex flex-col xl:col-span-5 ${cardShell}`}
+              >
+                <header className="flex flex-wrap items-center justify-between gap-gutter-md border-b border-light-outline-variant px-gutter-lg py-gutter-md dark:border-dark-outline-variant">
+                  <h2 id="production-status-heading" className="font-warm-headline text-warm-headline-sm text-light-on-surface dark:text-dark-on-surface">
+                    حالة الإنتاج
+                  </h2>
+                  {production && (
+                    <span className="font-warm-mono text-warm-mono-sm text-light-on-surface-variant tabular-nums dark:text-dark-on-surface-variant">
+                      الإجمالي <bdi>{fmtNum(productionTotal)}</bdi>
+                    </span>
+                  )}
+                </header>
+                {production ? (
+                  <div className="flex flex-col gap-gutter-lg p-gutter-lg">
+                    {productionRows.map((row) => {
+                      // The bar is a decorative share-of-total; the chip carries
+                      // the exact count as text, so nothing depends on colour.
+                      const share = productionTotal > 0 ? Math.round((row.value / productionTotal) * 100) : 0;
+                      return (
+                        <div key={row.key} className="flex flex-col gap-gutter-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                            <span className="font-warm-title text-warm-title-sm text-light-on-surface dark:text-dark-on-surface">
+                              {row.label}
+                            </span>
+                            <span className={`inline-flex items-center rounded-full px-gutter-sm py-[2px] font-warm-label text-warm-label-sm ${row.chip}`}>
+                              <bdi className="tabular-nums">{fmtNum(row.value)}</bdi>
+                            </span>
+                          </div>
+                          <div
+                            className="h-[8px] w-full overflow-hidden rounded-full bg-light-surface-container-highest dark:bg-dark-surface-container-highest"
+                            aria-hidden="true"
+                          >
+                            <div className={`h-full rounded-full ${row.bar}`} style={{ width: `${share}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                    <p className="flex items-center gap-gutter-sm border-t border-light-outline-variant pt-gutter-md font-warm-body text-warm-body-sm text-light-on-surface-variant dark:border-dark-outline-variant dark:text-dark-on-surface-variant">
+                      قوائم المواد النشطة:
+                      <bdi className="font-warm-mono tabular-nums">{fmtNum(production.activeBoms)}</bdi>
+                    </p>
+                  </div>
+                ) : (
+                  <p className="m-gutter-lg rounded-warm border border-dashed border-light-outline-variant p-4 text-center font-warm-body text-warm-body-sm text-light-on-surface-variant dark:border-dark-outline-variant dark:text-dark-on-surface-variant">
+                    {kpis
+                      ? 'لا تملك صلاحية عرض بيانات الإنتاج.'
+                      : 'لا تتوفر بيانات الإنتاج حالياً.'}
+                  </p>
+                )}
+              </section>
+            </div>
+
+            {/* Module shortcuts (kept from the original page; restyled) */}
+            <section aria-labelledby="modules-heading" className="flex flex-col gap-gutter-md">
+              <h2 id="modules-heading" className="font-warm-headline text-warm-headline-sm text-light-on-surface dark:text-dark-on-surface">
+                الوصول السريع للوحدات
+              </h2>
               {visibleModules.length > 0 ? (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid grid-cols-1 items-stretch gap-gutter-md sm:grid-cols-2 lg:grid-cols-3">
                   {visibleModules.map((mod) => (
                     <button
                       key={mod.to}
                       onClick={() => navigate(mod.to)}
-                      className="group flex items-start gap-4 rounded-xl border bg-card p-5 text-start shadow-sm transition-all hover:border-primary/50 hover:shadow-md hover:-translate-y-0.5"
+                      className="group flex flex-col gap-gutter-sm rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg text-start transition-colors hover:border-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:hover:border-dark-primary dark:focus-visible:ring-dark-primary"
                     >
-                      <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${mod.color} text-white shadow-md transition-transform group-hover:scale-110`}>
-                        <span className="text-sm font-bold" aria-hidden="true">{mod.mark}</span>
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold transition-colors group-hover:text-primary" title={mod.label}>{mod.label}</p>
-                        {/* `line-clamp-2` + `title` (audit D15): `text-xs
-                            leading-relaxed` in a ~132px column produced 6–8 line
-                            cards of wildly unequal height. */}
-                        <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted-foreground" title={mod.description}>
-                          {mod.description}
-                        </p>
-                      </div>
+                      <header className="flex items-center gap-gutter-sm">
+                        <div className="min-w-0">
+                          <h3 className="truncate font-warm-title text-warm-title-md text-light-on-surface dark:text-dark-on-surface" title={mod.label}>{mod.label}</h3>
+                          {/* `line-clamp-2` + `title`: cards stay equal height
+                              and truncated Arabic stays readable. */}
+                          <p className="line-clamp-2 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={mod.description}>
+                            {mod.description}
+                          </p>
+                        </div>
+                      </header>
                     </button>
                   ))}
                 </div>
@@ -281,20 +470,23 @@ export default function DashboardPage() {
                   action={
                     <button
                       onClick={() => navigate('/user-manual')}
-                      className="inline-flex h-9 items-center justify-center rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-gutter-lg font-warm-label text-warm-label-lg text-light-on-surface transition-colors hover:border-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface dark:hover:border-dark-primary dark:focus-visible:ring-dark-primary"
                     >
                       فتح دليل الاستخدام
                     </button>
                   }
                 />
               )}
-            </div>
+            </section>
           </>
         )}
 
         {kpis && (
-          <p className="text-xs text-muted-foreground">
-            آخر تحديث: {kpis.generatedAt.toLocaleTimeString('ar-EG')}
+          <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            آخر تحديث:{' '}
+            <bdi className="font-warm-mono text-warm-mono-sm tabular-nums">
+              {kpis.generatedAt.toLocaleTimeString('ar-EG')}
+            </bdi>
           </p>
         )}
       </div>

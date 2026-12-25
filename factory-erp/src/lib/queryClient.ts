@@ -5,6 +5,7 @@ import {
   type DefaultOptions,
 } from '@tanstack/react-query';
 import { surfaceError } from './surfaceError';
+import { actionForError } from './errorAction';
 
 /**
  * The app's single QueryClient, and the two global error handlers that act as a
@@ -70,7 +71,8 @@ export function createQueryClient(): QueryClient {
      */
     queryCache: new QueryCache({
       onError: (error) => {
-        surfaceError({ title: 'تعذّر تحميل البيانات', description: messageOf(error) });
+        const action = actionForError(error);
+        surfaceError({ title: 'تعذّر تحميل البيانات', description: messageOf(error), ...(action ? { action } : {}) });
       },
     }),
 
@@ -90,7 +92,8 @@ export function createQueryClient(): QueryClient {
         // drift from real behaviour.
         if (mutation.options?.onError) return;
 
-        surfaceError({ title: 'تعذّر إتمام العملية', description: messageOf(error) });
+        const action = actionForError(error);
+        surfaceError({ title: 'تعذّر إتمام العملية', description: messageOf(error), ...(action ? { action } : {}) });
       },
     }),
   });

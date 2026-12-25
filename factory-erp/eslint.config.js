@@ -6,7 +6,11 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  // The nested `factory-erp/` subtree is a tracked mirror copy of the repo
+  // (its own tsconfig at `factory-erp/tsconfig.json`). Without an ignore,
+  // the typescript-eslint parser sees two candidate TSConfigRootDirs and
+  // fails every file it touches with "No tsconfigRootDir was set".
+  globalIgnores(['dist', 'factory-erp']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

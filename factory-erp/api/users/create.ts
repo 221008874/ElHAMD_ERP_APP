@@ -78,6 +78,15 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
+  // A whitespace-only name passes the truthiness check above, and the client
+  // schema validates the trimmed value - but this endpoint is callable
+  // directly, so it must enforce the same rule itself.
+  const displayName = body.displayName.trim();
+  if (displayName.length === 0) {
+    respond(res, 400, { error: 'Display name is required' });
+    return;
+  }
+
   const phoneError = validatePhone(body.phone);
   if (phoneError) {
     respond(res, 400, { error: phoneError });
@@ -131,7 +140,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       const userRecord = await adminAuth.createUser({
         email: body.email,
         password: body.password,
-        displayName: body.displayName,
+        displayName,
       });
       uid = userRecord.uid;
       createdUid = uid;
@@ -181,9 +190,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         {
           firebaseUid: uid,
           email: body.email,
-          displayName: body.displayName,
+          displayName,
           roleId: body.roleId,
-          phone: body.phone ?? '',
+          // validatePhone trims before checking, so storing the raw value would
+          // persist padding the validation never saw.
+          phone: (body.phone ?? '').trim(),
           isActive: true,
           createdBy: existingData.createdBy ?? auth.uid,
           updatedBy: auth.uid,

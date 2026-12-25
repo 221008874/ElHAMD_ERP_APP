@@ -266,6 +266,9 @@ describe('ProcurementService.postGoodsReceipt', () => {
     mockStore.docCounter = 0;
     mockStore.calls = [];
     vi.clearAllMocks();
+    mockStore.data[COLLECTIONS.WAREHOUSES] = {
+      'wh-1': { id: 'wh-1', name: 'Main WH', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    };
     // Accounting configuration for the inline (Option A) journal posting.
     seedAccountingConfig();
     seedProduct('prod-1', 'PC-1', 'Test Widget');
@@ -567,6 +570,13 @@ describe('ProcurementService.postGoodsReceipt', () => {
 
     it('persists per-line lot/serial/expiry from create through post', async () => {
       mockStore.data[COLLECTIONS.STOCK_LEVELS] = {};
+      mockStore.data[COLLECTIONS.INSPECTION_PLANS] = {
+        'plan-1': {
+          id: 'plan-1', planNumber: 'IP-000001', name: 'Incoming', productId: 'prod-1',
+          inspectionType: 'incoming', checks: [{ parameter: 'Visual', expectedValue: 'Good', required: true }],
+          samplingMethod: 'full', samplingValue: 100, isActive: true, createdBy: 'user-1',
+        },
+      };
       const po = await setupSentPo();
       const expiry = new Date('2027-01-15T00:00:00Z');
 
@@ -595,9 +605,9 @@ describe('ProcurementService.postGoodsReceipt', () => {
       expect(postedLine.expiryDate).toEqual(expiry);
       const lots = Object.values(mockStore.data[COLLECTIONS.STOCK_LOTS] ?? {});
       expect(lots).toHaveLength(1);
-      expect(lots[0]).toMatchObject({ lotNumber: 'LOT-2026-001', quantity: 10, availableQuantity: 10 });
+      expect(lots[0]).toMatchObject({ lotNumber: 'LOT-2026-001', quantity: 10, availableQuantity: 0, qualityStatus: 'pending' });
       expect(Object.values(mockStore.data[COLLECTIONS.SERIAL_NUMBERS] ?? {})).toHaveLength(1);
-      expect(Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] ?? {})[0]).toMatchObject({ quantity: 10, availableQuantity: 10 });
+      expect(Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] ?? {})[0]).toMatchObject({ quantity: 10, availableQuantity: 0, quarantinedQuantity: 10 });
     });
 
      it('holds controlled incoming stock until the linked inspection passes', async () => {
@@ -629,7 +639,12 @@ describe('ProcurementService.postGoodsReceipt', () => {
        const inspection = Object.values(mockStore.data[COLLECTIONS.QUALITY_INSPECTIONS] ?? {})[0] as Record<string, unknown>;
        expect(inspection).toMatchObject({ referenceType: 'purchase_receipt', referenceId: gr.id, qualityHoldQuantity: 10 });
 
-       await qualityService.startInspection(inspection!.id as string);
+       // The mock freezes Timestamp.now() at mockTimestamp while the service's
+      // `new Date()` for the auto-created inspection's scheduledDate stays real,
+      // splitting the clock. Pin scheduledDate to the mocked clock so the
+      // performed >= scheduled guard sees the production ordering.
+      (inspection as Record<string, unknown>).scheduledDate = mockTimestamp;
+      await qualityService.startInspection(inspection!.id as string);
        await qualityService.completeInspection(inspection!.id as string, 'pass', [], 10, 0, 0);
        expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['prod-1_wh-1']).toMatchObject({ quantity: 10, quarantinedQuantity: 0, availableQuantity: 10 });
        const releasedLot = Object.values(mockStore.data[COLLECTIONS.STOCK_LOTS] ?? {}).find((candidate) => (candidate as Record<string, unknown>).lotNumber === 'LOT-QA') as Record<string, unknown>;

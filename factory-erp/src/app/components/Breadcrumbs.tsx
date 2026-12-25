@@ -1,80 +1,7 @@
 import { Fragment } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from '../../i18n';
-
-/** Full-path prefix → i18n label key. Longest match wins per level. */
-const PATH_LABELS: Array<[string, string]> = [
-  ['/dashboard', 'nav.dashboard'],
-  ['/master-data', 'nav.masterData'],
-  ['/master-data/categories', 'nav.categories'],
-  ['/master-data/products', 'nav.products'],
-  ['/master-data/suppliers', 'nav.suppliers'],
-  ['/master-data/customers', 'nav.customers'],
-  ['/master-data/warehouses', 'nav.warehouses'],
-  ['/master-data/locations', 'nav.locations'],
-  ['/documents', 'nav.documents'],
-  ['/inventory', 'nav.inventory'],
-  ['/inventory/dashboard', 'sidebar.inventoryDashboard'],
-  ['/inventory/stock-levels', 'sidebar.stockLevels'],
-  ['/inventory/movements', 'sidebar.movements'],
-  ['/inventory/transfers', 'sidebar.transfers'],
-  ['/inventory/adjustments', 'sidebar.adjustments'],
-  ['/inventory/lots', 'sidebar.lots'],
-  ['/inventory/serial-numbers', 'sidebar.serialNumbers'],
-  ['/inventory/warehouse-layout', 'sidebar.warehouseLayout'],
-  ['/inventory/stocktakes', 'sidebar.stocktakes'],
-  ['/procurement', 'nav.procurement'],
-  ['/procurement/dashboard', 'sidebar.procurementDashboard'],
-  ['/procurement/requisitions', 'sidebar.requisitions'],
-  ['/procurement/purchase-orders', 'sidebar.purchaseOrders'],
-  ['/procurement/goods-receipts', 'sidebar.goodsReceipts'],
-  ['/production', 'nav.production'],
-  ['/production/dashboard', 'sidebar.productionDashboard'],
-  ['/production/boms', 'sidebar.boms'],
-  ['/production/orders', 'sidebar.orders'],
-  ['/production/work-centers', 'sidebar.workCenters'],
-  ['/production/routings', 'sidebar.routings'],
-  ['/production/mrp', 'sidebar.mrp'],
-  ['/sales', 'nav.sales'],
-  ['/sales/dashboard', 'sidebar.salesDashboard'],
-  ['/sales/quotations', 'sidebar.quotations'],
-  ['/sales/orders', 'sidebar.salesOrders'],
-  ['/sales/deliveries', 'sidebar.deliveries'],
-  ['/sales/price-lists', 'sidebar.priceLists'],
-  ['/quality', 'nav.quality'],
-  ['/quality/dashboard', 'sidebar.qualityDashboard'],
-  ['/quality/inspections', 'sidebar.inspections'],
-  ['/quality/ncrs', 'sidebar.ncrs'],
-  ['/quality/capas', 'sidebar.capas'],
-  ['/assets', 'nav.assets'],
-  ['/assets/dashboard', 'sidebar.assetsDashboard'],
-  ['/assets/list', 'sidebar.assetsList'],
-  ['/assets/work-orders', 'sidebar.workOrders'],
-  ['/assets/maintenance-plans', 'sidebar.maintenancePlans'],
-  ['/assets/spare-parts', 'sidebar.spareParts'],
-  ['/assets/depreciation', 'sidebar.depreciationSchedule'],
-  ['/reports', 'nav.reports'],
-  ['/accounting', 'nav.accounting'],
-  ['/accounting/chart-of-accounts', 'sidebar.chartOfAccounts'],
-  ['/accounting/fiscal-periods', 'sidebar.fiscalPeriods'],
-  ['/accounting/settings', 'sidebar.accountingSettings'],
-  ['/accounting/supplier-invoices', 'sidebar.supplierInvoices'],
-  ['/accounting/customer-invoices', 'sidebar.customerInvoices'],
-  ['/accounting/credit-notes', 'sidebar.creditNotes'],
-  ['/accounting/masters', 'sidebar.financialMasters'],
-  ['/accounting/payments', 'sidebar.payments'],
-  ['/accounting/journal-entries', 'sidebar.journalEntries'],
-  ['/accounting/reports', 'sidebar.accountingReports'],
-  ['/users', 'nav.users'],
-  ['/audit-logs', 'nav.auditLogs'],
-  ['/roles', 'nav.roles'],
-  ['/user-manual', 'nav.userManual'],
-  ['/settings', 'nav.settings'],
-  ['/settings/profile', 'nav.profile'],
-  ['/settings/password', 'nav.changePassword'],
-  ['/settings/notifications', 'nav.notifications'],
-  ['/settings/general', 'nav.generalSettings'],
-];
+import { PATH_LABELS } from '../pageLabels';
 
 interface Crumb {
   label: string;
@@ -148,7 +75,7 @@ export function Breadcrumbs({ variant = 'full' }: { variant?: 'full' | 'current'
                 {crumb.to && !isLast ? (
                   <Link
                     to={crumb.to}
-                    className="block max-w-[12rem] truncate whitespace-nowrap rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="block max-w-[12rem] truncate whitespace-nowrap rounded-sm text-light-on-surface-variant dark:text-dark-on-surface-variant transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     title={crumb.label}
                   >
                     {crumb.label}

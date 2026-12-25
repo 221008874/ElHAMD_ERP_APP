@@ -7,6 +7,7 @@ import { accountingEventHandler } from './AccountingEventHandler';
 import { accountingService, accountingSettingsService } from './AccountingService';
 import { accountBalanceService } from './AccountBalanceService';
 import { fiscalPeriodService } from './FiscalPeriodService';
+import { resolvePostingAccounts } from './postingAccounts';
 import { accountingReportService } from './AccountingReportService';
 import { AccountingPostingError } from '../types/errors';
 import { COLLECTIONS } from '../constants/collections';
@@ -120,6 +121,7 @@ export class FxRevaluationService extends BaseService<FxRevaluation> {
     const lines: JournalLine[] = resolved.lines.map((l, idx) => ({ ...l, id: `line-${idx + 1}` }));
     const accountIds = [...new Set(lines.map((l) => l.accountId))];
     const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
+    await resolvePostingAccounts(accountIds, (id) => accountingService.getById(id), 'fx revaluation posting');
 
     return runBusinessTransaction({
       operation: async (ctx) => {
@@ -132,6 +134,20 @@ export class FxRevaluationService extends BaseService<FxRevaluation> {
         //
         // Period race: re-validate inside the transaction before any write.
         await fiscalPeriodService.requireOpenPeriodInTxn(ctx, period, asOfDate);
+
+        // Duplicate-run guard, INSIDE the transaction. The pre-transaction
+        // query above can race a concurrent run; this read is on the run
+        // document itself (deterministic id = the as-of date), so two runs for
+        // the same date contend and the loser is refused instead of posting the
+        // same difference twice.
+        const runRef = ctx.docRef(COLLECTIONS.FX_REVALUATIONS, asOfDateKey);
+        const existingRun = await ctx.get(runRef);
+        if (existingRun.exists()) {
+          throw new Error(
+            `FX revaluation for ${asOfDateKey} has already been posted. `
+            + 'Revaluing the same date again would double-book the adjustment.',
+          );
+        }
 
         const invoiceReads = await Promise.all(
           // `nextCarryingBase` rides along with the ref/snapshot rather than
@@ -173,7 +189,6 @@ export class FxRevaluationService extends BaseService<FxRevaluation> {
           deletedAt: undefined,
         });
 
-        const runRef = doc(ctx.collectionRef(COLLECTIONS.FX_REVALUATIONS));
         // Persist each invoice's new carrying value in the SAME transaction as
         // the revaluation journal entry, so the two can never diverge: if the
         // entry rolls back, the invoices are untouched, and the next run
@@ -192,6 +207,11 @@ export class FxRevaluationService extends BaseService<FxRevaluation> {
           const bookedBase = round(invoice.balance * (invoice.exchangeRate ?? 1));
           ctx.update(ref, {
             revaluedBaseAmount: round(nextCarryingBase - bookedBase),
+            // The balance this uplift belongs to. Without it the uplift is an
+            // absolute figure that outlives the balance it was computed for: a
+            // later partial payment shrinks `balance x rate` but not the uplift,
+            // so the carrying value would be overstated on the next run.
+            revaluedBalance: invoice.balance,
             updatedAt: Timestamp.now(),
           });
         }

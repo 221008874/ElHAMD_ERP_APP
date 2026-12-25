@@ -49,13 +49,13 @@ export function PaginationControls({
           collided with the label. `flex-wrap` lets the range drop to its own
           line, and `min-w-[4.5rem]` stops the browser squeezing the select
           narrow enough to clip its widest option. */}
-      <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs sm:text-sm text-muted-foreground">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs sm:text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
         <span id={pageSizeLabelId}>صفوف لكل صفحة</span>
         <select
           value={pageSize}
           onChange={(e) => onPageSizeChange(Number(e.target.value))}
           aria-labelledby={pageSizeLabelId}
-          className="h-9 min-w-[4.5rem] rounded-md border border-input bg-background px-2 py-1 text-xs sm:text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-9 min-w-[4.5rem] rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-2 py-1 font-warm-body text-warm-body-sm text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:focus-visible:ring-dark-primary"
         >
           {pageSizeOptions.map((size) => (
             <option key={size} value={size}>
@@ -95,10 +95,10 @@ export function PaginationControls({
           onClick={() => onPageChange(0)}
           disabled={pageIndex === 0}
           className={cn(
-            'hidden sm:inline-flex h-10 w-10 items-center justify-center rounded-md text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'hidden sm:inline-flex h-10 w-10 items-center justify-center rounded-warm text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             pageIndex === 0
               ? 'cursor-not-allowed text-muted-foreground/50'
-              : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+              : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high hover:text-accent-foreground',
           )}
           aria-label="الصفحة الأولى"
         >
@@ -111,10 +111,10 @@ export function PaginationControls({
           onClick={() => onPageChange(pageIndex - 1)}
           disabled={pageIndex === 0}
           className={cn(
-            'inline-flex h-10 w-10 items-center justify-center rounded-md text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'inline-flex h-10 w-10 items-center justify-center rounded-warm text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             pageIndex === 0
               ? 'cursor-not-allowed text-muted-foreground/50'
-              : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+              : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high hover:text-accent-foreground',
           )}
           aria-label="الصفحة السابقة"
         >
@@ -126,21 +126,21 @@ export function PaginationControls({
         {/* `text-xs sm:text-sm` and tighter `px-1` below `sm`: the status is the
             widest text in the group and at 320px the 16px side padding alone was
             8px of the overflow. */}
-        <span role="status" className="flex items-center gap-1 px-1 text-xs sm:px-2 sm:text-sm text-muted-foreground">
+        <span role="status" className="flex items-center gap-1 px-1 text-xs sm:px-2 sm:text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
           الصفحة
-          <strong className="text-foreground">{pageIndex + 1}</strong>
+          <strong className="text-light-on-surface dark:text-dark-on-surface">{pageIndex + 1}</strong>
           من
-          <strong className="text-foreground">{displayCount}</strong>
+          <strong className="text-light-on-surface dark:text-dark-on-surface">{displayCount}</strong>
         </span>
 
         <button
           onClick={() => onPageChange(pageIndex + 1)}
           disabled={pageIndex >= displayCount - 1}
           className={cn(
-            'inline-flex h-10 w-10 items-center justify-center rounded-md text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'inline-flex h-10 w-10 items-center justify-center rounded-warm text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             pageIndex >= displayCount - 1
               ? 'cursor-not-allowed text-muted-foreground/50'
-              : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+              : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high hover:text-accent-foreground',
           )}
           aria-label="الصفحة التالية"
         >
@@ -152,10 +152,10 @@ export function PaginationControls({
           onClick={() => onPageChange(displayCount - 1)}
           disabled={pageIndex >= displayCount - 1}
           className={cn(
-            'hidden sm:inline-flex h-10 w-10 items-center justify-center rounded-md text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'hidden sm:inline-flex h-10 w-10 items-center justify-center rounded-warm text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             pageIndex >= displayCount - 1
               ? 'cursor-not-allowed text-muted-foreground/50'
-              : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+              : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high hover:text-accent-foreground',
           )}
           aria-label="الصفحة الأخيرة"
         >

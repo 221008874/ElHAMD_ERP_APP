@@ -5,8 +5,19 @@
  * Used by MaterialCostingService to compute, emit, and track material costs.
  */
 
-/** Cost source audit trail — which price was used for this component. */
-export type MaterialCostSource = 'product' | 'bom_snapshot';
+/**
+ * Cost source audit trail — which price was used for this component.
+ *
+ * Now ALWAYS `'bom_snapshot'`. `'product'` is retained in the union so documents
+ * already written by the previous master-cost-precedence policy still deserialize
+ * and still render truthfully in any historical breakdown; no code path emits it
+ * any more. It is deliberately NOT removed from the type: dropping it would make
+ * every archived `MaterialCostResult.items[].costSource === 'product'` unreadable
+ * rather than merely historical.
+ *
+ * See `MaterialCostingService` for why the master cost is no longer consulted.
+ */
+export type MaterialCostSource = 'bom_snapshot' | 'product';
 
 /** Single component's material cost in a production order. */
 export interface MaterialCostItem {
@@ -21,11 +32,18 @@ export interface MaterialCostItem {
   wastePercentage: number;
   /** Actual quantity consumed: bomQuantity × producedQuantity × (1 + waste%). */
   requiredQuantity: number;
-  /** Unit cost used for this component. */
+  /**
+   * Unit cost used for this component — ALWAYS the BOM's own `unitCost` snapshot,
+   * including an explicit `0`. Never re-sourced from `Product.costPrice`.
+   */
   unitCost: number;
   /** Total cost: requiredQuantity × unitCost. */
   totalCost: number;
-  /** Which price source was used (for audit). */
+  /**
+   * Which price source was used (for audit). Always `'bom_snapshot'` on current
+   * postings; `'product'` only ever appears in results written before the
+   * snapshot-authoritative policy.
+   */
   costSource: MaterialCostSource;
 }
 

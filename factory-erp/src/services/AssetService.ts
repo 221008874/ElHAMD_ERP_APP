@@ -77,11 +77,11 @@ export class AssetService {
     await runBusinessBatch({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.ASSETS, id);
-        const update: Record<string, unknown> = { status, updatedAt: serverTimestamp() };
-        if (status === 'maintenance') {
-          update.lastPreventiveMaintenance = Timestamp.now();
-        }
-        ctx.update(ref, update);
+        // Marking an asset "under maintenance" says nothing about preventive
+        // service: `completeWorkOrder` is the only place that knows a
+        // maintenance job finished, and it stamps the maintenance dates.
+        // Stamping here reset the PM clock on every breakdown flag.
+        ctx.update(ref, { status, updatedAt: serverTimestamp() });
       },
       audit: { action: 'update_status', resource: COLLECTIONS.ASSETS, resourceId: () => id, metadata: { status } },
     });
@@ -118,12 +118,22 @@ export class AssetService {
     if (filters.workCenterId) constraints.push(where('workCenterId', '==', filters.workCenterId));
     if (filters.criticality) constraints.push(where('criticality', '==', filters.criticality));
 
-    return this.assets.query({
+    const rows = await this.assets.query({
       constraints,
       orderByField: 'name',
       orderDirection: 'asc',
       limitCount: filters.limit ?? 50,
     });
+    // Substring search over the loaded page: Firestore cannot express a
+    // contains(), and a prefix range would need every searched field indexed.
+    // Accepting `search` and ignoring it silently was the alternative -- a
+    // caller would believe it had filtered.
+    const term = filters.search?.trim().toLowerCase();
+    if (!term) return rows;
+    return rows.filter((a) =>
+      [a.assetTag, a.name, a.location, a.serialNumber, a.manufacturer, a.model]
+        .some((value) => (value ?? '').toLowerCase().includes(term)),
+    );
   }
 
   async getAssetById(id: string) {
@@ -214,6 +224,15 @@ export class AssetService {
     }
     if (filters.linkedToAsset) {
       filtered = filtered.filter((p) => p.compatibleAssetIds.includes(filters.linkedToAsset!));
+    }
+    // Same page-scoped substring rule as listAssets: the parameter is either
+    // honoured or it must not exist.
+    const term = filters.search?.trim().toLowerCase();
+    if (term) {
+      filtered = filtered.filter((p) =>
+        [p.code, p.name, p.category, p.supplierName, p.storageLocation]
+          .some((value) => (value ?? '').toLowerCase().includes(term)),
+      );
     }
     return filtered;
   }

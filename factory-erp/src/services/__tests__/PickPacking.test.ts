@@ -98,10 +98,10 @@ function seedBase() {
     'cust-1': { id: 'cust-1', name: 'Customer', code: 'CUST-1', createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   mockStore.data[COLLECTIONS.ACCOUNTS] = {
-    'acc-ar': { id: 'acc-ar', code: '1130', name: 'AR', accountType: 'asset', createdAt: mockTimestamp, updatedAt: mockTimestamp },
-    'acc-rev': { id: 'acc-rev', code: '4100', name: 'Revenue', accountType: 'revenue', createdAt: mockTimestamp, updatedAt: mockTimestamp },
-    'acc-cogs': { id: 'acc-cogs', code: '5100', name: 'COGS', accountType: 'expense', createdAt: mockTimestamp, updatedAt: mockTimestamp },
-    'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', accountType: 'asset', createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-ar': { id: 'acc-ar', code: '1130', name: 'AR', accountType: 'asset', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-rev': { id: 'acc-rev', code: '4100', name: 'Revenue', accountType: 'revenue', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-cogs': { id: 'acc-cogs', code: '5100', name: 'COGS', accountType: 'expense', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', accountType: 'asset', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
     default: {
@@ -159,6 +159,20 @@ describe('pick/packing workflow', () => {
     expect(picks[0]!.status).toBe('draft');
     expect(picks[0]!.pickNumber).toMatch(/^PCK-/);
     expect(picks[0]!.lines).toMatchObject([{ productId: 'prod-1', requiredQty: 10, pickedQty: 0 }]);
+  });
+
+  it('records a pick against the exact line when a product repeats', async () => {
+    const del = await service.createDelivery({
+      salesOrderId: 'so-1', customerId: 'cust-1', items: [delLine(4), delLine(6)], deliveredBy: 'u', warehouseId: 'wh-1',
+    });
+    const [pick] = await service.getPickListsByDelivery(del.id);
+    expect(pick!.lines).toHaveLength(2);
+    // Without a line index the pick is ambiguous and refused.
+    await expect(service.pickLine(pick!.id, 'prod-1', 4)).rejects.toThrow(/line index is required/);
+    await service.pickLine(pick!.id, 'prod-1', 4, { lineIndex: 0 });
+    const fresh = await service.pickLists.getById(pick!.id);
+    expect(fresh!.lines[0]!.pickedQty).toBe(4);
+    expect(fresh!.lines[1]!.pickedQty).toBe(0);
   });
 
   it('blocks completion while the pick list is open, then completes after pack', async () => {

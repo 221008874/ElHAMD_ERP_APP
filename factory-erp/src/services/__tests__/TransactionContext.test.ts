@@ -390,6 +390,70 @@ describe('TransactionContext', () => {
     });
   });
 
+  // ── write-sentinel sanitisation ────────────────────────────────────────────
+  // A form clearing an optional field sends `deleteField()` in the update
+  // payload, and BaseService snapshots that payload into `details.after`.
+  // `transaction.set()` rejects `deleteField()` without `{merge:true}`, so the
+  // AUDIT write -- not the business write -- aborted the whole transaction:
+  // "deleteField() cannot be used with set() unless you pass {merge:true}".
+  describe('audit metadata write sentinels', () => {
+    const deleteField = () => ({ _methodName: 'deleteField' });
+
+    function readDetails(): Record<string, unknown> {
+      const entries = Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {});
+      expect(entries.length).toBe(1);
+      return entries[0].details as Record<string, unknown>;
+    }
+
+    it('drops a deleteField key from the audit option payload', async () => {
+      await runBusinessTransaction({
+        operation: async () => true,
+        audit: {
+          action: 'update',
+          resource: 'products',
+          resourceId: 'p-1',
+          metadata: { before: { baseUnit: 'kg' }, after: { baseUnit: deleteField(), name: 'Widget' } },
+        },
+      });
+
+      const details = readDetails() as { before: Record<string, unknown>; after: Record<string, unknown> };
+      expect('baseUnit' in details.after).toBe(false);
+      expect(details.after.name).toBe('Widget');
+      // The before side keeps the old value, so the deletion still reads as a diff.
+      expect(details.before.baseUnit).toBe('kg');
+    });
+
+    it('drops it on the ctx.addAuditEntry flush path too', async () => {
+      await runBusinessTransaction({
+        operation: async (ctx) => {
+          ctx.addAuditEntry('PRODUCT_UPDATED', 'products', 'p-2', { after: { baseUnit: deleteField() } });
+          return true;
+        },
+      });
+
+      const details = readDetails() as { after: Record<string, unknown> };
+      expect('baseUnit' in details.after).toBe(false);
+    });
+
+    it('drops it in runBusinessBatch as well', async () => {
+      await runBusinessBatch({
+        operation: async (ctx) => {
+          ctx.set(ctx.docRef('products', 'p-3'), { name: 'Widget' });
+          return true;
+        },
+        audit: {
+          action: 'update',
+          resource: 'products',
+          resourceId: 'p-3',
+          metadata: { after: { baseUnit: deleteField() } },
+        },
+      });
+
+      const details = readDetails() as { after: Record<string, unknown> };
+      expect('baseUnit' in details.after).toBe(false);
+    });
+  });
+
   it('aborts atomically (no writes, no audit) when the operation throws', async () => {
     await expect(
       runBusinessTransaction({
@@ -500,5 +564,45 @@ describe('TransactionContext', () => {
 
     expect(mockStore.data.base_docs['doc-1'].name).toBe('old');
     expect(Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {})).toHaveLength(0);
+  });
+
+  describe('write metadata and error identity', () => {
+    it('stamps deletedAt: null on a plain BaseService.create so active-list reads can see it', async () => {
+      // listActive/getAllActive filter `where('deletedAt','==',null)`, and
+      // Firestore equality on null does not match an absent field.
+      const service = new TestBaseService();
+      const created = await service.create({ name: 'plain' });
+
+      expect(created.deletedAt).toBeNull();
+      const stored = Object.values(mockStore.data.base_docs ?? {}).find(
+        (d) => (d as Record<string, unknown>).name === 'plain',
+      ) as Record<string, unknown> | undefined;
+      expect(stored?.deletedAt).toBeNull();
+    });
+
+    it('keeps a domain error class and payload instead of wrapping it', async () => {
+      const { AccountingPostingError } = await import('../../types/errors');
+      const domain = new AccountingPostingError('cannot post', 'autoPostDisabledOrAccountMissing');
+
+      await expect(runBusinessTransaction({
+        operation: async () => { throw domain; },
+      })).rejects.toBe(domain);
+    });
+
+    it('wraps a generic error as TransactionError with the original as cause', async () => {
+      const { TransactionError } = await import('../../types/errors');
+      const original = new Error('boom');
+
+      try {
+        await runBusinessTransaction({
+          operation: async () => { throw original; },
+        });
+        expect.fail('expected the transaction to reject');
+      } catch (error) {
+        expect(error).toBeInstanceOf(TransactionError);
+        expect((error as Error).message).toBe('boom');
+        expect((error as Error).cause).toBe(original);
+      }
+    });
   });
 });

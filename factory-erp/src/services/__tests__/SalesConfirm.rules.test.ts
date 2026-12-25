@@ -45,7 +45,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, setDoc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
-import net from 'net';
+import { assertRealFirestoreEmulator } from '../../tests/emulatorProbe';
 
 let testEnv: RulesTestEnvironment | undefined;
 
@@ -61,26 +61,8 @@ const WAREHOUSE = 'W-MAIN';
 const STOCK_LEVEL_ID = `${PRODUCT}_${WAREHOUSE}`;
 const RESERVATION_ID = `${SO_ID.length}:${SO_ID}:${STOCK_LEVEL_ID.length}:${STOCK_LEVEL_ID}`;
 
-function probeEmulator(timeoutMs = 1000): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = new net.Socket();
-    let settled = false;
-    const finish = (ok: boolean) => {
-      if (settled) return;
-      settled = true;
-      socket.destroy();
-      resolve(ok);
-    };
-    socket.setTimeout(timeoutMs);
-    socket.once('connect', () => finish(true));
-    socket.once('timeout', () => finish(false));
-    socket.once('error', () => finish(false));
-    socket.connect(EMULATOR_PORT, '127.0.0.1');
-  });
-}
+await assertRealFirestoreEmulator(PROJECT_ID);
 
-const EMULATOR_UP = await probeEmulator();
-const maybeDescribe = EMULATOR_UP ? describe : describe.skip;
 
 function db() {
   return testEnv!.authenticatedContext(OWNER, { roleId: 'owner' }).firestore();
@@ -159,11 +141,13 @@ async function seed() {
     total: 20,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
-    createdBy: OWNER,
+    // Created by someone else: the approval below is by OWNER, and
+    // notSelfApproveOrUnset denies a creator approving their own order.
+    createdBy: 'order-creator',
   });
 }
 
-maybeDescribe('sales order confirm write set', () => {
+describe('sales order confirm write set', () => {
   beforeAll(async () => {
     testEnv = await initializeTestEnvironment({
       projectId: PROJECT_ID,

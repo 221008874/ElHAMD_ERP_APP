@@ -1,12 +1,11 @@
 {
-  "countedAt": "2026-10-04",
+  "countedAt": "2026-12-23",
   "note": "Ratchet baseline for scripts/check-read-scopes.mjs. `remediate` counts unscoped unbounded reads in the buckets that grow with the business (FULL_COLLECTION, NO_FILTER, MULTI, RANGE) and MUST never go up: each one has to become a page, a window or an aggregate. `acceptSmall` (PARENT_SCOPED, SINGLE_EQ, IN_LIST) is reported, not policed - those reads are bounded by construction and inherit the future default limit. `unscopedUnbounded` is the historical all-buckets total, kept for reference. Refresh with --write-baseline, and only after a real reduction.",
-  "remediate": 58,
-  "acceptSmall": 66,
-  "unscopedUnbounded": 124,
+  "remediate": 54,
+  "acceptSmall": 77,
+  "unscopedUnbounded": 131,
   "remediateByFile": {
     "src/services/FiscalPeriodService.ts": 4,
-    "src/services/WarehouseLayoutService.ts": 4,
     "src/modules/sales/hooks/useSales.ts": 4,
     "src/stores/procurementStore.ts": 4,
     "src/stores/salesStore.ts": 4,
@@ -17,13 +16,12 @@
     "src/services/ProductionService.ts": 2,
     "src/services/SerialNumberService.ts": 2,
     "src/services/SupplierPriceService.ts": 2,
-    "src/modules/accounting/hooks/useInvoices.ts": 2,
+    "src/services/WarehouseLayoutService.ts": 2,
     "src/modules/accounting/hooks/usePayments.ts": 2,
     "src/stores/productionStore.ts": 2,
     "src/services/AccountBalanceService.ts": 1,
     "src/services/AssetService.ts": 1,
     "src/services/AttendanceService.ts": 1,
-    "src/services/CustomerInvoiceService.ts": 1,
     "src/services/DocumentChainService.ts": 1,
     "src/services/FxRateService.ts": 1,
     "src/services/InvoiceService.ts": 1,
@@ -35,6 +33,7 @@
     "src/modules/accounting/hooks/useCreditNotes.ts": 1,
     "src/modules/accounting/hooks/useCustomerInvoices.ts": 1,
     "src/modules/accounting/hooks/useFiscalPeriods.ts": 1,
+    "src/modules/accounting/hooks/useInvoices.ts": 1,
     "src/modules/sales/hooks/usePriceLists.ts": 1
   }
 }

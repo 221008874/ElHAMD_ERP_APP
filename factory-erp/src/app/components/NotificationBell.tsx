@@ -158,7 +158,7 @@ export function NotificationBell() {
         ref={triggerRef}
         type="button"
         onClick={() => setOpen(!open)}
-        className="relative inline-flex h-10 w-10 items-center justify-center rounded-md text-foreground hover:bg-accent hover:text-accent-foreground"
+        className="relative inline-flex h-10 w-10 items-center justify-center rounded-warm text-light-on-surface transition-colors hover:bg-light-surface-container hover:text-light-primary dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high dark:hover:text-dark-primary"
         aria-label={t('nav.notifications')}
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -182,15 +182,15 @@ export function NotificationBell() {
           aria-label={t('settings.notifications.title')}
           // `w-[min(20rem,calc(100vw-2rem))]` (audit A10): a fixed `w-80`
           // overflowed a 320px viewport by ~24px.
-          className="absolute end-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-lg border bg-background shadow-lg"
+          className="absolute end-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-warm-lg border border-light-outline-variant bg-light-surface-container-lowest font-warm-body shadow-lg dark:border-dark-outline-variant dark:bg-dark-surface-container"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
-            <span className="text-sm font-semibold">{t('settings.notifications.title')}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant px-4 py-2 dark:border-dark-outline-variant">
+            <span className="font-warm-headline text-warm-title-sm text-light-on-surface dark:text-dark-on-surface">{t('settings.notifications.title')}</span>
             {unreadCount > 0 && (
               <button
                 type="button"
                 onClick={handleMarkAllAsRead}
-                className="text-xs font-medium whitespace-nowrap text-primary hover:underline"
+                className="font-warm-label text-warm-label-sm whitespace-nowrap text-light-primary hover:underline dark:text-dark-primary"
               >
                 {t('settings.notifications.markAllRead')}
               </button>
@@ -205,17 +205,17 @@ export function NotificationBell() {
               // rendering "there are no logs" when the read was denied.
               loadFailed ? (
                 <div className="p-4 text-center">
-                  <p className="text-sm font-medium text-destructive">تعذّر تحميل الإشعارات</p>
+                  <p className="font-warm-label text-warm-label-sm text-light-error dark:text-dark-error">تعذّر تحميل الإشعارات</p>
                   <button
                     type="button"
                     onClick={() => { void fetchUnread(); void fetchRecent(); }}
-                    className="mt-2 text-xs font-medium whitespace-nowrap text-primary hover:underline"
+                    className="mt-2 whitespace-nowrap font-warm-label text-warm-label-sm text-light-primary hover:underline dark:text-dark-primary"
                   >
                     إعادة المحاولة
                   </button>
                 </div>
               ) : (
-                <div className="p-4 text-center text-sm text-muted-foreground">{t('settings.notifications.noNotifications')}</div>
+                <div className="p-4 text-center font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{t('settings.notifications.noNotifications')}</div>
               )
             ) : (
               notifications.map((n) => (
@@ -231,12 +231,12 @@ export function NotificationBell() {
                     setOpen(false);
                     if (n.link) navigate(n.link);
                   }}
-                  className={`flex w-full items-start gap-3 border-b px-4 py-3 text-start transition-colors last:border-b-0 hover:bg-accent ${n.isRead ? '' : 'bg-muted/30'}`}
+                  className={`flex w-full items-start gap-3 border-b border-light-outline-variant px-4 py-3 text-start transition-colors last:border-b-0 hover:bg-light-surface-container dark:border-dark-outline-variant dark:hover:bg-dark-surface-container-high ${n.isRead ? '' : 'bg-light-primary/5 dark:bg-dark-primary/10'}`}
                 >
-                  <span className={`mt-1 h-2 w-2 flex-shrink-0 rounded-full ${n.isRead ? 'bg-muted' : 'bg-primary'}`} />
+                  <span className={`mt-1 h-2 w-2 flex-shrink-0 rounded-full ${n.isRead ? 'bg-light-outline-variant dark:bg-dark-outline-variant' : 'bg-light-primary dark:bg-dark-primary'}`} />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium">{n.title}</span>
-                    <span className="line-clamp-2 block text-xs text-muted-foreground" title={n.message}>
+                    <span className="block font-warm-label text-warm-label-sm text-light-on-surface dark:text-dark-on-surface">{n.title}</span>
+                    <span className="line-clamp-2 block font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={n.message}>
                       {n.message}
                     </span>
                   </span>
@@ -252,7 +252,7 @@ export function NotificationBell() {
                   closePanel();
                   navigate('/settings/notifications');
                 }}
-                className="w-full whitespace-nowrap text-center text-sm font-medium text-primary hover:underline"
+                className="w-full whitespace-nowrap text-center font-warm-label text-warm-label-sm text-light-primary hover:underline dark:text-dark-primary"
               >
                 {t('settings.notifications.viewAll')}
               </button>

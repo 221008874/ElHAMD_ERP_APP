@@ -547,6 +547,73 @@ describe('PaymentService.postPayment — atomic posting', () => {
     expect(getPayment().status).toBe('posted');
   });
 
+  it('books the realized FX gain when a foreign invoice is settled at a lower rate than it was posted at', async () => {
+    // Invoice carried at 2.0 base/unit (AP 200); the payment is at 1.5
+    // (cash 150). The 50 difference is a realized gain, not a silent AP drift.
+    seedAccount('acc-fx', '7100', 'Exchange Gain/Loss');
+    seedSettings({ defaultExchangeGainLossAccountId: 'acc-fx' });
+    seedPayment({
+      currency: 'USD', exchangeRate: 1.5, amount: 100, baseAmount: 150,
+      allocations: [{ invoiceId: 'inv-1', invoiceNumber: 'INV-1', amountAllocated: 100 }],
+      totalAllocated: 100,
+    });
+    seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 0, status: 'posted' });
+    mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]!['inv-1']!.exchangeRate = 2.0;
+
+    await service.postPayment('py-1', 'user-1', 'user@test.com');
+
+    const lines = postedPaymentEntries()[0]!.lines as Array<{ accountId: string; debit: number; credit: number }>;
+    expect(lines.find((l) => l.accountId === 'acc-ap')!.debit).toBe(200);
+    expect(lines.find((l) => l.accountId === 'acc-bank')!.credit).toBe(150);
+    const fx = lines.find((l) => l.accountId === 'acc-fx')!;
+    expect(fx.credit).toBe(50);
+    expect(fx.debit).toBe(0);
+    const je = postedPaymentEntries()[0]!;
+    expect(je.totalDebit).toBe(je.totalCredit);
+  });
+
+  it('books a realized FX LOSS on the receivable side when the invoice rate is above the receipt rate', async () => {
+    seedAccount('acc-fx', '7100', 'Exchange Gain/Loss');
+    seedSettings({ defaultExchangeGainLossAccountId: 'acc-fx' });
+    seedPayment({
+      direction: 'receivable', counterpartyType: 'customer', counterpartyName: 'Customer',
+      method: 'cash', accountId: 'acc-cash', accountCode: 'CASH', accountName: 'Cash',
+      currency: 'USD', exchangeRate: 1.5, amount: 100, baseAmount: 150,
+      allocations: [{ invoiceId: 'cinv-1', invoiceNumber: 'CINV-1', amountAllocated: 100 }],
+      totalAllocated: 100,
+    });
+    seedInvoice(COLLECTIONS.CUSTOMER_INVOICES, 'cinv-1', { total: 100, paidAmount: 0, status: 'posted' });
+    mockStore.data[COLLECTIONS.CUSTOMER_INVOICES]!['cinv-1']!.exchangeRate = 2.0;
+
+    await service.postPayment('py-1', 'user-1', 'user@test.com');
+
+    const lines = postedPaymentEntries()[0]!.lines as Array<{ accountId: string; debit: number; credit: number }>;
+    expect(lines.find((l) => l.accountId === 'acc-ar')!.credit).toBe(200);
+    expect(lines.find((l) => l.accountId === 'acc-cash')!.debit).toBe(150);
+    // Receivable carried 200 but only 150 cash arrived -> 50 loss (debit FX).
+    const fx = lines.find((l) => l.accountId === 'acc-fx')!;
+    expect(fx.debit).toBe(50);
+    expect(fx.credit).toBe(0);
+  });
+
+  it('refuses to settle at a different rate when no exchange gain/loss account is configured', async () => {
+    seedPayment({
+      currency: 'USD', exchangeRate: 1.5, amount: 100, baseAmount: 150,
+      allocations: [{ invoiceId: 'inv-1', invoiceNumber: 'INV-1', amountAllocated: 100 }],
+      totalAllocated: 100,
+    });
+    seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 0, status: 'posted' });
+    mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]!['inv-1']!.exchangeRate = 2.0;
+
+    await expect(service.postPayment('py-1', 'user-1', 'user@test.com'))
+      .rejects.toThrow(/Exchange gain\/loss account is not configured/);
+
+    // Nothing committed.
+    expect(getPayment().status).toBe('draft');
+    expect(postedPaymentEntries().length).toBe(0);
+    expect(getInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1').paidAmount).toBe(0);
+  });
+
   it('G10: PAYMENT_POSTED audits carry before/after snapshots incl. per-invoice changes', async () => {
     seedPayment();
     seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 0, status: 'posted' });

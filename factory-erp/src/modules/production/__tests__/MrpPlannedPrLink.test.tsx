@@ -63,6 +63,7 @@ vi.mock('../hooks/useMrp', () => {
     useApprovePlannedOrder: mutation,
     useCancelPlannedOrder: mutation,
     useConvertToRequisition: mutation,
+    useReleaseToProduction: mutation,
   };
 });
 

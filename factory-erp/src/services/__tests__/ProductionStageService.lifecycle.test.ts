@@ -136,6 +136,8 @@ function seedStage(id: string, overrides: Record<string, unknown> = {}) {
     quantityStarted: 0,
     quantityCompleted: 0,
     quantityScrapped: 0,
+    scheduledDate: mockTimestamp,
+    startedAt: mockTimestamp,
     createdAt: mockTimestamp,
     updatedAt: mockTimestamp,
     createdBy: 'user-1',
@@ -282,6 +284,14 @@ describe('completeStage', () => {
     expect(stageDoc('st-1').status).toBe('completed');
   });
 
+  it('allows completing BEFORE the scheduled date (finishing early is good)', async () => {
+    seedStage('st-1', { status: 'in_progress', quantityStarted: 5, scheduledDate: new Date('2099-01-01') });
+
+    await productionStageService.completeStage('st-1', 5);
+
+    expect(stageDoc('st-1').status).toBe('completed');
+  });
+
   it('still refuses a stage that is not in progress', async () => {
     seedStage('st-1', { status: 'pending' });
     await expect(productionStageService.completeStage('st-1', 1)).rejects.toThrow(/in-progress/);
@@ -388,5 +398,13 @@ describe('startStage', () => {
   it('rejects a negative started quantity', async () => {
     seedStage('st-1');
     await expect(productionStageService.startStage('st-1', 'user-1', 'User One', -1)).rejects.toThrow(/finite, non-negative/);
+  });
+
+  it('allows starting BEFORE the scheduled date (the plan is not a floor)', async () => {
+    seedStage('st-1', { scheduledDate: new Date('2099-01-01') });
+
+    await productionStageService.startStage('st-1', 'user-1', 'User One', 5);
+
+    expect(stageDoc('st-1').status).toBe('in_progress');
   });
 });

@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowLeft, TriangleAlert } from 'lucide-react';
 import { useAuthStore } from '../../../stores/authStore';
 import { useProcurementDashboard, usePurchaseOrderList, useGoodsReceiptList } from '../hooks/useProcurement';
 import { useNcrList, useInspectionList } from '../../quality/hooks/useQuality';
@@ -11,9 +13,16 @@ import {
   totalPutAwayRemaining,
 } from '../lib/dashboardAlerts';
 import { ProcurementSummaryCards } from '../components/ProcurementSummaryCards';
-import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
-import { useNavigate } from 'react-router-dom';
+
+/** Shared warm button shells (page-local, no shared component is changed). */
+const PRIMARY_BTN =
+  'inline-flex min-h-[44px] items-center justify-center gap-gutter-xs whitespace-nowrap rounded-warm bg-light-primary px-gutter-lg font-warm-label text-warm-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 focus-visible:ring-offset-light-surface dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary dark:focus-visible:ring-offset-dark-surface';
+const OUTLINE_BTN =
+  'inline-flex min-h-[44px] items-center justify-center gap-gutter-xs whitespace-nowrap rounded-warm border border-light-outline-variant px-gutter-lg font-warm-label text-warm-label-lg text-light-on-surface transition-colors hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 focus-visible:ring-offset-light-surface dark:border-dark-outline-variant dark:text-dark-on-surface dark:hover:bg-dark-surface-container dark:focus-visible:ring-dark-primary dark:focus-visible:ring-offset-dark-surface';
+
+const KPI_CARD =
+  'flex flex-col gap-2 rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg text-start dark:border-dark-outline-variant dark:bg-dark-surface-container-low';
 
 export default function ProcurementDashboardPage() {
   const { hasPermission } = useAuthStore();
@@ -21,13 +30,21 @@ export default function ProcurementDashboardPage() {
   const fmtCurrency = useFormatCurrency();
   const { data: summary, isLoading, error: summaryError, refetch: refetchSummary } = useProcurementDashboard();
   // DISPLAY ONLY: read-only sums over loaded POs (no service/logic change).
-  const { data: poData, isLoading: poLoading, error: poError } = usePurchaseOrderList({ pageSize: 200 });
+  const { data: poData, isLoading: poLoading, error: poError, refetch: refetchPOs } = usePurchaseOrderList({ pageSize: 200 });
   // DISPLAY ONLY: alert reads (list queries only — no mutation/service change).
   // GRs back both the NCR-blocked and the put-away cards (one shared read);
   // NCRs/inspections come from the existing quality list reads.
-  const { data: grData, isLoading: grLoading, error: grError } = useGoodsReceiptList({ pageSize: 200 });
-  const { data: ncrData, isLoading: ncrLoading, error: ncrError } = useNcrList({ limit: 200 });
-  const { data: inspectionData, isLoading: inspectionLoading, error: inspectionError } = useInspectionList({ limit: 200 });
+  const { data: grData, isLoading: grLoading, error: grError, refetch: refetchGRs } = useGoodsReceiptList({ pageSize: 200 });
+  const { data: ncrData, isLoading: ncrLoading, error: ncrError, refetch: refetchNcrs } = useNcrList({ limit: 200 });
+  const { data: inspectionData, isLoading: inspectionLoading, error: inspectionError, refetch: refetchInspections } = useInspectionList({ limit: 200 });
+
+  // Per-source failure flags: a card whose own read failed shows a placeholder,
+  // never a zero. (The banner still fires for ANY failed read.)
+  const summaryFailed = !!summaryError;
+  const poFailed = !!poError;
+  const grFailed = !!grError;
+  const ncrFailed = !!ncrError;
+  const inspectionFailed = !!inspectionError;
   // A failed read must never render as a measured zero: a manager would read
   // "nothing is overdue" / "no blocked receipts" when the data was never retrieved.
   const loadError = summaryError ?? poError ?? grError ?? ncrError ?? inspectionError ?? null;
@@ -59,143 +76,248 @@ export default function ProcurementDashboardPage() {
     };
   }, [grData?.data, ncrData, inspectionData]);
 
+  /** Retry every failed read, not only the summary (the banner covers all of them). */
+  const retry = () => {
+    if (summaryError) void refetchSummary();
+    if (poError) void refetchPOs();
+    if (grError) void refetchGRs();
+    if (ncrError) void refetchNcrs();
+    if (inspectionError) void refetchInspections();
+  };
+
+  /** `…` while loading or after a failure — never a fabricated number. */
+  const figure = (loading: boolean, failed: boolean, render: () => string | number) =>
+    loading || failed ? '…' : render();
+
+  const blockedFigures = alerts.blocked.slice(0, 2).map((gr) => gr.grNumber);
+
   return (
-    <EntityPageLayout
-      title="لوحة التحكم - المشتريات"
-      description="نظرة عامة على طلبات الشراء والأوامر والاستلامات"
-      actions={
-        canWrite && (
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={() => navigate('/procurement/requisitions')}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-            >
-              عرض الطلبات
+    <div className="stitch-warm flex flex-col gap-gutter-lg bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+      {/* Page header */}
+      <header className="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div className="min-w-0">
+          <h1 className="font-warm-headline text-warm-headline-lg text-light-on-surface dark:text-dark-on-surface">
+            ملخص المشتريات
+          </h1>
+          <p className="mt-gutter-xs font-warm-body text-warm-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            مؤشرات التوريد، والالتزامات المالية المفتوحة، وتنبيهات الجودة والتسكين
+          </p>
+        </div>
+        {canWrite && (
+          <div className="flex flex-wrap items-center gap-gutter-sm">
+            <button type="button" onClick={() => navigate('/procurement/requisitions')} className={PRIMARY_BTN}>
+              <span>عرض الطلبات</span>
             </button>
             {canApprove && (
-              <button
-                onClick={() => navigate('/procurement/purchase-orders')}
-                className="rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent"
-              >
-                عرض أوامر الشراء
+              <button type="button" onClick={() => navigate('/procurement/purchase-orders')} className={OUTLINE_BTN}>
+                <span>عرض أوامر الشراء</span>
               </button>
             )}
           </div>
-        )
-      }
-    >
-      <div className="space-y-6">
-        {loadError && (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm">
-            <span>
-              تعذّر تحميل بيانات لوحة المشتريات. الأرقام أدناه غير محدّثة ولا تعبّر عن
-              حالة أوامر الشراء الفعلية.
-            </span>
-            <button
-              type="button"
-              onClick={() => void refetchSummary()}
-              className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-accent"
-            >
-              إعادة المحاولة
-            </button>
-          </div>
         )}
-        <ProcurementSummaryCards summary={summary} isLoading={isLoading} />
-        {/*
-          `grid-cols-1 sm:grid-cols-3` for THREE cards (audit B34/B35/B59).
-          - `grid-cols-2` at 320px gave 69px tracks, so a `text-2xl`
-            `fmtCurrency(1234567.89)` (~150px) ran straight through the card border.
-          - `sm:grid-cols-3` was ALSO wrong for three cards: it left the third one
-            alone on row 2 with two empty slots beside it. Three columns divides
-            three cards evenly, so the single-row `sm` layout is the correct one
-            and no content had to be added to make it work.
-          The figures themselves drop to `text-xl` below `sm` and carry
-          `tabular-nums break-words` so digits line up and never overflow.
-        */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      </header>
+
+      {/* Error banner: never fake zeros */}
+      {loadError && (
+        <section
+          role="alert"
+          className="flex flex-col items-start justify-between gap-gutter-md rounded-warm-md border border-light-error bg-light-error-container/35 p-gutter-lg sm:flex-row sm:items-center dark:border-dark-error dark:bg-dark-error-container/35"
+        >
+          <div className="flex items-start gap-gutter-md">
+            <TriangleAlert className="h-7 w-7 shrink-0 text-light-error dark:text-dark-error" aria-hidden />
+            <div className="min-w-0">
+              <h2 className="font-warm-headline text-warm-title-md text-light-error dark:text-dark-error">
+                تعذّر تحميل مؤشرات المشتريات
+              </h2>
+              <p className="mt-1 font-warm-body text-warm-body-md text-light-on-surface dark:text-dark-on-surface">
+                فشل الاتصال بخدمة بيانات المشتريات. لم يتم عرض أرقام تقديرية أو أصفار مؤقتة حفاظاً على دقة البيانات.
+              </p>
+            </div>
+          </div>
           <button
             type="button"
-            onClick={() => navigate('/procurement/purchase-orders')}
-            title="إجمالي قيمة أوامر الشراء المفتوحة (معتمدة/مرسلة/مستلمة جزئياً)"
-            className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:bg-accent"
+            onClick={retry}
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-warm bg-light-error px-gutter-lg font-warm-label text-warm-label-md text-light-on-error transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error focus-visible:ring-offset-2 dark:bg-dark-error dark:text-dark-on-error dark:focus-visible:ring-dark-error"
           >
-            <p className="text-sm text-muted-foreground">قيمة الأوامر المفتوحة</p>
-            <p className="mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl text-emerald-700 dark:text-emerald-400">
-              {poLoading || loadError ? '…' : fmtCurrency(amounts.openValue)}
-            </p>
+            إعادة المحاولة
           </button>
+        </section>
+      )}
+
+      {/* 4 summary cards (requisitions / approvals / purchase orders / receipts) */}
+      <ProcurementSummaryCards summary={summary} isLoading={isLoading} hasError={summaryFailed} />
+
+      {/* 3 money KPIs */}
+      <section aria-label="المؤشرات المالية للمشتريات" className="grid grid-cols-1 gap-gutter-md md:grid-cols-3">
+        <button
+          type="button"
+          onClick={() => navigate('/procurement/purchase-orders')}
+          title="إجمالي قيمة أوامر الشراء المفتوحة (معتمدة/مرسلة/مستلمة جزئياً)"
+          className={`${KPI_CARD} text-light-on-surface transition-colors hover:border-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:text-dark-on-surface dark:hover:border-dark-primary dark:focus-visible:ring-dark-primary`}
+        >
+          <span className="font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            قيمة الأوامر المفتوحة
+          </span>
+          <span className="break-words font-warm-mono text-warm-headline-md font-semibold tabular-nums text-light-on-surface dark:text-dark-on-surface" dir="ltr">
+            {figure(poLoading, poFailed, () => fmtCurrency(amounts.openValue))}
+          </span>
+          <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            {poFailed
+              ? 'تعذّر تحميل القيمة'
+              : 'أوامر شراء مفتوحة (معتمدة/مرسلة/مستلمة جزئياً)'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/procurement/purchase-orders')}
+          title="أوامر مفتوحة تجاوزت تاريخ التسليم المتوقع"
+          className={`${KPI_CARD} text-light-on-surface transition-colors hover:border-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:text-dark-on-surface dark:hover:border-dark-primary dark:focus-visible:ring-dark-primary`}
+        >
+          <span className="font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            أوامر متأخرة التسليم
+          </span>
+          <span className="break-words font-warm-mono text-warm-headline-md font-semibold tabular-nums text-light-error dark:text-dark-error" dir="ltr">
+            {figure(poLoading, poFailed, () => amounts.overdueCount)}
+          </span>
+          <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            {poFailed ? 'تعذّر تحميل العدد' : 'أوامر مفتوحة تجاوزت تاريخ التسليم المتوقع'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/procurement/purchase-orders')}
+          title="قيمة الأوامر المتأخرة"
+          className={`${KPI_CARD} text-light-on-surface transition-colors hover:border-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:text-dark-on-surface dark:hover:border-dark-primary dark:focus-visible:ring-dark-primary`}
+        >
+          <span className="font-warm-label text-warm-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            قيمة المتأخرات
+          </span>
+          <span className="break-words font-warm-mono text-warm-headline-md font-semibold tabular-nums text-light-warning dark:text-dark-warning" dir="ltr">
+            {figure(poLoading, poFailed, () => fmtCurrency(amounts.overdueValue))}
+          </span>
+          <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            {poFailed ? 'تعذّر تحميل القيمة' : 'إجمالي قيمة الأوامر المتأخرة'}
+          </span>
+        </button>
+      </section>
+
+      {/* Quality & put-away alerts */}
+      <section aria-label="تنبيهات الجودة والتسكين" className="flex flex-col gap-gutter-md">
+        <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <h2 className="font-warm-headline text-warm-title-lg text-light-on-surface dark:text-dark-on-surface">
+            تنبيهات الجودة والتسكين
+          </h2>
           <button
             type="button"
-            onClick={() => navigate('/procurement/purchase-orders')}
-            title="أوامر مفتوحة تجاوزت تاريخ التسليم المتوقع"
-            className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:bg-accent"
+            onClick={() => navigate('/quality/ncrs')}
+            className="inline-flex min-h-[44px] items-center gap-gutter-xs rounded-warm px-gutter-sm font-warm-label text-warm-label-md text-light-primary transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:text-dark-primary dark:focus-visible:ring-dark-primary"
           >
-            <p className="text-sm text-muted-foreground">أوامر متأخرة التسليم</p>
-            <p className="mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl text-red-600 dark:text-red-400">
-              {poLoading || loadError ? '…' : amounts.overdueCount}
-            </p>
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/procurement/purchase-orders')}
-            title="قيمة الأوامر المتأخرة"
-            className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:bg-accent"
-          >
-            <p className="text-sm text-muted-foreground">قيمة المتأخرات</p>
-            <p className="mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl text-amber-700 dark:text-amber-400">
-              {poLoading || loadError ? '…' : fmtCurrency(amounts.overdueValue)}
-            </p>
+            <span>عرض سجل الجودة</span>
+            <ArrowLeft className="h-4 w-4" aria-hidden />
           </button>
         </div>
-        <div className="space-y-3">
-          <h3 className="text-sm font-semibold">تنبيهات الجودة والتسكين</h3>
-          {/* Same three-cards / three-columns rebalancing as the row above. */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+
+        <div className="grid grid-cols-1 gap-gutter-md md:grid-cols-3">
+          {/* NCR-blocked receipts */}
+          <div className="flex flex-col justify-between gap-gutter-md rounded-warm-md border border-light-error/50 bg-light-error-container/25 p-gutter-lg dark:border-dark-error/50 dark:bg-dark-error-container/25">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-warm-label text-warm-label-md text-light-error dark:text-dark-error">
+                  استلامات محجوبة بتقرير عدم مطابقة
+                </div>
+                <div className="mt-1 font-warm-mono text-warm-headline-md font-semibold tabular-nums text-light-on-surface dark:text-dark-on-surface" dir="ltr">
+                  {figure(grLoading || ncrLoading, grFailed || ncrFailed, () => alerts.blocked.length)}
+                </div>
+              </div>
+            </div>
+            <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {grFailed || ncrFailed
+                ? 'تعذّر تحميل الاستلامات أو تقارير عدم المطابقة.'
+                : blockedFigures.length > 0
+                  ? <>استلامات مرحّلة عليها تقارير مفتوحة — منها {blockedFigures.map((n, i) => (
+                      <span key={n}>
+                        {i > 0 && ' و '}
+                        <span className="font-warm-mono" dir="ltr">{n}</span>
+                      </span>
+                    ))}.</>
+                  : 'لا توجد استلامات محجوبة بتقارير عدم مطابقة مفتوحة.'}
+            </p>
             <button
               type="button"
               onClick={() => navigate('/procurement/goods-receipts')}
-              title="استلامات مرحّلة عليها تقارير عدم مطابقة مفتوحة — تحتاج تصرفاً (إرجاع للمورد / معالجة). القائمة تعرض شارة عدم مطابقة لكل استلام."
-              className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:bg-accent"
+              title="القائمة تعرض شارة عدم مطابقة لكل استلام محجوب."
+              className="inline-flex min-h-[44px] items-center gap-gutter-xs self-start rounded-warm font-warm-label text-warm-label-sm text-light-error transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error dark:text-dark-error dark:focus-visible:ring-dark-error"
             >
-              <p className="text-sm text-muted-foreground">استلامات محجوبة بتقرير عدم مطابقة</p>
-              <p className="mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl text-red-600 dark:text-red-400">
-                {grLoading || ncrLoading ? '…' : alerts.blocked.length}
-              </p>
+              <span>مراجعة الاستلامات</span>
+              <ArrowLeft className="h-4 w-4" aria-hidden />
             </button>
+          </div>
+
+          {/* Quality holds */}
+          <div className="flex flex-col justify-between gap-gutter-md rounded-warm-md border border-light-warning/50 bg-light-warning-container/25 p-gutter-lg dark:border-dark-warning/50 dark:bg-dark-warning-container/25">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-warm-label text-warm-label-md text-light-warning dark:text-dark-warning">فحوصات محتجزة</div>
+                <div className="mt-1 font-warm-mono text-warm-headline-md font-semibold tabular-nums text-light-on-surface dark:text-dark-on-surface" dir="ltr">
+                  {figure(inspectionLoading, inspectionFailed, () => alerts.holds.length)}
+                </div>
+              </div>
+            </div>
+            <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {inspectionFailed
+                ? 'تعذّر تحميل الفحوصات.'
+                : 'فحوصات مكتملة بنتيجة رفض أو مشروط، أو بكمية محتجزة قبل الإفراج المخزني.'}
+            </p>
             <button
               type="button"
               onClick={() => navigate('/quality/inspections')}
-              title="فحوصات مكتملة بنتيجة رفض أو مشروط، أو بكمية محتجزة."
-              className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:bg-accent"
+              className="inline-flex min-h-[44px] items-center gap-gutter-xs self-start rounded-warm font-warm-label text-warm-label-sm text-light-warning transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-warning dark:text-dark-warning dark:focus-visible:ring-dark-warning"
             >
-              <p className="text-sm text-muted-foreground">فحوصات محتجزة</p>
-              <p className="mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl text-amber-700 dark:text-amber-400">
-                {inspectionLoading ? '…' : alerts.holds.length}
-              </p>
+              <span>عرض الفحوصات</span>
+              <ArrowLeft className="h-4 w-4" aria-hidden />
             </button>
+          </div>
+
+          {/* Put-away remaining */}
+          <div className="flex flex-col justify-between gap-gutter-md rounded-warm-md border border-light-info/50 bg-light-info-container/25 p-gutter-lg dark:border-dark-info/50 dark:bg-dark-info-container/25">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-warm-label text-warm-label-md text-light-info dark:text-dark-info">باقي التسكين</div>
+                <div className="mt-1 font-warm-mono text-warm-headline-md font-semibold tabular-nums text-light-on-surface dark:text-dark-on-surface" dir="ltr">
+                  {figure(grLoading, grFailed, () => alerts.shortfalls.length)}
+                </div>
+              </div>
+            </div>
+            <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {grFailed
+                ? 'تعذّر تحميل الاستلامات.'
+                : alerts.shortfalls.length > 0
+                  ? <>وحدات متبقية غير مُسكّنة: <span className="font-warm-mono" dir="ltr">{alerts.shortfallUnits}</span> في <span className="font-warm-mono" dir="ltr">{alerts.shortfalls.length}</span> استلام.</>
+                  : 'كل الاستلامات المرحّلة تم تسكينها.'}
+            </p>
             <button
               type="button"
               onClick={() => navigate('/procurement/goods-receipts')}
-              title="استلامات مرحّلة لم يُستكمل تسكين أصنافها في البنات (الكمية المستلمة ناقص المُسكّن)."
-              className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:bg-accent"
+              className="inline-flex min-h-[44px] items-center gap-gutter-xs self-start rounded-warm font-warm-label text-warm-label-sm text-light-info transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-info dark:text-dark-info dark:focus-visible:ring-dark-info"
             >
-              <p className="text-sm text-muted-foreground">باقي التسكين</p>
-              <p className="mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl text-blue-700 dark:text-blue-400">
-                {grLoading ? '…' : alerts.shortfalls.length}
-              </p>
-              {!grLoading && alerts.shortfalls.length > 0 && (
-                <p className="mt-1 text-xs text-muted-foreground">وحدات متبقية: {alerts.shortfallUnits}</p>
-              )}
+              <span>متابعة التسكين</span>
+              <ArrowLeft className="h-4 w-4" aria-hidden />
             </button>
           </div>
-          <p className="text-xs text-muted-foreground">
-            بطاقة التأخير الرابعة (أوامر متأخرة التسليم) معروضة أعلاه ضمن بطاقات القيم.
+        </div>
+
+        {/* Existing honesty notes, restyled (kept, not deleted). */}
+        <div className="flex flex-col gap-1 rounded-warm-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+          <p className="flex items-start gap-2 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <span>بطاقة التأخير الرابعة (أوامر متأخرة التسليم) معروضة أعلاه ضمن بطاقات القيم.</span>
           </p>
-          <p className="text-xs text-muted-foreground">
-            الأعداد والقيم محسوبة من أحدث 200 سجل محمّل — افتح القوائم للأرقام الكاملة.
+          <p className="flex items-start gap-2 font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <span>الأعداد والقيم محسوبة من أحدث 200 سجل محمّل — افتح القوائم للأرقام الكاملة.</span>
           </p>
         </div>
-      </div>
-    </EntityPageLayout>
+      </section>
+    </div>
   );
 }

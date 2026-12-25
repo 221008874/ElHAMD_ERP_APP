@@ -177,9 +177,9 @@ describe('isPermanentKpiError', () => {
 });
 
 /**
- * The module tiles used to derive their glyph from `label.charAt(0)`. Every
- * label is Arabic, so every one of them started with the letter alef and all 11
- * cards rendered an identical mark.
+ * Module cards are text-only now: the coloured glyph tiles that used to sit on
+ * them (and once rendered one identical alef for all 11 cards) were removed as
+ * decorative clutter, so the label + description are the whole card.
  */
 describe('DashboardPage module tiles (D14, D15, D16)', () => {
   afterEach(() => {
@@ -197,26 +197,6 @@ describe('DashboardPage module tiles (D14, D15, D16)', () => {
     };
     return renderPage();
   }
-
-  function marks(container: HTMLElement): string[] {
-    return Array.from(
-      container.querySelectorAll('.h-11.w-11 > span[aria-hidden="true"]'),
-    ).map((s) => s.textContent ?? '');
-  }
-
-  test('every module tile shows a distinct mark', () => {
-    const { container } = renderLoaded();
-    const found = marks(container);
-    expect(found.length).toBeGreaterThan(5);
-    expect(new Set(found).size).toBe(found.length);
-  });
-
-  test('no tile mark is the bare first letter of an Arabic label', () => {
-    const { container } = renderLoaded();
-    for (const mark of marks(container)) {
-      expect(mark).not.toBe('ا');
-    }
-  });
 
   test('module descriptions are clamped to two lines and keep a title', () => {
     const { container } = renderLoaded();
@@ -236,7 +216,8 @@ describe('DashboardPage module tiles (D14, D15, D16)', () => {
 
     const h1 = screen.getByRole('heading', { level: 1 });
     const h1Cls = (h1.getAttribute('class') ?? '').split(/\s+/);
-    expect(h1Cls).toEqual(expect.arrayContaining(['text-2xl', 'sm:text-3xl']));
+    // The warm type scale: the heading still steps down below `sm`.
+    expect(h1Cls).toEqual(expect.arrayContaining(['text-warm-headline-md', 'sm:text-warm-headline-lg']));
     expect(h1Cls).not.toContain('tracking-tight');
   });
 

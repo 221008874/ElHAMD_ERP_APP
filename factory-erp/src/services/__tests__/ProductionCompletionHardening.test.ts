@@ -163,6 +163,7 @@ vi.mock('../AccountingEventHandler', () => ({
 }));
 
 const { ProductionService } = await import('../ProductionService');
+const { materialCostingService } = await import('../MaterialCostingService');
 const { productionStageService } = await import('../ProductionStageService');
 const { fiscalPeriodService } = await import('../FiscalPeriodService');
 
@@ -178,6 +179,13 @@ function seedOrder(overrides: Record<string, unknown> = {}) {
 }
 
 function seedBase() {
+  // A2-iii′: the unit guard compares each BOM line's `unit` against the unit its
+  // component is STOCKED in, which it reads from the component's product master.
+  // This component is stocked in 'pcs' — matching the BOM line below — so the
+  // guard is satisfied and these tests exercise their own subject, not the guard.
+  mockStore.data[COLLECTIONS.PRODUCTS] = {
+    'prod-rm': { id: 'prod-rm', code: 'RM', name: 'Raw', unit: 'pcs', costPrice: 5, unitPrice: 10, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
   mockStore.data[COLLECTIONS.BOMS] = {
     'bom-1': {
       id: 'bom-1', productId: 'prod-fg', name: 'BOM', version: '1', status: 'active',
@@ -416,10 +424,176 @@ describe('production completion hardening', () => {
       expect(progress.progressPercent).toBe(50);
     });
 
-    it('reports zero progress for an order with no stages', async () => {
-      const progress = await productionStageService.getOrderProgress('order-1');
-      expect(progress.totalStages).toBe(0);
-      expect(progress.progressPercent).toBe(0);
+it('reports zero progress for an order with no stages', async () => {
+        const progress = await productionStageService.getOrderProgress('order-1');
+        expect(progress.totalStages).toBe(0);
+        expect(progress.progressPercent).toBe(0);
+      });
     });
+  });
+
+/**
+ * A2-iii′ — the BOM unit guard (`MaterialCostingService.assertBomUnitsResolvable`).
+ *
+ * A GUARD, NOT NORMALIZATION. `BomItem.quantity` is consumed raw into
+ * `stock_levels`, and no unit of record is declared anywhere in the schema, so a
+ * BOM line whose unit cannot be shown to match its component's stock unit is
+ * REFUSED rather than silently mis-scaled (the kg->g case is 1000x, and it is
+ * invisible because consumption and costing read the same wrong number). True
+ * normalization is A2-i — a declared unit of record plus a stock backfill — and
+ * is deliberately not attempted here.
+ *
+ * The invariant under test: never silently interpret a BOM quantity in an
+ * unknown stock unit.
+ */
+describe('A2-iii′ BOM unit guard', () => {
+  let service: InstanceType<typeof ProductionService>;
+
+  beforeEach(() => {
+    mockStore.data = {};
+    mockStore.docCounter = 0;
+    vi.clearAllMocks();
+    seedBase();
+    service = new ProductionService();
+  });
+
+  /** Rewrite the seeded BOM's single component line, keeping the BOM id. */
+  function setComponent(overrides: Record<string, unknown>) {
+    const bom = mockStore.data[COLLECTIONS.BOMS]!['bom-1'] as Record<string, any>;
+    bom.items = [{ ...bom.items[0], ...overrides }];
+  }
+
+  /** Rewrite the component's product master (i.e. what unit it is stocked in). */
+  function setStockMaster(overrides: Record<string, unknown>) {
+    const col = COLLECTIONS.PRODUCTS;
+    mockStore.data[col]!['prod-rm'] = { ...(mockStore.data[col]!['prod-rm'] as object), ...overrides };
+  }
+
+  const stockQty = () => (mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-rm'] as Record<string, any>).quantity;
+  const orderStatus = () => (mockStore.data[COLLECTIONS.PRODUCTION_ORDERS]!['order-1'] as Record<string, any>).status;
+  const auditCount = () => Object.keys(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {}).length;
+
+  it('1. completes normally when the BOM line unit matches the component stock unit', async () => {
+    stage('stage-1');
+    // seeded: BOM line unit 'pcs', product stocked in 'pcs' -> factor 1, no change.
+    await service.completeProduction('order-1', 10, 'wh-1');
+    expect(orderStatus()).toBe('completed');
+  });
+
+  it('2. refuses when the BOM line unit differs from the component stock unit with no declared conversion', async () => {
+    stage('stage-1');
+    // Authored in kg, stocked in pcs, and the product master declares NO
+    // conversion — the factor is unknowable, so the draw is refused rather
+    // than mis-scaled.
+    setComponent({ unit: 'kg' });
+    await expect(service.completeProduction('order-1', 10, 'wh-1'))
+      .rejects.toThrow(/no UOM conversion is declared/);
+  });
+
+  it('3. names the BOM, the component, the BOM unit and the stock unit so it is actionable', async () => {
+    stage('stage-1');
+    setComponent({ unit: 'kg' });
+    const err = await service.completeProduction('order-1', 10, 'wh-1').then(() => null, (e: Error) => e);
+    expect(err).toBeInstanceOf(Error);
+    const msg = err!.message;
+    expect(msg).toContain('BOM');        // which BOM, by name
+    expect(msg).toContain('version 1');  // and which version
+    expect(msg).toContain('Raw');        // which component, by name
+    expect(msg).toContain('prod-rm');    // and by id
+    expect(msg).toContain("'kg'");       // the unit the BOM line is authored in
+    expect(msg).toContain("'pcs'");      // the unit the component is actually stocked in
+    expect(msg).toContain('base unit');   // and the resolved base unit
+  });
+
+  it('4. writes nothing at all when it refuses (no stock, order, journal or audit change)', async () => {
+    stage('stage-1');
+    setComponent({ unit: 'kg' });
+    const qtyBefore = stockQty();
+    const statusBefore = orderStatus();
+
+    await expect(service.completeProduction('order-1', 10, 'wh-1')).rejects.toThrow();
+
+    expect(stockQty()).toBe(qtyBefore);       // no stock movement
+    expect(orderStatus()).toBe(statusBefore); // no order transition
+    expect(journalEntries()).toHaveLength(0);  // no journal entry
+    expect(auditCount()).toBe(0);             // no audit trail
+  });
+
+  it('5. a declared uomConversion buys a pass and the draw is scaled by its factor', async () => {
+    stage('stage-1');
+    // The component is stocked in kg; the BOM line is authored in grams —
+    // a legitimate recipe unit. The master declares g -> kg (0.001), so the
+    // factor is knowable and completion scales the draw instead of refusing:
+    // 2 g x 10 produced x 0.001 = 0.02 kg, leaving 499.98 kg in stock.
+    setStockMaster({ unit: 'kg', baseUnit: 'kg', uomConversions: [{ fromUnit: 'g', factor: 0.001 }] });
+    setComponent({ unit: 'g', quantity: 2 });
+
+    await service.completeProduction('order-1', 10, 'wh-1');
+
+    expect(orderStatus()).toBe('completed');
+    expect(stockQty()).toBeCloseTo(499.98, 6);
+  });
+
+  it('converts each mixed-unit BOM line separately before aggregating stock consumption', async () => {
+    stage('stage-1');
+    setStockMaster({ unit: 'g', baseUnit: 'kg' });
+    const bom = mockStore.data[COLLECTIONS.BOMS]!['bom-1'] as Record<string, any>;
+    const item = bom.items[0];
+    bom.items = [
+      { ...item, unit: 'kg', quantity: 1, unitCost: 5 },
+      { ...item, unit: 'g', quantity: 500, unitCost: 0.01 },
+    ];
+
+    await service.completeProduction('order-1', 10, 'wh-1');
+
+    expect(stockQty()).toBeCloseTo(485, 9);
+    expect(orderStatus()).toBe('completed');
+  });
+
+  it('5b. an unknown unit with no conversion still refuses — no completion, no stock change', async () => {
+    stage('stage-1');
+    setStockMaster({ unit: 'pcs', baseUnit: 'pcs', uomConversions: [{ fromUnit: 'kg', factor: 0.001 }] });
+    setComponent({ unit: 'bbl' }); // a unit with NO declared conversion on the master
+    const qtyBefore = stockQty();
+
+    await expect(service.completeProduction('order-1', 10, 'wh-1'))
+      .rejects.toThrow(/no UOM conversion is declared/);
+
+    expect(stockQty()).toBe(qtyBefore);
+    expect(orderStatus()).not.toBe('completed');
+  });
+
+  it('6. A1: quantity is exact, and rounding now happens ONLY on currency', async () => {
+    // 0.005 x 13 produced = 0.065 EXACTLY.
+    //
+    // Under the old rule this rounded to 0.07 first, so the line consumed 0.07 kg
+    // and booked 86.42 — a 7.7% overstatement of a real quantity. Now the quantity
+    // is exact and only the MONETARY result is rounded, at the monetary boundary.
+    setComponent({ quantity: 0.005, unitCost: 1234.56, wastePercentage: 0 });
+
+    const result = await materialCostingService.computeMaterialCost('order-1', 13);
+
+    // Quantity: exact, no rounding.
+    expect(result.items[0]!.requiredQuantity).toBe(0.065);
+    // Currency: still 2dp, because that is money, not a quantity.
+    expect(result.items[0]!.totalCost).toBe(80.25);
+    expect(result.totalMaterialCost).toBe(80.25);
+  });
+
+  it('7. A1: a sub-gram real-corpus line now consumes and books instead of vanishing', async () => {
+    // 0.0018 kg is a REAL persisted BOM quantity (9 of 33 lines in the live corpus
+    // sit at 0.001-0.0021 kg). Under the old rule:
+    //   requiredQuantity = round2(0.0018 x 1) = 0    -> consumed NOTHING
+    //   totalCost        = round2(0 x 500)     = 0    -> booked NOTHING
+    // so the line was silently free while the factory physically issued the
+    // material. This is the defect the A.7b decision exists to close.
+    setComponent({ quantity: 0.0018, unitCost: 500, wastePercentage: 0 });
+
+    const result = await materialCostingService.computeMaterialCost('order-1', 1);
+
+    expect(result.items[0]!.requiredQuantity).toBe(0.0018); // NOT 0
+    expect(result.items[0]!.requiredQuantity).toBeGreaterThan(0);
+    expect(result.items[0]!.totalCost).toBe(0.9); // NOT 0.00
+    expect(result.totalMaterialCost).toBe(0.9);
   });
 });

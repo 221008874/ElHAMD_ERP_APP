@@ -74,13 +74,31 @@ export interface Employee extends Timestamps {
   department?: string;
   employmentType: EmploymentType;
   hireDate: Date;
-  endDate?: Date;
+  /** Nullable so the form can CLEAR it: `undefined` is dropped by the Firestore client. */
+  endDate?: Date | null;
   status: EmployeeStatus;
   salary: EmployeeSalary;
   /** Defaults to the base currency when absent. */
   currency?: string;
   /** Per-department payroll cost allocation (existing `cost_centers` collection). */
   costCenterId?: string;
+  /**
+   * The salary-expense account THIS employee's gross pay is charged to.
+   *
+   * Not a department, and not a setting. A factory books its direct labour
+   * against the manufacturing expense account while its administrative staff
+   * are an operating cost, so the payroll expense destination is a property of
+   * the individual, not of the company. A single global
+   * `defaultPayrollExpenseAccountId` cannot express that: one of the two groups
+   * is always mis-booked.
+   *
+   * It points at a real `accounts` document, so the chart of accounts stays the
+   * only place an account is defined. The employee form requires it and
+   * `EmployeesService` refuses anything that is not an active, postable leaf
+   * `expense` account, which means a posting to it can never silently land in a
+   * revenue, liability or group account.
+   */
+  payrollExpenseAccountId?: string;
   bankName?: string;
   iban?: string;
   notes?: string;
@@ -100,11 +118,13 @@ export interface EmployeeCreate {
   department?: string;
   employmentType: EmploymentType;
   hireDate: Date;
-  endDate?: Date;
+  endDate?: Date | null;
   status: EmployeeStatus;
   salary: EmployeeSalary;
   currency?: string;
   costCenterId?: string;
+  /** Required on the employee form: the account this employee's gross is charged to. */
+  payrollExpenseAccountId?: string;
   bankName?: string;
   iban?: string;
   notes?: string;
@@ -123,11 +143,13 @@ export interface EmployeeUpdate {
   department?: string;
   employmentType?: EmploymentType;
   hireDate?: Date;
-  endDate?: Date;
+  endDate?: Date | null;
   status?: EmployeeStatus;
   salary?: EmployeeSalary;
   currency?: string;
   costCenterId?: string;
+  /** Editable after creation — this is how existing staff get re-pointed. */
+  payrollExpenseAccountId?: string;
   bankName?: string;
   iban?: string;
   notes?: string;

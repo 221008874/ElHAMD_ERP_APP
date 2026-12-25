@@ -16,6 +16,22 @@ audit/*.json
 parallel-agent-*
 *.patch
 
+# Local build output: Vercel builds from source (`npm run build`), so shipping
+# the local dist/ only doubles the upload.
+dist/
+
+# Operational evidence and throwaway artefacts -- none of it is read by the
+# build. The `audit/` directory holds production dumps beyond the JSON files
+# already excluded above, and `backups/` holds full data exports.
+audit/
+backups/
+screens/
+test-results/
+playwright-report/
+.freebuff/
+.tmp-real-ui/
+*.log
+
 # Throwaway probe output.
 scripts/_probe.pdf
 

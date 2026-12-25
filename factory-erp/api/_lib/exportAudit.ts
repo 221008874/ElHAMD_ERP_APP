@@ -14,6 +14,9 @@ const MAX_ROW_COUNT = 1_000_000;
 const SHA256_RE = /^[a-f0-9]{64}$/;
 const REPORT_CODE_RE = /^[A-Za-z0-9_.:-]{1,100}$/;
 const TAX_ID_RE = /^[A-Za-z0-9-]{1,100}$/;
+/** Same alphabet the client mints (`EXP-YYYYMMDD-XXXXXX`); no path characters. */
+const EXPORT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const MAX_EXPORT_ID_LENGTH = 64;
 
 export interface ExportAuditRequest {
   reportName: string;
@@ -22,6 +25,12 @@ export interface ExportAuditRequest {
   rowCount: number;
   sha256: string;
   generatedAt: string;
+  /**
+   * The export id printed on the document (and encoded in its QR). Optional so
+   * a client deployed before the id was recorded keeps working; when present it
+   * is what a scanned document is looked up by.
+   */
+  exportId: string | null;
   companyName: string | null;
   companyTaxId: string | null;
 }
@@ -48,7 +57,7 @@ function optionalString(
 }
 
 export function parseExportAuditRequest(body: Record<string, unknown>): ExportAuditParseResult {
-  const { reportName, reportCode, exportFormat, rowCount, sha256, generatedAt, companyName, companyTaxId } = body;
+  const { reportName, reportCode, exportFormat, rowCount, sha256, generatedAt, exportId: rawExportId, companyName, companyTaxId } = body;
 
   if (typeof reportName !== 'string' || reportName.trim().length === 0) {
     return { ok: false, error: 'Missing required fields' };
@@ -78,6 +87,9 @@ export function parseExportAuditRequest(body: Record<string, unknown>): ExportAu
   const taxId = optionalString(companyTaxId, MAX_COMPANY_TAX_ID_LENGTH, (entry) => TAX_ID_RE.test(entry), 'company tax id');
   if (!taxId.ok) return { ok: false, error: taxId.error };
 
+  const exportId = optionalString(rawExportId, MAX_EXPORT_ID_LENGTH, (entry) => EXPORT_ID_RE.test(entry), 'export id');
+  if (!exportId.ok) return { ok: false, error: exportId.error };
+
   return {
     ok: true,
     value: {
@@ -87,6 +99,7 @@ export function parseExportAuditRequest(body: Record<string, unknown>): ExportAu
       rowCount,
       sha256,
       generatedAt,
+      exportId: exportId.value,
       companyName: name.value,
       companyTaxId: taxId.value,
     },
@@ -114,6 +127,9 @@ export async function writeExportAudit(
       rowCount: request.rowCount,
       sha256: request.sha256,
       generatedAt: request.generatedAt,
+      // Absent for legacy clients; the verification endpoint treats a missing
+      // id as "match by hash only" rather than as a mismatch.
+      ...(request.exportId ? { exportId: request.exportId } : {}),
       companyName: request.companyName,
       companyTaxId: request.companyTaxId,
     },

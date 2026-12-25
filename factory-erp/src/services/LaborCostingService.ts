@@ -120,7 +120,20 @@ export class LaborCostingService {
 
       const routingStep = routingStepMap.get(stage.stepNumber);
 
-      // Resolve time: actual time preferred, routing fallback
+      // Resolve time: actual time preferred, then the FROZEN planned time the
+      // stage was created with, then the live routing as a last resort.
+      //
+      // The frozen snapshot is the important one. `createProductionOrder` writes
+      // `plannedSetupTimeMinutes` / `plannedRunTimeMinutes` onto the stage at
+      // creation precisely so the order's cost basis cannot move under it — the
+      // same reason the order carries `bomSnapshot`. Reading the LIVE routing
+      // instead meant any edit to an active routing silently re-priced every
+      // in-flight order, including ones the operator had already approved against
+      // the standard cost they could see at the time.
+      //
+      // The live routing is still consulted for pre-snapshot stages (written
+      // before the snapshot existed), so those orders keep costing rather than
+      // silently dropping to zero.
       const actualSetup = stage.actualSetupTimeMinutes ?? 0;
       const actualRun = stage.actualRunTimeMinutes ?? 0;
       const actualTotal = actualSetup + actualRun;
@@ -133,12 +146,16 @@ export class LaborCostingService {
         setupMinutes = actualSetup;
         runMinutes = actualRun;
         timeSource = 'actual';
+      } else if (stage.plannedSetupTimeMinutes != null || stage.plannedRunTimeMinutes != null) {
+        setupMinutes = stage.plannedSetupTimeMinutes ?? 0;
+        runMinutes = stage.plannedRunTimeMinutes ?? 0;
+        timeSource = 'routing_fallback';
       } else if (routingStep) {
         setupMinutes = routingStep.setupTimeMinutes;
         runMinutes = routingStep.runTimeMinutes;
         timeSource = 'routing_fallback';
       } else {
-        // No actual time and no matching routing step — skip this stage
+        // No actual time, no snapshot and no matching routing step — skip.
         continue;
       }
 

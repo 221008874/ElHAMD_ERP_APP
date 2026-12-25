@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: factory-erp
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.24.0
+          cache: npm
+          cache-dependency-path: factory-erp/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: Dependency security audit
+        run: npm audit
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck app
+        run: npx tsc -b
+      - name: Typecheck Vercel functions
+        run: npm run typecheck:api
+      - name: Composite index coverage
+        run: node scripts/check-indexes.mjs
+      - name: Read-budget guard
+        run: node scripts/check-read-budget.mjs
+      - name: Read-scope guard
+        run: node scripts/check-read-scopes.mjs
+      - name: Currency-default guard
+        run: node scripts/check-currency-defaults.mjs
+      - name: Validation guards
+        run: node scripts/check-validation-guards.mjs
+      - name: Published read-budget census
+        run: node audit/static/generate-read-budget-doc.mjs --check
+      - name: Offline Firestore-I/O guard
+        run: npm run audit:offline
+      - name: Unit tests
+        run: npm run test:unit-only -- --maxWorkers=1
+      - name: Security and business rules on the Firestore emulator
+        env:
+          FACTORY_ERP_EMULATOR_PORT: 8081
+        run: npx --yes --package firebase-tools@15.22.1 firebase emulators:exec --project demo-factory-erp --only firestore "npm run test:emulator -- --maxWorkers=1"
+      - name: Build
+        run: npm run build
