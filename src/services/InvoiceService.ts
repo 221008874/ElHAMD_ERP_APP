@@ -112,6 +112,10 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     super(COLLECTIONS.SUPPLIER_INVOICES);
   }
 
+  override async create(_data: Partial<SupplierInvoice> & Record<string, unknown>): Promise<SupplierInvoice> {
+    throw new Error('InvoiceService.create() is disabled; use createInvoice()');
+  }
+
   static getInstance(): InvoiceService {
     if (!InvoiceService.instance) {
       InvoiceService.instance = new InvoiceService();

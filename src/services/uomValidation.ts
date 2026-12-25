@@ -8,7 +8,7 @@
  * testable without standing up Firestore.
  *
  * `UomService.tryFactorToBase` resolves a unit as:
- *   1. the product's `unit` or `baseUnit`  → factor 1
+ *   1. the product's stock unit (`baseUnit`, defaulting to `unit`) → factor 1
  *   2. the FIRST `uomConversions` entry whose `fromUnit` matches
  *   3. a canonical physical ratio (kg↔g, …) when the two units share a family
  *
@@ -29,11 +29,8 @@ export interface UomCoherenceInput {
 }
 
 export function assertUomCoherent(data: UomCoherenceInput): void {
-  const stockUnits = new Set(
-    [data.unit, data.baseUnit]
-      .filter((u): u is string => typeof u === 'string' && u.trim() !== '')
-      .map((u) => u.trim().toLowerCase()),
-  );
+  const base = typeof data.baseUnit === 'string' && data.baseUnit.trim() ? data.baseUnit : data.unit;
+  const stockUnits = new Set(typeof base === 'string' ? [base.trim().toLowerCase()] : []);
   const conversions = Array.isArray(data.uomConversions) ? data.uomConversions : [];
   const seen = new Set<string>();
 

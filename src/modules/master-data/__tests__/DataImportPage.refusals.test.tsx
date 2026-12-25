@@ -13,6 +13,7 @@ import type { ImportPreview } from '../../../services/ImportService';
 
 const previewImport = vi.hoisted(() => vi.fn());
 const runImport = vi.hoisted(() => vi.fn());
+const authPermissions = vi.hoisted(() => ({ hasPermission: vi.fn(() => true) }));
 
 vi.mock('../../../services/ImportService', () => ({
   importTargets: () => [
@@ -35,7 +36,7 @@ vi.mock('../../../lib/importWorkbook', () => ({
 vi.mock('../../../lib/document/exportDocument', () => ({ downloadBlob: vi.fn() }));
 
 vi.mock('../../../stores/authStore', () => ({
-  useAuthStore: () => ({ user: { id: 'u1', email: 'u@test.com' }, hasPermission: () => true }),
+  useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { id: 'u1', email: 'u@test.com' }, hasPermission: authPermissions.hasPermission }),
 }));
 
 vi.mock('../../../components/feedback/toast/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
@@ -69,6 +70,7 @@ async function pasteAndPreview() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  authPermissions.hasPermission.mockReturnValue(true);
 });
 
 afterEach(() => {
@@ -93,6 +95,25 @@ describe('DataImportPage refusal reasons', () => {
     expect(screen.getByText(/خطأ: name: الاسم مطلوب/)).toBeInTheDocument();
     expect(screen.getByText(/مكرر: الكود موجود مسبقاً: PRD-1/)).toBeInTheDocument();
     expect(screen.getByText('لا يوجد صف قابل للاستيراد — صحّح الأسباب ثم أعد رفع الملف.')).toBeInTheDocument();
+  });
+
+  it('allows a reader to preview but not import records', async () => {
+    authPermissions.hasPermission.mockImplementation((permission: string) => permission.endsWith(':read'));
+    previewImport.mockResolvedValue(emptyPreview({ validCount: 1 }));
+    renderPage();
+    await pasteAndPreview();
+    const button = await screen.findByRole('button', { name: 'استيراد (1)' });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(runImport).not.toHaveBeenCalled();
+  });
+
+  it('keeps inputs locked while preview is running', async () => {
+    previewImport.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    await pasteAndPreview();
+    expect(screen.getByLabelText('أو الصق محتوى CSV')).toBeDisabled();
+    expect(screen.getByLabelText('نوع البيانات')).toBeDisabled();
   });
 
   it('explains a file refused for missing required columns', async () => {

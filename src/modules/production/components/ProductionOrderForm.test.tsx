@@ -107,4 +107,45 @@ describe('computeMaterialAvailability', () => {
   test('empty BOM yields no rows (preview stays hidden)', () => {
     expect(computeMaterialAvailability([], 10, new Map())).toEqual([]);
   });
+
+  test('converts on-hand stock from base unit to recipe unit (gram line, kg stock)', () => {
+    // Product stocked in kg; BOM line authored in g; factor = 0.001 (g→kg).
+    // 2 kg stock = 2000 g on-hand; 500 g × 10 pieces = 5000 g required → short 3000 g.
+    const factors = new Map([['rm-a', 0.001]]);
+    const rows = computeMaterialAvailability(
+      [{ productId: 'rm-a', productName: 'سكر', unit: 'g', quantity: 500 }],
+      10,
+      new Map([['rm-a', 2]]),
+      factors,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.required).toBe(5000);
+    expect(rows[0]!.onHand).toBe(2000);
+    expect(rows[0]!.short).toBe(true);
+    expect(rows[0]!.shortage).toBe(3000);
+  });
+
+  test('no conversion when recipe unit equals stock unit (factor 1)', () => {
+    const factors = new Map([['rm-a', 1]]);
+    const rows = computeMaterialAvailability(
+      [{ productId: 'rm-a', productName: 'صلب', unit: 'kg', quantity: 2 }],
+      10,
+      new Map([['rm-a', 25]]),
+      factors,
+    );
+    expect(rows[0]!.required).toBe(20);
+    expect(rows[0]!.onHand).toBe(25);
+    expect(rows[0]!.short).toBe(false);
+  });
+
+  test('missing factor falls back to 1 and compares unscaled', () => {
+    const rows = computeMaterialAvailability(
+      [{ productId: 'rm-a', productName: 'سكر', unit: 'g', quantity: 500 }],
+      10,
+      new Map([['rm-a', 2]]),
+    );
+    expect(rows[0]!.required).toBe(5000);
+    expect(rows[0]!.onHand).toBe(2);
+    expect(rows[0]!.short).toBe(true);
+  });
 });

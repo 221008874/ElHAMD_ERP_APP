@@ -54,5 +54,6 @@ describe('lotConsumedQuantities', () => {
       { producedQuantity: 1, bomSnapshot: snapshot([{ productId: 'p1', productName: 'A', unit: 'g', quantity: 500 }]) },
     ]);
     expect(result.mixedUnitProductIds).toEqual(['p1']);
+    expect(result.lines).toMatchObject([{ unit: 'kg', quantity: 1 }, { unit: 'g', quantity: 500 }]);
   });
 });

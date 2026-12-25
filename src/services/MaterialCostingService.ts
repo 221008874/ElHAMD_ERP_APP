@@ -7,7 +7,7 @@ import type { Product } from '../types/firebase/products';
 import type { ProductionOrder } from '../types/firebase/production_orders';
 import type { MaterialCostItem, MaterialCostResult } from '../types/firebase/material_costing';
 import { resolveOrderCostBasis } from './productionCostBasis';
-import { baseUnitOf, factorToBase } from './UomService';
+import { baseUnitOf, factorToBase, productUnitKey } from './UomService';
 
 /**
  * Unit comparison, mirroring `UomService`'s internal `norm` (which is private).
@@ -115,11 +115,11 @@ export class MaterialCostingService {
    */
   async assertBomUnitsResolvable(
     bom: { name: string; version: string },
-    items: BomItem[],
+    items: Array<Pick<BomItem, 'productId' | 'productName' | 'unit' | 'quantity'>>,
   ): Promise<Map<string, number>> {
     const distinctIds = [...new Set(items.map((i) => i.productId).filter(Boolean))];
-    const factorByProductId = new Map<string, number>();
-    if (distinctIds.length === 0) return factorByProductId;
+    const factorByProductUnit = new Map<string, number>();
+    if (distinctIds.length === 0) return factorByProductUnit;
 
     const loaded = await Promise.all(distinctIds.map((id) => this.products.getById(id)));
     const byId = new Map<string, Product>();
@@ -144,12 +144,9 @@ export class MaterialCostingService {
       const itemUnit = normUnit(item.unit);
       const baseUnit = baseUnitOf(product);
 
-      // Factor 1 fast path: the line is already in the component's stock
-      // unit — either the legacy `unit` or the declared `baseUnit`.
-      // `UomService.factorToBase` applies the same rule, so the fast path
-      // cannot drift from the conversion path.
-      if (itemUnit && (itemUnit === normUnit(product.unit) || itemUnit === normUnit(baseUnit))) {
-        factorByProductId.set(item.productId, 1);
+      // Only the stock unit is factor 1; a different display unit still converts.
+      if (itemUnit && itemUnit === normUnit(baseUnit)) {
+        factorByProductUnit.set(productUnitKey(item.productId, item.unit ?? ''), 1);
         continue;
       }
 
@@ -158,7 +155,7 @@ export class MaterialCostingService {
       // the exact missing-conversion wording the guard wants.
       try {
         const factor = factorToBase(product, item.unit ?? '');
-        factorByProductId.set(item.productId, factor);
+        factorByProductUnit.set(productUnitKey(item.productId, item.unit ?? ''), factor);
       } catch {
         throw new Error(
           `${label} component ${item.productName || item.productId} (${item.productId}) is authored in unit '${item.unit}' but that product is stocked in unit '${product.unit}' (base unit: '${baseUnit}') and no UOM conversion is declared on the product master. The quantity ${item.quantity} cannot be scaled to stock — add a conversion for '${item.unit}' on the component's product, or author the line in '${baseUnit}'.`,
@@ -166,7 +163,7 @@ export class MaterialCostingService {
       }
     }
 
-    return factorByProductId;
+    return factorByProductUnit;
   }
 
   /**

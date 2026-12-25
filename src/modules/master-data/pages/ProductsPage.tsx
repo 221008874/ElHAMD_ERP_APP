@@ -242,7 +242,7 @@ export default function ProductsPage() {
   })();
   const [typeFilter, setTypeFilter] = useState<'all' | ProductItemType | 'unclassified'>(initialTypeFilter);
 
-  const { data: listData, isLoading, error, refetch } = useProductList({
+  const { data: listData, isLoading, isFetching, error, refetch } = useProductList({
     search: search || undefined,
     searchField,
     cursor: page > 0 ? pageCursors[page - 1] : undefined,
@@ -618,8 +618,8 @@ export default function ProductsPage() {
     },
   ], [canWrite, openEdit, categoryLabelOf, fmtMoney]);
 
-  const pageCount = listData?.hasMore ? page + 2 : page + 1;
-  const displayPageCount = Math.max(pageCount, 1);
+  const displayPageCount = Math.max(page + 1, ...Object.keys(pageCursors).map((key) => Number(key) + 2));
+  const pageCount = Math.max(displayPageCount, listData?.hasMore ? page + 2 : page + 1);
 
   /**
    * The type filter is applied to the loaded page (see `typeFilter` above): a
@@ -1008,7 +1008,7 @@ export default function ProductsPage() {
               </span>
               <span role="status" className="px-gutter-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 الصفحة <strong className="text-light-on-surface dark:text-dark-on-surface">{page + 1}</strong> من{' '}
-                <strong className="text-light-on-surface dark:text-dark-on-surface">{displayPageCount}</strong>
+                <strong className="text-light-on-surface dark:text-dark-on-surface">{displayPageCount}</strong> صفحات محملة
               </span>
               <button
                 type="button"
@@ -1031,9 +1031,9 @@ export default function ProductsPage() {
               <button
                 type="button"
                 onClick={() => table.setPageIndex(page + 1)}
-                disabled={page >= displayPageCount - 1}
+                disabled={!listData?.hasMore || isFetching}
                 aria-label="الصفحة التالية"
-                className={warmPagerButton(page >= displayPageCount - 1)}
+                className={warmPagerButton(!listData?.hasMore || isFetching)}
               >
                 <ChevronIcon direction="end" />
               </button>
@@ -1041,7 +1041,7 @@ export default function ProductsPage() {
                 type="button"
                 onClick={() => table.setPageIndex(displayPageCount - 1)}
                 disabled={page >= displayPageCount - 1}
-                aria-label="الصفحة الأخيرة"
+                aria-label="آخر صفحة محملة"
                 className={warmPagerButton(page >= displayPageCount - 1)}
               >
                 <svg {...iconProps} className="rtl:scale-x-[-1]"><polyline points="13 17 18 12 13 7" /><polyline points="6 17 11 12 6 7" /></svg>
@@ -1077,7 +1077,7 @@ export default function ProductsPage() {
               onSearchChange={setCategorySearch}
               // The untyped list is capped at CATEGORY_PICKER_MAX_LIMIT, so a
               // long category tree was silently presented as if complete.
-              hasMore={!!categoryMapQuery.data?.hasMore}
+              hasMore={!!(categorySearch.trim() ? categorySearchQuery.data?.hasMore : categoryMapQuery.data?.hasMore)}
               {...form.register('categoryId')}
             />
           </div>

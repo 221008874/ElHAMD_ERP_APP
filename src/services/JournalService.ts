@@ -324,6 +324,10 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     super(COLLECTIONS.JOURNAL_ENTRIES);
   }
 
+  override async create(_data: Partial<JournalEntry> & Record<string, unknown>): Promise<JournalEntry> {
+    throw new Error('JournalService.create() is disabled; use createDraft()');
+  }
+
   static getInstance(): JournalService {
     if (!JournalService.instance) {
       JournalService.instance = new JournalService();

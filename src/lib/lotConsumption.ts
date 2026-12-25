@@ -1,5 +1,6 @@
 import type { ProductionOrder } from '../types/firebase/production_orders';
 import type { LotComponentLine } from '../types/firebase/production_lots';
+import { productUnitKey } from '../services/UomService';
 
 /**
  * Mass balance for a production lot: what the member orders actually CONSUMED.
@@ -20,7 +21,7 @@ import type { LotComponentLine } from '../types/firebase/production_lots';
  */
 
 export interface LotConsumptionResult {
-  /** Consumed material per component, aggregated by product. */
+  /** Consumed material per product and recipe unit. */
   lines: LotComponentLine[];
   /**
    * Orders that produced or scrapped something but carry no frozen BOM
@@ -28,10 +29,7 @@ export interface LotConsumptionResult {
    * cannot be derived. A non-zero count means the mass balance is incomplete.
    */
   ordersWithoutBasis: number;
-  /**
-   * Products whose consumed lines arrived in more than one unit. Their summed
-   * quantity mixes units and must not be presented as a single figure.
-   */
+  /** Products whose quantities must remain separated by recipe unit. */
   mixedUnitProductIds: string[];
 }
 
@@ -60,10 +58,11 @@ export function lotConsumedQuantities(orders: ConsumableOrder[]): LotConsumption
       const wasteMultiplier = 1 + ((item.wastePercentage ?? 0) / 100);
       const quantity = item.quantity * unitsProduced * wasteMultiplier;
 
-      const existing = byProduct.get(item.productId);
+      const key = productUnitKey(item.productId, item.unit ?? '');
+      const existing = byProduct.get(key);
       if (existing) existing.quantity += quantity;
       else {
-        byProduct.set(item.productId, {
+        byProduct.set(key, {
           productId: item.productId,
           productName: item.productName,
           unit: item.unit,
@@ -72,7 +71,7 @@ export function lotConsumedQuantities(orders: ConsumableOrder[]): LotConsumption
       }
 
       const units = unitsByProduct.get(item.productId) ?? new Set<string>();
-      units.add(item.unit ?? '');
+      units.add((item.unit ?? '').trim().toLowerCase());
       unitsByProduct.set(item.productId, units);
     }
   }

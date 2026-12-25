@@ -209,6 +209,18 @@ describe('تشغيلة allocation math (pure)', () => {
     expect(hazelnut.quantity).toBeCloseTo(1 * 700 * 1.1, 9);
     expect(total).toHaveLength(2);
   });
+
+  it('keeps quantities for the same component in different units separate', () => {
+    const kg = { productId: 'cocoa', productName: 'كاكاو', unit: 'kg', quantity: 2 };
+    const g = { ...kg, unit: 'g', quantity: 500 };
+    expect(aggregateLotQuantities([[kg, g], [{ ...kg, quantity: 1 }]])).toEqual([
+      { ...kg, quantity: 3 }, g,
+    ]);
+    expect(lotWeightVariance([kg, g], [kg, g])).toMatchObject([
+      { unit: 'kg', planned: 2, issued: 2, difference: 0 },
+      { unit: 'g', planned: 500, issued: 500, difference: 0 },
+    ]);
+  });
 });
 
 describe('تشغيلة weight variance (pure)', () => {

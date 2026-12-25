@@ -436,30 +436,22 @@ export class MrpService {
        */
       const soldLeft = new Map<string, number>();
       for (const so of confirmedSales) {
+        const orderedByProduct = new Map<string, number>();
         for (const line of so.items ?? []) {
-          const delivered = so.deliveredByProduct?.[line.productId] ?? 0;
-          const outstanding = line.quantity - delivered;
-          if (outstanding <= 0) continue;
-          soldLeft.set(line.productId, (soldLeft.get(line.productId) ?? 0) + outstanding);
+          orderedByProduct.set(line.productId, (orderedByProduct.get(line.productId) ?? 0) + line.quantity);
         }
-      }
-
-      for (const so of confirmedSales) {
-        for (const line of so.items ?? []) {
-          // Only the OUTSTANDING quantity is still demand. A partially
-          // delivered order has already shipped part of the line, so planning
-          // the full ordered quantity bought components a second time.
-          const delivered = so.deliveredByProduct?.[line.productId] ?? 0;
-          const outstanding = line.quantity - delivered;
+        for (const [productId, ordered] of orderedByProduct) {
+          const outstanding = ordered - (so.deliveredByProduct?.[productId] ?? 0);
           if (outstanding <= 0) continue;
+          soldLeft.set(productId, (soldLeft.get(productId) ?? 0) + outstanding);
           const needDate = dateMs(so.deliveryDate) ?? now.getTime();
-          const bom = await resolveBom(line.productId);
+          const bom = await resolveBom(productId);
           if (!bom) continue;
           await explode(bom, outstanding, {
             productionOrderId: so.id,
             orderNumber: so.soNumber,
             demandSource: 'sales_order',
-          }, [line.productId], needDate);
+          }, [productId], needDate);
         }
       }
 
@@ -496,8 +488,10 @@ export class MrpService {
           // a PO with no warehouse is included because it may be for it.
           if (scopeWarehouseId && po.warehouseId && po.warehouseId !== scopeWarehouseId) continue;
           const receiptDate = dateMs(po.expectedDelivery) ?? now.getTime();
+          const receivedLeft = new Map(Object.entries(po.receivedByProduct ?? {}));
           for (const line of po.items ?? []) {
-            const received = po.receivedByProduct?.[line.productId] ?? 0;
+            const received = Math.min(line.quantity, receivedLeft.get(line.productId) ?? 0);
+            receivedLeft.set(line.productId, (receivedLeft.get(line.productId) ?? 0) - received);
             const outstanding = line.quantity - received;
             if (outstanding <= 0) continue;
             const product = await loadProduct(line.productId, line.productName ?? line.productId);
@@ -657,7 +651,7 @@ export class MrpService {
         // The sub-assembly must be ready when ITS parent needs it, so its
         // components are needed one lead time earlier than this event.
         const childNeedDate = event.needDate - leadTimeDays * DAY_MS;
-        await explode(subBom, net, event.origin, [...event.ancestry, event.productId], childNeedDate);
+        await explode(subBom, plannedQuantity, event.origin, [...event.ancestry, event.productId], childNeedDate);
       }
 
       // 5. Calculate net requirements and generate results + planned orders

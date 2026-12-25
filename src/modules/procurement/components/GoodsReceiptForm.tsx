@@ -108,9 +108,11 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
 
   // When a PO is selected, prefill the form with PO lines minus already received quantities
   useEffect(() => {
+    let cancelled = false;
     if (selectedPoId && poHint && poHint.lines && selectedPO && (items ?? []).length === 0) {
       // Fetch received quantities for this PO
       procurementService.getReceivedByProductInPoUnits(selectedPO).then((received) => {
+        if (cancelled || getValues('purchaseOrderId') !== selectedPoId || getValues('items').length > 0) return;
         setReceivedByProduct(received);
         // Received is reported per PRODUCT, so it must be allocated across the
         // PO's lines once. Subtracting the full received quantity from every
@@ -155,6 +157,7 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
           newItems.forEach((item) => append(item));
         }
       }).catch((error) => {
+        if (cancelled) return;
         console.warn('Failed to fetch received quantities for PO:', error);
         setReceivedByProduct(new Map());
         // Continue with empty form if service call fails
@@ -162,7 +165,8 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
     } else if (!selectedPoId) {
       setReceivedByProduct(new Map());
     }
-  }, [selectedPoId, poHint, items, selectedPO, append, remove, fields]);
+    return () => { cancelled = true; };
+  }, [selectedPoId, poHint, items, selectedPO, append, remove, fields, mergedProducts, getValues]);
 
   /**
    * A fresh line starts UNPRICED, not priced at 0.

@@ -75,6 +75,9 @@ const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(proc
 let app: ReturnType<typeof initializeApp> | undefined;
 if (isMain) {
   const { projectId } = resolveSeedTarget();
+  if (!process.env.FIREBASE_AUTH_EMULATOR_HOST?.trim()) {
+    throw new SeedTargetError('FIREBASE_AUTH_EMULATOR_HOST is not set; refusing to create users outside the Auth emulator.');
+  }
   app = initializeApp({ projectId });
 }
 
@@ -111,26 +114,26 @@ const CATEGORIES = [
 ];
 
 const PRODUCTS = [
-  { name: 'Steel Sheet A', code: 'SS-001', categoryId: 'RAW', unit: 'ßÌã', price: 12.50, cost: 8.00, isActive: true, deletedAt: null },
-  { name: 'Aluminum Rod B', code: 'AL-002', categoryId: 'RAW', unit: 'ßÌã', price: 18.00, cost: 11.00, isActive: true, deletedAt: null },
-  { name: 'Widget X100', code: 'WG-100', categoryId: 'FG', unit: 'ÞØÚÉ', price: 45.00, cost: 22.00, isActive: true, deletedAt: null },
-  { name: 'Cardboard Box L', code: 'PKG-001', categoryId: 'PKG', unit: 'ÞØÚÉ', price: 2.50, cost: 1.20, isActive: true, deletedAt: null },
-  { name: 'Widget X200', code: 'WG-200', categoryId: 'FG', unit: 'ÞØÚÉ', price: 75.00, cost: 35.00, isActive: true, deletedAt: null },
+  { name: 'Steel Sheet A', code: 'SS-001', categoryId: 'RAW', unit: 'ÙƒØ¬Ù…', itemType: 'raw_material', unitPrice: 12.50, costPrice: 8.00, isActive: true, deletedAt: null },
+  { name: 'Aluminum Rod B', code: 'AL-002', categoryId: 'RAW', unit: 'ÙƒØ¬Ù…', itemType: 'raw_material', unitPrice: 18.00, costPrice: 11.00, isActive: true, deletedAt: null },
+  { name: 'Widget X100', code: 'WG-100', categoryId: 'FG', unit: 'Ù‚Ø·Ø¹Ø©', itemType: 'finished_product', unitPrice: 45.00, costPrice: 22.00, isActive: true, deletedAt: null },
+  { name: 'Cardboard Box L', code: 'PKG-001', categoryId: 'PKG', unit: 'Ù‚Ø·Ø¹Ø©', itemType: 'raw_material', unitPrice: 2.50, costPrice: 1.20, isActive: true, deletedAt: null },
+  { name: 'Widget X200', code: 'WG-200', categoryId: 'FG', unit: 'Ù‚Ø·Ø¹Ø©', itemType: 'finished_product', unitPrice: 75.00, costPrice: 35.00, isActive: true, deletedAt: null },
 ];
 
 const SUPPLIERS = [
-  { name: 'SteelCorp Ltd', code: 'SUP-001', email: 'orders@steelcorp.com', phone: '+9876543210', address: '123 Steel St', isActive: true, deletedAt: null },
-  { name: 'AlumInc', code: 'SUP-002', email: 'sales@aluminc.com', phone: '+9876543211', address: '456 Aluminum Ave', isActive: true, deletedAt: null },
+  { name: 'SteelCorp Ltd', code: 'SUP-001', email: 'orders@steelcorp.com', phone: '+9876543210', address: { line1: '123 Steel St', city: 'Cairo', country: 'Egypt' }, isActive: true, deletedAt: null },
+  { name: 'AlumInc', code: 'SUP-002', email: 'sales@aluminc.com', phone: '+9876543211', address: { line1: '456 Aluminum Ave', city: 'Cairo', country: 'Egypt' }, isActive: true, deletedAt: null },
 ];
 
 const CUSTOMERS = [
-  { name: 'BuildIt Construction', code: 'CUS-001', email: 'orders@buildit.com', phone: '+1111111111', address: '100 Build Ave', isActive: true, deletedAt: null },
-  { name: 'FixIt Repairs', code: 'CUS-002', email: 'parts@fixit.com', phone: '+1111111112', address: '200 Fix St', isActive: true, deletedAt: null },
+  { name: 'BuildIt Construction', code: 'CUS-001', email: 'orders@buildit.com', phone: '+1111111111', address: { line1: '100 Build Ave', city: 'Cairo', country: 'Egypt' }, isActive: true, deletedAt: null },
+  { name: 'FixIt Repairs', code: 'CUS-002', email: 'parts@fixit.com', phone: '+1111111112', address: { line1: '200 Fix St', city: 'Cairo', country: 'Egypt' }, isActive: true, deletedAt: null },
 ];
 
 const WAREHOUSES = [
-  { name: 'Main Warehouse', code: 'WH-001', address: '1 Factory Road', isActive: true, deletedAt: null },
-  { name: 'Secondary Storage', code: 'WH-002', address: '2 Storage Lane', isActive: true, deletedAt: null },
+  { name: 'Main Warehouse', code: 'WH-001', address: { line1: '1 Factory Road', city: 'Cairo', country: 'Egypt' }, isActive: true, deletedAt: null },
+  { name: 'Secondary Storage', code: 'WH-002', address: { line1: '2 Storage Lane', city: 'Cairo', country: 'Egypt' }, isActive: true, deletedAt: null },
 ];
 
 const LOCATIONS = [
@@ -211,21 +214,22 @@ async function seed() {
   }
 
   for (const u of USERS) {
+    let user;
     try {
-      await auth.getUserByEmail(u.email);
-      console.log(`  ~ ${u.email} already exists, skipping`);
-    } catch {
-      const user = await auth.createUser({
+      user = await auth.getUserByEmail(u.email);
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'auth/user-not-found') throw error;
+      user = await auth.createUser({
         email: u.email, password: u.password, displayName: u.displayName,
       });
-      await auth.setCustomUserClaims(user.uid, { roleId: u.roleId });
-      await db.collection('users').doc(user.uid).set({
-        firebaseUid: user.uid, email: u.email, displayName: u.displayName,
-        roleId: u.roleId, phone: '', isActive: true,
-        createdAt: new Date(), updatedAt: new Date(),
-      });
-      console.log(`  User: ${u.email} (${u.roleId})`);
     }
+    await auth.setCustomUserClaims(user.uid, { roleId: u.roleId });
+    await db.collection('users').doc(user.uid).set({
+      firebaseUid: user.uid, email: u.email, displayName: u.displayName,
+      roleId: u.roleId, phone: '', isActive: true, deletedAt: null,
+      createdAt: new Date(), updatedAt: new Date(), createdBy: 'seed',
+    });
+    console.log(`  User: ${u.email} (${u.roleId})`);
   }
 
   for (const cat of CATEGORIES) {
@@ -259,7 +263,8 @@ async function seed() {
   console.log(`  ${LOCATIONS.length} locations`);
 
   for (const s of STOCK) {
-    await db.collection('stock_levels').add({ ...s, createdAt: new Date(), updatedAt: new Date() });
+    const id = `${s.productId}_${s.warehouseId}`;
+    await db.collection('stock_levels').doc(id).set({ ...s, id, createdAt: new Date(), updatedAt: new Date(), createdBy: 'seed' });
   }
   console.log(`  ${STOCK.length} stock levels`);
 

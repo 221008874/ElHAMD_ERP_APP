@@ -307,7 +307,7 @@ export class ProductionReservationService {
       ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_RESERVATIONS, line.reservationId), {
         reservedQuantity: Math.max(0, owned - releaseQuantity),
         releasedQuantity: InventoryTransactionService.num(reservation.releasedQuantity) + releaseQuantity,
-        status: reservedQuantity === 0 && owned - releaseQuantity === 0 ? 'released' : reservation.status,
+        status: owned - releaseQuantity <= 1e-9 ? 'released' : reservation.status,
         releaseReason: reason,
         releasedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),

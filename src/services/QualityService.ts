@@ -540,6 +540,9 @@ export class QualityService {
 
   async releaseInspectionStock(id: string, releaseQuantity?: number): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
+    if (releaseQuantity !== undefined && (!Number.isFinite(releaseQuantity) || releaseQuantity < 0)) {
+      throw new Error('Release quantity must be a finite non-negative number');
+    }
     const inspection = await this.inspections.getById(id);
     if (!inspection) throw new Error('Inspection not found');
     if (inspection.status !== 'completed' || (inspection.result !== 'pass' && inspection.result !== 'conditional')) {
@@ -583,16 +586,12 @@ export class QualityService {
         if (!stock) throw new Error('Stock level not found for quality release');
         const remaining = Math.max(0, (current.qualityHoldQuantity ?? 0) - (current.qualityHoldReleasedQuantity ?? 0));
         if (remaining <= 0) return;
-        // A conditional decision releases only the accepted (passed) quantity;
-        // the rejected part stays quarantined. When no quantity is given, the
-        // whole remaining hold is released (the normal pass flow).
-        const passed = Math.max(0, current.passedQuantity ?? 0);
+        // Previously released accepted stock must not count again on a retry.
+        const acceptedRemaining = Math.max(0, (current.passedQuantity ?? 0) - (current.qualityHoldReleasedQuantity ?? 0));
         const toRelease = releaseQuantity === undefined
           ? remaining
           : Math.min(remaining, releaseQuantity);
-        const release = inspection.result === 'conditional'
-          ? Math.min(toRelease, passed)
-          : toRelease;
+        const release = Math.min(toRelease, acceptedRemaining);
         if (release <= 0) return;
         const quarantined = InventoryTransactionService.num(stock.quarantinedQuantity);
         if (quarantined + 1e-9 < release) throw new Error('Insufficient quarantine hold to release');
@@ -606,6 +605,7 @@ export class QualityService {
         if (lotRef) {
           if (!currentLot) throw new Error('Inspection lot was not found');
           const lotHeld = InventoryTransactionService.num(currentLot.quarantinedQuantity);
+          if (lotHeld + 1e-9 < release) throw new Error('Insufficient lot quarantine hold to release');
           const nextLotHeld = Math.max(0, lotHeld - release);
           ctx.update(lotRef, {
             quarantinedQuantity: nextLotHeld,

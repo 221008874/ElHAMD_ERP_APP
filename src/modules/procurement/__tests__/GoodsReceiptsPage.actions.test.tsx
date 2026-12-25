@@ -105,6 +105,13 @@ vi.mock('../../inventory/hooks/useInventory', () => ({
   usePutawayGoodsReceiptItem: () => mutation(),
 }));
 vi.mock('../../../services/InvoiceService', () => ({ invoiceService: { getInvoicesByGoodsReceipt: vi.fn(async () => []) } }));
+vi.mock('../../../services/AccountingService', () => ({
+  accountingSettingsService: { getSettings: vi.fn(async () => ({ currency: 'EGP' })) },
+}));
+vi.mock('../../../hooks/useGeneralSettings', () => ({ useDefaultWarehouseId: () => undefined }));
+vi.mock('../components/GoodsReceiptForm', () => ({ GoodsReceiptForm: () => null }));
+vi.mock('../../operations/components/OperationDocuments', () => ({ OperationDocument: () => null }));
+vi.mock('../../../components/documents/DocumentChain', () => ({ DocumentChain: () => null }));
 
 const { default: GoodsReceiptsPage } = await import('../pages/GoodsReceiptsPage');
 

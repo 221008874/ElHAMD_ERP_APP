@@ -65,6 +65,12 @@ describe('productFormSchema', () => {
       .toContain('هذه هي وحدة المخزون نفسها — لا حاجة لتحويل منها');
   });
 
+  it('accepts a conversion from the display unit when the stock unit differs', () => {
+    expect(productFormSchema.safeParse({
+      ...valid, unit: 'box', baseUnit: 'pcs', uomConversions: [{ fromUnit: 'box', factor: 12 }],
+    }).success).toBe(true);
+  });
+
   it('rejects a zero conversion factor', () => {
     expect(messagesOf({ ...valid, uomConversions: [{ fromUnit: 'جرام', factor: 0 }] }))
       .toContain('معامل التحويل يجب أن يكون أكبر من صفر');
@@ -74,6 +80,13 @@ describe('productFormSchema', () => {
 describe('productImportSchema', () => {
   it('tolerates a row without an item type (bulk import from Excel)', () => {
     expect(productImportSchema.safeParse({ ...valid, itemType: undefined }).success).toBe(true);
+  });
+
+  it('enforces cross-field validation for provided import values', () => {
+    expect(productImportSchema.safeParse({ ...valid, itemType: undefined, packageUnit: 'box' }).success).toBe(false);
+    expect(productImportSchema.safeParse({
+      ...valid, itemType: undefined, uomConversions: [{ fromUnit: 'كجم', factor: 1000 }],
+    }).success).toBe(false);
   });
 
   it('still enforces the required columns', () => {

@@ -10,6 +10,7 @@ import { accountingService } from './AccountingService';
 import { fiscalPeriodService } from './FiscalPeriodService';
 import { accountBalanceService } from './AccountBalanceService';
 import { materialCostingService } from './MaterialCostingService';
+import { productUnitKey } from './UomService';
 import { resolveOrderCostBasis } from './productionCostBasis';
 import { laborCostingService } from './LaborCostingService';
 import { overheadAllocationService } from './OverheadAllocationService';
@@ -219,14 +220,19 @@ export class ProductionService {
         throw new Error(`BOM line ${index + 1} (${label}): unit cost must be a non-negative finite number`);
       }
     }
-    // Duplicate component lines are collapsed into one weighted-quantity line so
-    // cost roll-ups, MRP explosion and issue aggregation all see a single figure
-    // per component instead of several that must be re-aggregated everywhere.
-    return InventoryTransactionService.aggregateByProduct(
-      items,
-      (line) => line.quantity,
-      (line, quantity) => ({ ...line, quantity: roundCost(quantity) }),
-    );
+    for (const [index, item] of items.entries()) {
+      if (item.wastePercentage !== undefined && (!Number.isFinite(item.wastePercentage) || item.wastePercentage < 0)) {
+        throw new Error(`BOM line ${index + 1}: waste must be a non-negative finite number`);
+      }
+    }
+    const grouped = new Map<string, BomItem>();
+    for (const item of items) {
+      const key = JSON.stringify([item.productId, item.unit?.trim().toLowerCase(), item.unitCost, item.wastePercentage ?? 0]);
+      const existing = grouped.get(key);
+      if (existing) existing.quantity += item.quantity;
+      else grouped.set(key, { ...item });
+    }
+    return [...grouped.values()];
   }
 
   /**
@@ -912,7 +918,7 @@ export class ProductionService {
     const byProduct = new Map<string, { productId: string; productName: string; requiredQty: number }>();
     for (const item of basis.items) {
       const wasteMultiplier = 1 + ((item.wastePercentage ?? 0) / 100);
-      const stockUnitFactor = stockUnitFactorByProduct.get(item.productId) ?? 1;
+      const stockUnitFactor = stockUnitFactorByProduct.get(productUnitKey(item.productId, item.unit ?? ''))!;
       const requiredQty = item.quantity * quantity * wasteMultiplier * stockUnitFactor;
       const current = byProduct.get(item.productId);
       if (current) current.requiredQty += requiredQty;
@@ -1065,11 +1071,17 @@ async completeProduction(
   // the draw are always in the same scale. Everything below this point is still
   // outside the transaction, so a throw here means no order, stock, journal or
   // audit write has happened.
-  const unitFactorByProduct = await materialCostingService.assertBomUnitsResolvable(basis, basis.items);
+  const lotDoc: ProductionLot | null = order.lotId
+    ? await productionLotService.getLotById(order.lotId)
+    : null;
+  const unitFactorByProduct = await materialCostingService.assertBomUnitsResolvable(basis, [
+    ...basis.items,
+    ...(lotDoc?.issuedQuantities ?? lotDoc?.plannedQuantities ?? []),
+  ]);
 
   const consumptionLines = basis.items.map((item) => {
       const wasteMultiplier = 1 + ((item.wastePercentage ?? 0) / 100);
-      const stockUnitFactor = unitFactorByProduct.get(item.productId) ?? 1;
+      const stockUnitFactor = unitFactorByProduct.get(productUnitKey(item.productId, item.unit ?? ''))!;
 
       // A1 (with A.7b): consumption uses the EXACT required quantity — no
         // rounding. This MUST stay arithmetically identical to
@@ -1312,9 +1324,6 @@ async completeProduction(
     // so the ledger line names the load as well as the packing order. The lot
     // context is fetched right below, with the other pre-computation reads.
     // تشغيلة context (outside txn, display/audit only — never gates completion).
-    const lotDoc: ProductionLot | null = order.lotId
-      ? await productionLotService.getLotById(order.lotId)
-      : null;
     const f1Description = lotDoc ? `${order.orderNumber} - تشغيلة ${lotDoc.lotNumber}` : order.orderNumber;
 
     const eventsToResolve = [
@@ -1883,13 +1892,14 @@ async completeProduction(
         if (freshLot && lotRef) {
           const issuedNow = (freshLot.issuedQuantities ?? freshLot.plannedQuantities ?? [])
             .map((line) => ({ ...line }));
-          const byProduct = new Map(issuedNow.map((line) => [line.productId, line]));
-          for (const ci of consumptionItems) {
-            const line = byProduct.get(ci.item.productId);
+          const byUnit = new Map(issuedNow.map((line) => [productUnitKey(line.productId, line.unit ?? ''), line]));
+          for (const ci of consumptionLines) {
+            const line = byUnit.get(productUnitKey(ci.productId, ci.item.unit ?? ''))
+              ?? issuedNow.find((candidate) => candidate.productId === ci.productId);
             if (!line) continue;
-            const stockUnitFactor = unitFactorByProduct.get(ci.item.productId) ?? 1;
-            const recipeQuantity = stockUnitFactor !== 0 ? ci.requiredQty / stockUnitFactor : ci.requiredQty;
-            line.quantity = Math.round((line.quantity - recipeQuantity) * 1e6) / 1e6;
+            const stockUnitFactor = unitFactorByProduct.get(productUnitKey(line.productId, line.unit ?? ''));
+            if (stockUnitFactor === undefined) throw new Error('تغيرت وحدات التشغيلة؛ أعد تحميل أمر الإنتاج');
+            line.quantity -= ci.requiredQty / stockUnitFactor;
           }
           ctx.update(lotRef, {
             issuedQuantities: issuedNow,
@@ -2801,9 +2811,10 @@ async completeProduction(
              const withoutMember = (lot.productionOrderIds ?? []).filter((oid) => oid !== id);
              const memberShare = (data.lotPlannedQuantities ?? []) as LotComponentLine[];
              const remainingParts = (lot.plannedQuantities ?? []).map((line) => {
-               const share = memberShare.find((m) => m.productId === line.productId);
-               return share
-                 ? { ...line, quantity: line.quantity - share.quantity }
+               const shares = memberShare.filter((m) => productUnitKey(m.productId, m.unit ?? '') === productUnitKey(line.productId, line.unit ?? ''));
+               const share = shares.length ? shares.reduce((total, m) => total + m.quantity, 0) : undefined;
+               return share !== undefined
+                 ? { ...line, quantity: line.quantity - share }
                  : line;
              }).filter((line) => Math.abs(line.quantity) > 1e-9);
              ctx.update(lotRef, {

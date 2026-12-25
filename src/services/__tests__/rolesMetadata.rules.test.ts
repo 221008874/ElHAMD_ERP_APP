@@ -96,7 +96,8 @@ async function probeEmulator(attempts = 6, timeoutMs = 5000): Promise<boolean> {
  */
 const EMULATOR_UP = await probeFirestoreEmulator(EMULATOR_PORT, PROJECT_ID);
 
-const EMULATOR_PORT_REQUESTED = process.env.FACTORY_ERP_EMULATOR_PORT != null;
+const EMULATOR_PORT_REQUESTED = process.env.FACTORY_ERP_EMULATOR_PORT != null
+  || process.env.FACTORY_ERP_ALLOW_FIRESTORE_IO === '1';
 
 // A skip must never be able to look like a pass, same contract as
 // SecurityRules.test.ts: an explicitly named port makes a missing emulator a

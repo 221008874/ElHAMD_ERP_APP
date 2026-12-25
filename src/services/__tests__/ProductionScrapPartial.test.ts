@@ -557,9 +557,17 @@ describe('production scrap + partial completion', () => {
       // A conditional decision does not auto-release anything.
       expect(fgLevel()).toMatchObject({ quarantinedQuantity: 6, availableQuantity: 0 });
 
-      await qualityService.releaseInspectionStock(inspection.id, 4);
+      await expect(qualityService.releaseInspectionStock(inspection.id, NaN)).rejects.toThrow(/finite non-negative/);
+      await expect(qualityService.releaseInspectionStock(inspection.id, -1)).rejects.toThrow(/finite non-negative/);
+      await qualityService.releaseInspectionStock(inspection.id, 2);
+      expect(fgLevel()).toMatchObject({ quarantinedQuantity: 4, availableQuantity: 2 });
+      await qualityService.releaseInspectionStock(inspection.id, 2);
 
       expect(fgLevel()).toMatchObject({ quantity: 6, quarantinedQuantity: 2, availableQuantity: 4 });
+      expect((await qualityService.getInspectionById(inspection.id))!.qualityHoldReleasedQuantity).toBe(4);
+      await qualityService.releaseInspectionStock(inspection.id, 4);
+      await qualityService.releaseInspectionStock(inspection.id);
+      expect(fgLevel()).toMatchObject({ quarantinedQuantity: 2, availableQuantity: 4 });
       expect((await qualityService.getInspectionById(inspection.id))!.qualityHoldReleasedQuantity).toBe(4);
     });
 

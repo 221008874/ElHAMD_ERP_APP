@@ -239,6 +239,16 @@ describe('release (write phase)', () => {
     expect(updates[1]![1]).toMatchObject({ reservedQuantity: 0, status: 'released' });
   });
 
+  it('marks this hold released while another order still reserves the shared stock', () => {
+    const { ctx, updates } = fakeCtx();
+    ProductionReservationService.getInstance().release(
+      ctx, [line('p1', 5)], states([['p1', { reservation: activeReservation, stock: { quantity: 10, reservedQuantity: 8 } }]]),
+      () => 5, 'cancelled',
+    );
+    expect(updates[0]![1]).toMatchObject({ reservedQuantity: 3, availableQuantity: 7 });
+    expect(updates[1]![1]).toMatchObject({ reservedQuantity: 0, releasedQuantity: 5, status: 'released' });
+  });
+
   it('is a no-op on a retry (nothing owned)', () => {
     const { ctx, updates } = fakeCtx();
     ProductionReservationService.getInstance().release(

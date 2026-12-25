@@ -573,6 +573,45 @@ describe('MrpService', () => {
       expect(run.summary.totalGrossRequirements).toBe(12);
     });
 
+    it('subtracts delivered quantities once when a sales order repeats a product', async () => {
+      mockProductionService.getOrdersByStatus.mockResolvedValue([]);
+      mockSalesService.getOrdersByStatus.mockImplementation(async (status: string) => status === 'partially_delivered' ? [{
+        id: 'so-1', soNumber: 'SO-1',
+        items: [{ productId: 'finished-1', quantity: 10 }, { productId: 'finished-1', quantity: 5 }],
+        deliveredByProduct: { 'finished-1': 4 },
+      }] : []);
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => pid === 'finished-1' ? [makeBom(pid, [
+        { productId: 'raw-1', productCode: 'RM-1', productName: 'Steel', quantity: 2, unit: 'kg', unitCost: 5 },
+      ])] : []);
+      mockInventoryService.getStockLevelsByProduct.mockResolvedValue([]);
+
+      const run = await service.runMrp(mockProductionService, mockInventoryService);
+
+      expect(run.summary.totalGrossRequirements).toBe(22);
+    });
+
+    it('subtracts received quantities once when a purchase order repeats a product', async () => {
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => status === 'pending' ? [makeOrder('po-1', 'finished-1', 20)] : []);
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => pid === 'finished-1' ? [makeBom(pid, [
+        { productId: 'raw-1', productCode: 'RM-1', productName: 'Steel', quantity: 1, unit: 'kg', unitCost: 5 },
+      ])] : []);
+      mockInventoryService.getStockLevelsByProduct.mockResolvedValue([]);
+      const purchaseOrders = {
+        getPurchaseOrdersByStatus: vi.fn(async (status: string) => status === 'partially_received' ? [{
+          id: 'purchase-1', poNumber: 'PO-1',
+          items: [
+            { productId: 'raw-1', productName: 'Steel', unit: 'kg', quantity: 10 },
+            { productId: 'raw-1', productName: 'Steel', unit: 'kg', quantity: 5 },
+          ],
+          receivedByProduct: { 'raw-1': 4 },
+        }] : []),
+      };
+
+      const run = await service.runMrp(mockProductionService, mockInventoryService, { purchaseOrders });
+
+      expect(run.summary.totalNetRequirements).toBe(9);
+    });
+
     it('nets against still-open planned orders from a previous run', async () => {
       mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => {
         if (status === 'pending') return [makeOrder('po-1', 'finished-1', 10)];
@@ -868,6 +907,30 @@ describe('MrpService', () => {
       // net 17 -> fixed lot 10 -> 20 -> multiple 6 -> 24.
       const po = Object.values(mockStore.data[COLLECTIONS.MRP_PLANNED_ORDERS] ?? {})[0] as Record<string, unknown>;
       expect(po.quantity).toBe(24);
+    });
+
+    it('explodes the planned fixed lot of a manufactured component, not only its shortage', async () => {
+      mockStore.data[COLLECTIONS.PRODUCTS]!['semi-1'] = {
+        id: 'semi-1', code: 'SF-1', name: 'Mix', unit: 'kg', isActive: true,
+      };
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => (
+        status === 'pending' ? [makeOrder('po-1', 'finished-1', 7)] : []
+      ));
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => {
+        if (pid === 'finished-1') return [makeBom(pid, [
+          { productId: 'semi-1', productCode: 'SF-1', productName: 'Mix', quantity: 1, unit: 'kg', unitCost: 5 },
+        ])];
+        if (pid === 'semi-1') return [makeBom(pid, [
+          { productId: 'raw-1', productCode: 'RM-1', productName: 'Raw', quantity: 2, unit: 'kg', unitCost: 1 },
+        ])];
+        return [];
+      });
+      mockInventoryService.getStockLevelsByProduct.mockResolvedValue([]);
+
+      await service.runMrp(mockProductionService, mockInventoryService, { lotSizing: 'fixed_lot', fixedLotSize: 10 });
+
+      const results = Object.values(mockStore.data[COLLECTIONS.MRP_RESULTS] ?? {});
+      expect(results.find((row) => row.productId === 'raw-1')?.grossRequirement).toBe(20);
     });
 
     it('can plan forecasts whole when consumption is disabled', async () => {

@@ -21,6 +21,10 @@ export class CreditNoteService extends BaseService<CreditNote> {
     super(COLLECTIONS.CREDIT_NOTES);
   }
 
+  override async create(_data: Partial<CreditNote> & Record<string, unknown>): Promise<CreditNote> {
+    throw new Error('CreditNoteService.create() is disabled; use createCreditNote()');
+  }
+
   async createCreditNote(data: CreditNoteCreate): Promise<CreditNote> {
     if (!data.counterpartyId) throw new Error('Counterparty is required');
     if (!(data.amount > 0)) throw new Error('Credit amount must be positive');

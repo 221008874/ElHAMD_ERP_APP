@@ -11,6 +11,7 @@ import { cn } from '../../../lib/utils';
 import type { ProductionLot, LotComponentLine } from '../../../types/firebase/production_lots';
 import { lotWeightVariance, summarizeLotWeightVariance } from '../../../types/firebase/production_lots';
 import { lotConsumedQuantities } from '../../../lib/lotConsumption';
+import { productUnitKey } from '../../../services/UomService';
 
 /* ── Warm surface tones (mirrors the production module's other warm pages) ── */
 const LOT_STATUS_TONES: Record<ProductionLot['status'], string> = {
@@ -70,7 +71,7 @@ function LotComponentLines({ lines, title }: { lines: LotComponentLine[]; title:
       <p className="font-warm-label text-warm-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{title}:</p>
       <ul className="mt-0.5 flex flex-col gap-0.5 font-warm-body text-warm-body-sm">
         {lines.map((line) => (
-          <li key={line.productId} className="flex items-center justify-between gap-gutter-sm">
+          <li key={productUnitKey(line.productId, line.unit ?? '')} className="flex items-center justify-between gap-gutter-sm">
             <span className="min-w-0 truncate">{line.productName || line.productId}</span>
             <bdi dir="ltr" className="shrink-0 font-warm-mono tabular-nums">
               {round4(line.quantity)} {line.unit}
@@ -170,12 +171,7 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
   const updateWeights = useUpdateLotWeights();
   const [cancelReason, setCancelReason] = useState('');
   const [error, setError] = useState('');
-  /*
-    Draft values for the issued weights, keyed by productId. Only cells the
-    operator touched live here; every other row falls back to its planned
-    (start) or recorded (correction) value, so async data never overwrites an
-    edit mid-typing.
-  */
+  // Separate recipe units must not overwrite each other's weight drafts.
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [correcting, setCorrecting] = useState(false);
   const [correctReason, setCorrectReason] = useState('');
@@ -200,7 +196,7 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
   const editable = canWrite && (lot.status === 'planned' || (lot.status === 'in_progress' && correcting));
 
   const draftValue = (row: (typeof weightRows)[number]): string =>
-    draft[row.productId]
+    draft[productUnitKey(row.productId, row.unit ?? '')]
     ?? String(round4(correcting ? (row.issued ?? row.planned ?? 0) : (row.planned ?? row.issued ?? 0)));
 
   /** Validated component lines from the editor; blank cells are skipped. */
@@ -360,7 +356,7 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
                             ? shownIssued - row.planned
                             : null;
                         return (
-                        <tr key={row.productId}>
+                        <tr key={productUnitKey(row.productId, row.unit ?? '')}>
                           <td className="px-gutter-md py-gutter-sm">{row.productName}</td>
                           <td className="px-gutter-md py-gutter-sm text-end">
                             <bdi dir="ltr" className="font-warm-mono tabular-nums">{row.planned != null ? `${round4(row.planned)} ${row.unit}` : '—'}</bdi>
@@ -375,7 +371,7 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
                                   dir="ltr"
                                   aria-label={`الوزن المصروف لـ ${row.productName}`}
                                   value={draftValue(row)}
-                                  onChange={(e) => setDraft((prev) => ({ ...prev, [row.productId]: e.target.value }))}
+                                  onChange={(e) => setDraft((prev) => ({ ...prev, [productUnitKey(row.productId, row.unit ?? '')]: e.target.value }))}
                                   className={cn(warmField, 'h-9 w-28 rounded-warm border px-2 text-end font-warm-mono text-warm-mono-sm')}
                                 />
                                 <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">{row.unit}</span>
@@ -391,14 +387,10 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
                               <bdi
                                 dir="ltr"
                                 className="font-warm-mono tabular-nums"
-                                title={
-                                  consumption.mixedUnitProductIds.includes(row.productId)
-                                    ? 'وُجدت وحدات مختلفة لهذا المكون في أوامر الإنتاج — الرقم مجموع بوحدات مختلطة، راجع الأوامر'
-                                    : 'المستهلك فعلياً حسب إتمام أوامر الأعضاء (المخزون لا يتحرك من التشغيلة)'
-                                }
+                                title="المستهلك فعلياً حسب إتمام أوامر الأعضاء (المخزون لا يتحرك من التشغيلة)"
                               >
                                 {round4(row.consumed)}{' '}
-                                {consumption.mixedUnitProductIds.includes(row.productId) ? '⚠' : row.unit}
+                                {row.unit}
                               </bdi>
                             ) : (
                               <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">—</span>

@@ -158,7 +158,8 @@ const EMULATOR_UP = await probeFirestoreEmulator(EMULATOR_PORT, PROJECT_ID);
 // named the port, they asked for the emulator to be there: if the positive probe
 // fails, that is a failed run, not a reason to quietly skip the whole suite.
 // Only the unconfigured default port may fall back to a skip, and it warns loudly.
-const EMULATOR_PORT_REQUESTED = process.env.FACTORY_ERP_EMULATOR_PORT != null;
+const EMULATOR_PORT_REQUESTED = process.env.FACTORY_ERP_EMULATOR_PORT != null
+  || process.env.FACTORY_ERP_ALLOW_FIRESTORE_IO === '1';
 if (!EMULATOR_UP && EMULATOR_PORT_REQUESTED) {
   throw new Error(
     `[firestore-emulator-probe] FACTORY_ERP_EMULATOR_PORT=${EMULATOR_PORT} was requested, but ` +

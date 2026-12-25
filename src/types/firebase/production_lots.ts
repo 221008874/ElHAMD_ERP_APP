@@ -1,6 +1,7 @@
 import type { Timestamp } from 'firebase/firestore';
 import type { Timestamps } from './common';
 import type { BomItem } from './boms';
+import { productUnitKey } from '../../services/UomService';
 
 /**
  * تشغيلة (production lot / batch) — ONE material load charged into the machine.
@@ -110,11 +111,12 @@ export function aggregateLotQuantities(
   for (const part of parts) {
     for (const line of part ?? []) {
       if (!line?.productId) continue;
-      const existing = byProduct.get(line.productId);
+      const key = productUnitKey(line.productId, line.unit ?? '');
+      const existing = byProduct.get(key);
       if (existing) {
         existing.quantity += line.quantity;
       } else {
-        byProduct.set(line.productId, { ...line });
+        byProduct.set(key, { ...line });
       }
     }
   }
@@ -171,9 +173,10 @@ function byProduct(lines: LotComponentLine[] | undefined): Map<string, LotCompon
   const map = new Map<string, LotComponentLine>();
   for (const line of lines ?? []) {
     if (!line?.productId) continue;
-    const existing = map.get(line.productId);
+    const key = productUnitKey(line.productId, line.unit ?? '');
+    const existing = map.get(key);
     if (existing) existing.quantity += line.quantity;
-    else map.set(line.productId, { ...line });
+    else map.set(key, { ...line });
   }
   return map;
 }
@@ -196,10 +199,11 @@ export function lotWeightVariance(
   const consumedMap = byProduct(consumed);
   const rows: LotWeightVarianceRow[] = [];
 
-  const push = (productId: string): void => {
-    const p = plannedMap.get(productId);
-    const i = issuedMap.get(productId);
-    const c = consumedMap.get(productId);
+  const push = (key: string): void => {
+    const p = plannedMap.get(key);
+    const i = issuedMap.get(key);
+    const c = consumedMap.get(key);
+    const productId = (p ?? i ?? c)!.productId;
     rows.push({
       productId,
       productName: p?.productName || i?.productName || c?.productName || productId,
