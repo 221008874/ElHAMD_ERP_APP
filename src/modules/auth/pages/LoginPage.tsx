@@ -1,4 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { loginFormSchema, type LoginFormData } from '../../../schemas/authSchema';
 import { useAuth } from '../hooks/useAuth';
 import ForgotPasswordModal from '../components/ForgotPasswordModal';
 import { ThemeToggle } from '../../../components/layout/ThemeToggle';
@@ -26,24 +29,20 @@ const inputClass =
 
 export default function LoginPage() {
   const { login, isLoading, error, clearError } = useAuth();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const { register, handleSubmit, formState: { errors } } = useForm<LoginFormData>({
+    resolver: zodResolver(loginFormSchema),
+    defaultValues: { email: '', password: '' },
+  });
+
+  const onSubmit = async (data: LoginFormData) => {
     clearError();
     try {
-      await login(email, password);
+      await login(data.email, data.password);
     } catch {
-      // `authStore.login` sets the store error before rethrowing, so the red
-      // box below already renders it. React does not await an onSubmit handler
-      // and there is no window 'unhandledrejection' listener, so without this
-      // catch every failed attempt produced an unhandled rejection in the
-      // console. Swallowing here is safe precisely because the store owns the
-      // message; the throw exists to abort the post-login navigation in
-      // `useAuth`, not to reach the browser.
+      // `authStore.login` sets the store error before rethrowing
     }
   };
 
@@ -95,7 +94,7 @@ export default function LoginPage() {
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="flex flex-col gap-gutter-lg">
+              <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-gutter-lg">
                 <div className="flex flex-col gap-gutter-xs">
                   <label htmlFor="email" className="font-warm-label text-warm-label-md leading-snug text-light-on-surface dark:text-dark-on-surface">
                     البريد الإلكتروني
@@ -105,14 +104,15 @@ export default function LoginPage() {
                       id="email"
                       type="email"
                       dir="ltr"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      {...register('email')}
                       className={`${inputClass} text-right`}
                       placeholder="name@elhamd-factory.com"
-                      required
                       autoComplete="email"
                     />
                   </div>
+                  {errors.email && (
+                    <p className="text-warm-body-sm text-light-error dark:text-dark-error">{errors.email.message}</p>
+                  )}
                 </div>
 
                 <div className="flex flex-col gap-gutter-xs">
@@ -133,11 +133,9 @@ export default function LoginPage() {
                       id="password"
                       type={showPassword ? 'text' : 'password'}
                       dir="ltr"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
+                      {...register('password')}
                       className={`${inputClass} pe-[44px] text-right`}
                       placeholder="••••••••"
-                      required
                       autoComplete="current-password"
                     />
                     <button
@@ -150,6 +148,9 @@ export default function LoginPage() {
                       <EyeIcon off={showPassword} />
                     </button>
                   </div>
+                  {errors.password && (
+                    <p className="text-warm-body-sm text-light-error dark:text-dark-error">{errors.password.message}</p>
+                  )}
                 </div>
 
                 <button
