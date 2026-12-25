@@ -35,6 +35,10 @@ const productBaseSchema = z.object({
   unitPrice: money('سعر الوحدة'),
   costPrice: money('تكلفة الوحدة'),
   abcClass: z.enum(['A', 'B', 'C']).optional(),
+  /** Material consumption timing for production orders. Defaults to 'backward'. */
+  flushingMethod: z.enum(['manual', 'forward', 'backward']).optional(),
+  /** Manufacturing batch unit: production output unit, separate from stock unit. */
+  batchUnit: z.string().trim().max(64, 'وحدة الدفعة طويلة جداً').optional(),
   /**
    * What the item is in the material flow. Required: it is what keeps raw
    * materials out of the finished-product pickers (and vice versa). Legacy

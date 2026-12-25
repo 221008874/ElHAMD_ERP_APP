@@ -29,6 +29,8 @@ type MovementData = {
   notes?: string;
   oldQuantity?: number;
   newQuantity?: number;
+  /** Optional stock lot this movement is tied to (for lot traceability). */
+  stockLotId?: string;
 };
 
 export class InventoryTransactionService {
@@ -451,6 +453,7 @@ export class InventoryTransactionService {
       referenceType: data.referenceType,
       referenceId: data.referenceId,
       notes: data.notes ?? '',
+      ...(data.stockLotId ? { stockLotId: data.stockLotId } : {}),
       // Optional adjustment snapshot; omitted (not undefined — Firestore
       // rejects undefined values) when the caller has no before/after.
       ...(typeof data.oldQuantity === 'number' ? { oldQuantity: data.oldQuantity } : {}),

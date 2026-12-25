@@ -94,6 +94,20 @@ export interface Product extends Timestamps {
   /** ABC cycle-count class (defaults to C when absent). */
   abcClass?: 'A' | 'B' | 'C';
   /**
+   * Material consumption timing for production orders using this product:
+   *  - 'backward'   consume at completion (current default, unchanged)
+   *  - 'forward'    consume at order start/release
+   *  - 'manual'     no automatic consumption; explicit material issue required
+   */
+  flushingMethod?: 'manual' | 'forward' | 'backward';
+  /**
+   * Manufacturing batch unit: when set, production output is measured in this
+   * unit while stock is tracked in `unit`/`baseUnit`. Conversion between the
+   * two uses the product's declared `uomConversions`. Absent = production and
+   * stock units are identical (current behavior).
+   */
+  batchUnit?: string;
+  /**
    * What the item is in the material flow. Absent on records created before
    * the classification existed (they stay selectable everywhere; see
    * `filterProductsForUse`).
@@ -130,6 +144,10 @@ export interface ProductCreate {
   notes?: string;
   packageSize?: number;
   packageUnit?: string;
+  /** Material consumption timing for production orders using this product. */
+  flushingMethod?: 'manual' | 'forward' | 'backward';
+  /** Manufacturing batch unit: production output unit, separate from stock unit. */
+  batchUnit?: string;
 }
 
 export interface ProductUpdate {
@@ -151,4 +169,8 @@ export interface ProductUpdate {
   notes?: string;
   packageSize?: number;
   packageUnit?: string;
+  /** Material consumption timing for production orders using this product. */
+  flushingMethod?: 'manual' | 'forward' | 'backward';
+  /** Manufacturing batch unit: production output unit, separate from stock unit. */
+  batchUnit?: string;
 }

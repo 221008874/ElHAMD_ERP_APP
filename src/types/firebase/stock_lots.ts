@@ -1,5 +1,6 @@
 import type { Timestamp } from 'firebase/firestore';
 import type { Timestamps, LotStatus, QualityStatus } from './common';
+import type { UomConversion } from './products';
 
 export interface StockLot extends Timestamps {
   id: string;
@@ -27,6 +28,12 @@ export interface StockLot extends Timestamps {
   shelfLife?: number;
   locationZone?: string;
   locationBin?: string;
+  /**
+   * Lot-specific UOM conversions that override product-level conversions for
+   * THIS lot only (e.g. steel coil kg/m varies by lot thickness). When consuming
+   * from this lot, these take precedence over product.uomConversions.
+   */
+  uomConversions?: UomConversion[];
 }
 
 export interface StockLotCreate {
@@ -48,6 +55,7 @@ export interface StockLotCreate {
   shelfLife?: number;
   locationZone?: string;
   locationBin?: string;
+  uomConversions?: UomConversion[];
 }
 
 export interface StockLotUpdate {

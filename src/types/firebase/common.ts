@@ -34,7 +34,7 @@ export type Status = 'active' | 'inactive' | 'draft' | 'archived';
  * state machine (service + firestore.rules) can produce.
  */
 /** Production order lifecycle (production_orders rules). */
-export type ProductionOrderStatus = 'pending' | 'approved' | 'processing' | 'partially_completed' | 'completed' | 'cancelled';
+export type ProductionOrderStatus = 'pending' | 'approved' | 'processing' | 'partially_completed' | 'reported_finished' | 'completed' | 'cancelled';
 /** Sales order lifecycle (sales_orders rules). */
 export type SalesOrderStatus = 'draft' | 'pending' | 'approved' | 'partially_delivered' | 'completed' | 'cancelled';
 /** Delivery lifecycle (deliveries rules). */
