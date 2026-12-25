@@ -135,12 +135,12 @@ describe('DocPrintDialog verification QR', () => {
       footerLabel: documentData.footerLabel,
     });
     const qr = screen.getByRole('img', { name: 'رمز التحقق من المستند' });
-    expect(JSON.parse(qr.getAttribute('data-value') ?? '{}')).toEqual({
-      type: 'factory-erp-document-verification',
-      version: 1,
-      exportId: verification.exportId,
-      sha256: verification.sha256,
-    });
+    // The QR is a verification LINK, not a data blob: scanning it opens the
+    // public verify page with the export id and hash pre-filled.
+    const qrUrl = new URL(qr.getAttribute('data-value') ?? '', 'https://placeholder.invalid');
+    expect(qrUrl.pathname).toBe('/verify');
+    expect(qrUrl.searchParams.get('export')).toBe(verification.exportId);
+    expect(qrUrl.searchParams.get('hash')).toBe(verification.sha256);
     expect(screen.getByText('امسح الرمز للتحقق')).toBeInTheDocument();
     expect(await axe(document.body)).toHaveNoViolations();
   });

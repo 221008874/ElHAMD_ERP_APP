@@ -1,6 +1,7 @@
 import type { Timestamp } from 'firebase/firestore';
 import type { Timestamps } from './common';
 import type { BomItem } from './boms';
+import { productUnitKey } from '../../services/UomService';
 
 /**
  * تشغيلة (production lot / batch) — ONE material load charged into the machine.
@@ -110,11 +111,12 @@ export function aggregateLotQuantities(
   for (const part of parts) {
     for (const line of part ?? []) {
       if (!line?.productId) continue;
-      const existing = byProduct.get(line.productId);
+      const key = productUnitKey(line.productId, line.unit ?? '');
+      const existing = byProduct.get(key);
       if (existing) {
         existing.quantity += line.quantity;
       } else {
-        byProduct.set(line.productId, { ...line });
+        byProduct.set(key, { ...line });
       }
     }
   }
@@ -127,3 +129,116 @@ export interface ProductionLotCreate {
   /** Optional operator-entered issued weights at creation time; more often set at start. */
   issuedQuantities?: ProductionLot['issuedQuantities'];
 }
+
+/* ── Planned vs issued weight reconciliation ────────────────────────────────
+ *
+ * The lot's whole point is comparing the recipe with the real machine load.
+ * These helpers are pure so the detail table, the exception counts and the
+ * list badge all read the SAME comparison, with the union-by-product rule
+ * stated once: a component present on only one side is still shown, never
+ * silently dropped.
+ */
+
+/** One component's planned-vs-issued (vs consumed) comparison. */
+export interface LotWeightVarianceRow {
+  productId: string;
+  productName: string;
+  unit: string;
+  planned: number | null;
+  issued: number | null;
+  /** Material consumed by the member orders' completions; `null` if none. */
+  consumed: number | null;
+  /** issued − planned; `null` when either side is missing. */
+  difference: number | null;
+}
+
+export interface LotWeightVarianceSummary {
+  /** Rows with both sides where issued is meaningfully above planned. */
+  overIssued: number;
+  /** Rows with both sides where issued is meaningfully below planned. */
+  underIssued: number;
+  /** Rows with both sides and no meaningful difference. */
+  matched: number;
+  /** Planned components with no issued weight recorded. */
+  missingIssued: number;
+  /** Issued materials with no planned component (extra material). */
+  missingPlanned: number;
+}
+
+/** Float noise from accumulated BOM line quantities. */
+const WEIGHT_EPSILON = 1e-9;
+
+/** Sum duplicate component lines by productId (defensive: lists are normally aggregated). */
+function byProduct(lines: LotComponentLine[] | undefined): Map<string, LotComponentLine> {
+  const map = new Map<string, LotComponentLine>();
+  for (const line of lines ?? []) {
+    if (!line?.productId) continue;
+    const key = productUnitKey(line.productId, line.unit ?? '');
+    const existing = map.get(key);
+    if (existing) existing.quantity += line.quantity;
+    else map.set(key, { ...line });
+  }
+  return map;
+}
+
+/**
+ * Union of the given component lists, in planned order then issued-only then
+ * consumed-only. A component present on only one side is still shown, never
+ * silently dropped.
+ *
+ * `consumed` is optional so the list badge can compare planned vs issued
+ * without loading member orders.
+ */
+export function lotWeightVariance(
+  planned: LotComponentLine[] | undefined,
+  issued: LotComponentLine[] | undefined,
+  consumed: LotComponentLine[] | undefined = [],
+): LotWeightVarianceRow[] {
+  const plannedMap = byProduct(planned);
+  const issuedMap = byProduct(issued);
+  const consumedMap = byProduct(consumed);
+  const rows: LotWeightVarianceRow[] = [];
+
+  const push = (key: string): void => {
+    const p = plannedMap.get(key);
+    const i = issuedMap.get(key);
+    const c = consumedMap.get(key);
+    const productId = (p ?? i ?? c)!.productId;
+    rows.push({
+      productId,
+      productName: p?.productName || i?.productName || c?.productName || productId,
+      unit: p?.unit || i?.unit || c?.unit || '',
+      planned: p ? p.quantity : null,
+      issued: i ? i.quantity : null,
+      consumed: c ? c.quantity : null,
+      difference: p && i ? i.quantity - p.quantity : null,
+    });
+  };
+
+  for (const productId of plannedMap.keys()) push(productId);
+  for (const productId of issuedMap.keys()) if (!plannedMap.has(productId)) push(productId);
+  for (const productId of consumedMap.keys()) {
+    if (!plannedMap.has(productId) && !issuedMap.has(productId)) push(productId);
+  }
+  return rows;
+}
+
+/** Count what the variance rows say, without summing across units. */
+export function summarizeLotWeightVariance(rows: LotWeightVarianceRow[]): LotWeightVarianceSummary {
+  const summary: LotWeightVarianceSummary = {
+    overIssued: 0,
+    underIssued: 0,
+    matched: 0,
+    missingIssued: 0,
+    missingPlanned: 0,
+  };
+  for (const row of rows) {
+    if (row.planned == null) summary.missingPlanned += 1;
+    else if (row.issued == null) summary.missingIssued += 1;
+    else if (row.difference != null && row.difference > WEIGHT_EPSILON) summary.overIssued += 1;
+    else if (row.difference != null && row.difference < -WEIGHT_EPSILON) summary.underIssued += 1;
+    else summary.matched += 1;
+  }
+  return summary;
+}
+

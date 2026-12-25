@@ -15,7 +15,6 @@ import {
   type ProductionLotCreate,
   type ProductionLotStatus,
   type LotComponentLine,
-  type ProductionLotAllocation,
 } from '../types/firebase/production_lots';
 
 /** Same set ProductionService uses for archive guards. */
@@ -85,27 +84,40 @@ export class ProductionLotService {
   }
 
   /** Ordered shells for list views, newest first. */
-  async listLots(params: { cursor?: unknown; pageSize?: number; status?: string; search?: string } = {}): Promise<PaginatedResult<ProductionLot>> {
+  async listLots(params: {
+    cursor?: unknown;
+    pageSize?: number;
+    status?: string;
+    search?: string;
+    /** Field the search term matches; defaults to the lot number. */
+    searchField?: 'lotNumber' | 'name';
+  } = {}): Promise<PaginatedResult<ProductionLot>> {
     if (params.search?.trim()) {
       const term = params.search.trim();
+      // One field per search: a range filter and its orderBy must address the
+      // same field, and matching number OR name in one query would need an
+      // undeployed composite index. Both fields have a single-field index, so
+      // the caller picks which one the term belongs to.
+      const field = params.searchField === 'name' ? 'name' : 'lotNumber';
       const constraints: QueryConstraint[] = [
-        where('lotNumber', '>=', term),
-        where('lotNumber', '<=', term + '\uf8ff'),
+        where(field, '>=', term),
+        where(field, '<=', term + '\uf8ff'),
       ];
       // NOTE — `status` is deliberately NOT combined with the search range.
       //
-      // Doing so needs a `status + lotNumber` composite that
+      // Doing so needs a `status + <search field>` composite that
       // `firestore.indexes.json` does not carry, so the query would fail at
       // runtime with FAILED_PRECONDITION — an empty list, which reads as "your
       // search found nothing". The UI therefore disables the status filter while
       // a search is active and says so, rather than silently returning lots the
       // filter visibly excludes.
       //
-      // Adding the composite (`status ASC, lotNumber ASC`) and deploying it is the
-      // real fix; until that ships, do not add the constraint here.
+      // Adding the composites (`status ASC, lotNumber ASC` and `status ASC, name
+      // ASC`) and deploying them is the real fix; until that ships, do not add
+      // the constraint here.
       return this.lots.queryPaginated({
         constraints,
-        orderByField: 'lotNumber',
+        orderByField: field,
         orderDirection: 'asc',
         limitCount: params.pageSize ?? 20,
         cursor: params.cursor,
@@ -296,6 +308,61 @@ export class ProductionLotService {
   }
 
   /**
+   * Correct the recorded machine-load weights while the lot runs.
+   *
+   * `issuedQuantities` was write-once at start: a mistyped weight (a digit
+   * dropped from 300 kg) stayed wrong for the life of the lot and there was no
+   * way to fix it. Corrections are edits of a shop-floor record, so they are
+   * only allowed on an `in_progress` lot, require a reason, and are audited
+   * with that reason. The planned aggregates are NOT touched.
+   */
+  async updateIssuedQuantities(
+    id: string,
+    issuedQuantities: ProductionLot['issuedQuantities'],
+    reason: string,
+  ): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+
+    const lot = await this.lots.getById(id);
+    if (!lot) throw new Error('التشغيلة غير موجودة');
+    if (lot.status !== 'in_progress') {
+      throw new Error('يمكن تصحيح الأوزان في تشغيلة قيد التنفيذ فقط');
+    }
+    if (!reason?.trim()) throw new Error('سبب تعديل الأوزان مطلوب');
+    const issued = (issuedQuantities ?? []).map(normalizeIssuedLine);
+    if (issued.length === 0) throw new Error('لا توجد أوزان لتسجيلها');
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PRODUCTION_LOTS, id);
+        const snap = await ctx.get(ref);
+        const fresh = snap.data() as ProductionLot | undefined;
+        if (!fresh) throw new Error('التشغيلة غير موجودة');
+        if (fresh.status !== 'in_progress') {
+          throw new Error('يمكن تصحيح الأوزان في تشغيلة قيد التنفيذ فقط');
+        }
+        ctx.update(ref, {
+          issuedQuantities: issued,
+          updatedAt: new Date(),
+          updatedBy: ctx.userId,
+        });
+      },
+      audit: {
+        action: 'PRODUCTION_LOT_WEIGHTS_CORRECTED',
+        resource: COLLECTIONS.PRODUCTION_LOTS,
+        resourceId: id,
+        metadata: {
+          lotNumber: lot.lotNumber,
+          reason: reason.trim(),
+          componentCount: issued.length,
+          before: lot.issuedQuantities ?? [],
+          after: issued,
+        },
+      },
+    });
+  }
+
+  /**
    * Re-read the lot's member orders INSIDE the transaction and classify them.
    *
    * The pre-flight checks in `completeLot` / `cancelLot` capture a member list in
@@ -469,37 +536,8 @@ export class ProductionLotService {
   }
 
   /**
-   * Member view for the lot detail UI: lot header + each member order with
-   * its own allocation. Single batched reads, no queries beyond the one
-   * equality filter in `getOrdersByLot`.
+   * Direct document read used by rule-level and service-level guards.
    */
-  async getLotWithMembers(lotId: string): Promise<{
-    lot: ProductionLot;
-    members: Array<{
-      order: import('../types/firebase/production_orders').ProductionOrder;
-      allocation: ProductionLotAllocation;
-    }>;
-  } | null> {
-    const lot = await this.getLotById(lotId);
-    if (!lot) return null;
-    const orders = await this.getOrdersByLot(lotId);
-    const members = orders.map((order) => ({
-      order,
-      allocation: {
-        productionOrderId: order.id,
-        orderNumber: order.orderNumber,
-        productId: order.productId,
-        productName: (order as unknown as { productName?: string }).productName ?? '',
-        bomId: order.bomId,
-        quantity: order.quantity,
-        plannedQuantities: lot.plannedQuantities ?? [],
-        allocatedQuantities: order.lotPlannedQuantities ?? [],
-      },
-    }));
-    return { lot, members };
-  }
-
-  /** Direct document read used by rule-level and service-level guards. */
   async requireLotDoc(id: string): Promise<ProductionLot> {
     const snap = await getDoc(doc(db, COLLECTIONS.PRODUCTION_LOTS, id));
     if (!snap.exists()) throw new Error(`التشغيلة غير موجودة: ${id}`);

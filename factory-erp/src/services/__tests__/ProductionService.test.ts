@@ -435,6 +435,17 @@ mockStore.data = {};
   });
 
   describe('createBom', () => {
+    it('preserves mixed units, declared costs, waste and sub-gram quantities', () => {
+      const item = { productId: 'prod-raw-1', productName: 'Raw', productCode: 'RM', unit: 'kg', quantity: 0.0018, unitCost: 5 };
+      expect(ProductionService.normalizeBomItems([
+        item, { ...item }, { ...item, unit: 'g', quantity: 500 },
+        { ...item, unitCost: 7 }, { ...item, wastePercentage: 10 },
+      ])).toEqual([
+        { ...item, quantity: 0.0036 }, { ...item, unit: 'g', quantity: 500 },
+        { ...item, unitCost: 7 }, { ...item, wastePercentage: 10 },
+      ]);
+    });
+
     it('should create a BOM in draft status with atomic audit', async () => {
       const bom = await service.createBom({
         productId: 'prod-finished',

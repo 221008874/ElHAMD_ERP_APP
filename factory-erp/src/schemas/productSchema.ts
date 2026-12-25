@@ -63,7 +63,7 @@ const productBaseSchema = z.object({
  * typing instead of getting a save-time refusal after filling the form. The
  * service stays authoritative.
  */
-function refineProduct(data: z.infer<typeof productBaseSchema>, ctx: z.RefinementCtx): void {
+function refineProduct(data: Omit<z.infer<typeof productBaseSchema>, 'itemType'>, ctx: z.RefinementCtx): void {
   // A pack label without a pack size has no meaning (and the pack cost sheet
   // would divide by nothing).
   if (data.packageUnit && data.packageSize == null) {
@@ -74,11 +74,7 @@ function refineProduct(data: z.infer<typeof productBaseSchema>, ctx: z.Refinemen
     });
   }
 
-  const stockUnits = new Set(
-    [data.unit, data.baseUnit]
-      .filter((unit): unit is string => typeof unit === 'string' && unit.trim() !== '')
-      .map(normUnit),
-  );
+  const stockUnits = new Set([normUnit(data.baseUnit?.trim() || data.unit)]);
   const seen = new Set<string>();
   (data.uomConversions ?? []).forEach((conversion, index) => {
     const from = normUnit(conversion.fromUnit);
@@ -106,9 +102,8 @@ export const productFormSchema = productBaseSchema.superRefine(refineProduct);
 /**
  * The bulk-import contract: same field rules, but the item type may be absent
  * (an Excel file does not carry it; imported rows stay unclassified and
- * selectable everywhere), and the cross-field refinements are not applied to a
- * half-specified row.
+ * selectable everywhere); supplied fields retain the form's cross-field rules.
  */
-export const productImportSchema = productBaseSchema.partial({ itemType: true });
+export const productImportSchema = productBaseSchema.partial({ itemType: true }).superRefine(refineProduct);
 
 export type ProductFormData = z.infer<typeof productFormSchema>;

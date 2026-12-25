@@ -36,6 +36,10 @@ vi.mock('firebase/firestore', () => {
     for (const c of cs) {
       if (c.op === '==') { if (v[c.field] !== c.value) return false; }
       else if (c.op === 'in') { if (!(c.value as unknown[]).includes(v[c.field])) return false; }
+      // Range constraints: a document missing the field is excluded, exactly
+      // like Firestore's single-field index behaviour.
+      else if (c.op === '>=') { if (!((v[c.field] as never) >= (c.value as never))) return false; }
+      else if (c.op === '<=') { if (!((v[c.field] as never) <= (c.value as never))) return false; }
     }
     return true;
   }
@@ -150,7 +154,7 @@ vi.mock('../DocumentNumberService', () => {
 
 const { ProductionService } = await import('../ProductionService');
 const { productionLotService } = await import('../ProductionLotService');
-const { lotAllocatedQuantities, aggregateLotQuantities } = await import('../../types/firebase/production_lots');
+const { lotAllocatedQuantities, aggregateLotQuantities, lotWeightVariance, summarizeLotWeightVariance } = await import('../../types/firebase/production_lots');
 
 /** Two-component spread-chocolate mix, waste on the flavour line. */
 const MIX_ITEMS = [
@@ -205,6 +209,83 @@ describe('تشغيلة allocation math (pure)', () => {
     expect(hazelnut.quantity).toBeCloseTo(1 * 700 * 1.1, 9);
     expect(total).toHaveLength(2);
   });
+
+  it('keeps quantities for the same component in different units separate', () => {
+    const kg = { productId: 'cocoa', productName: 'كاكاو', unit: 'kg', quantity: 2 };
+    const g = { ...kg, unit: 'g', quantity: 500 };
+    expect(aggregateLotQuantities([[kg, g], [{ ...kg, quantity: 1 }]])).toEqual([
+      { ...kg, quantity: 3 }, g,
+    ]);
+    expect(lotWeightVariance([kg, g], [kg, g])).toMatchObject([
+      { unit: 'kg', planned: 2, issued: 2, difference: 0 },
+      { unit: 'g', planned: 500, issued: 500, difference: 0 },
+    ]);
+  });
+});
+
+describe('تشغيلة weight variance (pure)', () => {
+  const planned = [
+    { productId: 'cocoa', productName: 'كاكاو', unit: 'kg', quantity: 200 },
+    { productId: 'hazelnut', productName: 'بندق', unit: 'kg', quantity: 110 },
+  ];
+
+  it('reports the per-component difference and counts exceptions', () => {
+    const rows = lotWeightVariance(planned, [
+      { productId: 'cocoa', productName: 'كاكاو', unit: 'kg', quantity: 205 },
+      { productId: 'hazelnut', productName: 'بندق', unit: 'kg', quantity: 110 },
+    ]);
+    expect(rows[0]!.difference).toBeCloseTo(5, 9);
+    const summary = summarizeLotWeightVariance(rows);
+    expect(summary.overIssued).toBe(1);
+    expect(summary.matched).toBe(1);
+    expect(summary.underIssued).toBe(0);
+  });
+
+  it('counts under-issue separately from over-issue', () => {
+    const rows = lotWeightVariance(planned, [
+      { productId: 'cocoa', productName: 'كاكاو', unit: 'kg', quantity: 195 },
+    ]);
+    const summary = summarizeLotWeightVariance(rows);
+    expect(summary.underIssued).toBe(1);
+    expect(summary.missingIssued).toBe(1); // hazelnut has no issued weight
+  });
+
+  it('keeps components that exist on only one side instead of dropping them', () => {
+    const rows = lotWeightVariance(planned, [
+      { productId: 'extra', productName: 'سكر', unit: 'kg', quantity: 5 },
+    ]);
+    expect(rows).toHaveLength(3);
+    const summary = summarizeLotWeightVariance(rows);
+    expect(summary.missingIssued).toBe(2);
+    expect(summary.missingPlanned).toBe(1);
+  });
+
+  it('treats float noise as no difference', () => {
+    const rows = lotWeightVariance(
+      [{ productId: 'a', productName: 'A', unit: 'kg', quantity: 0.1 + 0.2 }],
+      [{ productId: 'a', productName: 'A', unit: 'kg', quantity: 0.3 }],
+    );
+    const summary = summarizeLotWeightVariance(rows);
+    expect(summary.overIssued).toBe(0);
+    expect(summary.underIssued).toBe(0);
+    expect(summary.matched).toBe(1);
+  });
+
+  it('adds consumed-only components and keeps consumed separate from planned/issued', () => {
+    const rows = lotWeightVariance(
+      [{ productId: 'cocoa', productName: 'كاكاو', unit: 'kg', quantity: 200 }],
+      [],
+      [{ productId: 'extra', productName: 'سكر', unit: 'kg', quantity: 3 }],
+    );
+    expect(rows).toHaveLength(2);
+    const extra = rows.find((r) => r.productId === 'extra')!;
+    expect(extra.consumed).toBe(3);
+    expect(extra.planned).toBeNull();
+    expect(extra.issued).toBeNull();
+    expect(extra.difference).toBeNull();
+    // A consumed line does not fabricate a planned/issued difference.
+    expect(rows.find((r) => r.productId === 'cocoa')!.consumed).toBeNull();
+  });
 });
 
 describe('تشغيلة lifecycle (ProductionLotService)', () => {
@@ -234,6 +315,30 @@ describe('تشغيلة lifecycle (ProductionLotService)', () => {
         name: 'x',
         issuedQuantities: [{ productId: 'cocoa', productName: 'كاكاو', unit: 'kg', quantity: -5 }],
       })).rejects.toThrow('رقماً غير سالب');
+    });
+  });
+
+  describe('listLots search', () => {
+    it('searches by lot number by default and by name when asked', async () => {
+      const base = {
+        status: 'planned', plannedQuantities: [], totalOrderQuantity: 0, orderCount: 0,
+        productionOrderIds: [], createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      };
+      mockStore.data[COLLECTIONS.PRODUCTION_LOTS] = {
+        'lot-a': { id: 'lot-a', lotNumber: 'PLOT-000001', name: 'خلطة الشوكولاتة', ...base },
+        'lot-b': { id: 'lot-b', lotNumber: 'PLOT-000002', name: 'تعبئة 200 جم', ...base },
+      };
+
+      const byNumber = await productionLotService.listLots({ search: 'PLOT-000002' });
+      expect(byNumber.data.map((l) => l.lotNumber)).toEqual(['PLOT-000002']);
+
+      // A name term finds nothing when matched against the number…
+      const wrongField = await productionLotService.listLots({ search: 'خلطة' });
+      expect(wrongField.data).toEqual([]);
+
+      // …and the right row when the caller says it is a name search.
+      const byName = await productionLotService.listLots({ search: 'خلطة', searchField: 'name' });
+      expect(byName.data.map((l) => l.lotNumber)).toEqual(['PLOT-000001']);
     });
   });
 
@@ -271,6 +376,70 @@ describe('تشغيلة lifecycle (ProductionLotService)', () => {
       await productionLotService.startLot(lot.id, [{ productId: 'cocoa', productName: 'كاكاو', unit: 'kg', quantity: 1 }]);
       await expect(productionLotService.startLot(lot.id, [{ productId: 'cocoa', productName: 'كاكاو', unit: 'kg', quantity: 1 }]))
         .rejects.toThrow('من حالة التخطيط فقط');
+    });
+  });
+
+  describe('updateIssuedQuantities', () => {
+    it('corrects a running lot weights with a reason, and audits the reason', async () => {
+      const lot = await productionLotService.createLot({ name: 'W1' });
+      await productionLotService.startLot(lot.id, [
+        { productId: 'cocoa', productName: 'كاكاو', unit: 'kg', quantity: 300 },
+      ]);
+
+      await productionLotService.updateIssuedQuantities(
+        lot.id,
+        [{ productId: 'cocoa', productName: 'كاكاو', unit: 'kg', quantity: 305 }],
+        'تصحيح رقم مُدخل',
+      );
+
+      const after = lotRow(lot.id);
+      expect((after.issuedQuantities as Array<{ quantity: number }>)[0]!.quantity).toBe(305);
+      // The planned aggregates are untouched by a correction.
+      expect(after.plannedQuantities).toEqual([]);
+      const audits = Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {}) as Record<string, unknown>[];
+      expect(audits.some((a) => JSON.stringify(a).includes('تصحيح رقم مُدخل'))).toBe(true);
+    });
+
+    it('refuses on a planned lot (weights only exist after start)', async () => {
+      const lot = await productionLotService.createLot({ name: 'W2' });
+      await expect(
+        productionLotService.updateIssuedQuantities(
+          lot.id,
+          [{ productId: 'cocoa', productName: 'كاكاو', unit: 'kg', quantity: 1 }],
+          'x',
+        ),
+      ).rejects.toThrow('قيد التنفيذ فقط');
+    });
+
+    it('requires a reason and at least one line', async () => {
+      const lot = await productionLotService.createLot({ name: 'W3' });
+      await productionLotService.startLot(lot.id, [
+        { productId: 'cocoa', productName: 'كاكاو', unit: 'kg', quantity: 300 },
+      ]);
+      await expect(
+        productionLotService.updateIssuedQuantities(
+          lot.id,
+          [{ productId: 'cocoa', productName: 'كاكاو', unit: 'kg', quantity: 1 }],
+          '   ',
+        ),
+      ).rejects.toThrow('سبب تعديل الأوزان مطلوب');
+      await expect(productionLotService.updateIssuedQuantities(lot.id, [], 'سبب')).rejects.toThrow(
+        'لا توجد أوزان لتسجيلها',
+      );
+    });
+
+    it('refuses a negative weight', async () => {
+      const lot = await productionLotService.createLot({ name: 'W4' });
+      await productionLotService.startLot(lot.id, [
+        { productId: 'cocoa', productName: 'كاكاو', unit: 'kg', quantity: 300 },
+      ]);
+      await expect(
+        productionLotService.updateIssuedQuantities(
+          lot.id,
+          [{ productId: 'cocoa', productName: 'كاكاو', unit: 'kg', quantity: -1 }],
+          'خطأ',
+        ),
+      ).rejects.toThrow('غير سالب');
     });
   });
 

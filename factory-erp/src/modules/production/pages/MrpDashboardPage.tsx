@@ -17,7 +17,7 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
-import { useMrpDashboard, useMrpRuns, useMrpResults, useMrpPlannedOrders, useRunMrp, useApprovePlannedOrder, useCancelPlannedOrder, useConvertToRequisition } from '../hooks/useMrp';
+import { useMrpDashboard, useMrpRuns, useMrpResults, useMrpPlannedOrders, useRunMrp, useApprovePlannedOrder, useCancelPlannedOrder, useConvertToRequisition, useReleaseToProduction } from '../hooks/useMrp';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { DocumentExportMenu } from '../../../components/feedback/DocumentExportMenu';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -138,6 +138,7 @@ const PLANNED_STATUS_PILL: Record<string, string> = {
   pending: warningPill,
   approved: infoPill,
   converted_to_pr: successPill,
+  converted_to_production: successPill,
   cancelled: neutralPill,
 };
 
@@ -166,6 +167,7 @@ const PLANNED_STATUS_FILTERS: Array<{ value: 'all' | MrpPlannedOrder['status']; 
   { value: 'pending', label: 'معلق' },
   { value: 'approved', label: 'معتمد' },
   { value: 'converted_to_pr', label: 'محوَّل' },
+  { value: 'converted_to_production', label: 'محوَّل لإنتاج' },
   { value: 'cancelled', label: 'ملغى' },
 ];
 
@@ -473,9 +475,10 @@ export default function MrpDashboardPage() {
   const approveMutation = useApprovePlannedOrder();
   const cancelMutation = useCancelPlannedOrder();
   const convertMutation = useConvertToRequisition();
+  const releaseMutation = useReleaseToProduction();
   const { toast } = useToast();
   const fmtCurrency = useFormatCurrency();
-  const [confirm, setConfirm] = useState<{ kind: 'approve' | 'convert' | 'cancel'; order: MrpPlannedOrder } | null>(null);
+  const [confirm, setConfirm] = useState<{ kind: 'approve' | 'convert' | 'cancel' | 'release'; order: MrpPlannedOrder } | null>(null);
   const [runDialogOpen, setRunDialogOpen] = useState(false);
 
   // Filters are client-side over the rows of ONE selected run, which is a
@@ -548,12 +551,19 @@ export default function MrpDashboardPage() {
             confirmLabel: 'تحويل إلى طلب شراء',
             variant: 'default' as const,
           }
-        : {
-            title: 'تأكيد إلغاء الأمر المخطط',
-            description: 'إلغاء الأمر المخطط أدناه؟',
-            confirmLabel: 'تأكيد الإلغاء',
-            variant: 'destructive' as const,
-          }
+        : confirm.kind === 'release'
+          ? {
+              title: 'تأكيد الإصدار كأمر إنتاج',
+              description: 'سيُنشأ أمر إنتاج بالكمية أدناه، ويُعلَّم الأمر المخطط كمحوَّل في نفس العملية. هل تتابع؟',
+              confirmLabel: 'إصدار كأمر إنتاج',
+              variant: 'default' as const,
+            }
+          : {
+              title: 'تأكيد إلغاء الأمر المخطط',
+              description: 'إلغاء الأمر المخطط أدناه؟',
+              confirmLabel: 'تأكيد الإلغاء',
+              variant: 'destructive' as const,
+            }
     : null;
 
   /**
@@ -1372,12 +1382,23 @@ export default function MrpDashboardPage() {
                                 </button>
                               )}
                               {isManufacturing && (po.status === 'pending' || po.status === 'approved') && (
-                                <span
-                                  className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
-                                  title="أمر تصنيع مقترح: يُصدر كأمر إنتاج من شاشة الإنتاج، وليس كطلب شراء"
-                                >
-                                  أمر تصنيع مقترح
-                                </span>
+                                canWrite ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirm({ kind: 'release', order: po })}
+                                    disabled={releaseMutation.isPending}
+                                    className={cn(rowActionBase, rowActionPrimary)}
+                                  >
+                                    إصدار كأمر إنتاج
+                                  </button>
+                                ) : (
+                                  <span
+                                    className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                                    title="أمر تصنيع مقترح: يتطلب صلاحية الإنتاج للإصدار"
+                                  >
+                                    أمر تصنيع مقترح
+                                  </span>
+                                )
                               )}
                               {!hasActions && canProcure && (
                                 <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
@@ -1439,11 +1460,14 @@ export default function MrpDashboardPage() {
               ? approveMutation.isPending
               : confirm.kind === 'convert'
                 ? convertMutation.isPending
-                : cancelMutation.isPending
+                : confirm.kind === 'release'
+                  ? releaseMutation.isPending
+                  : cancelMutation.isPending
           }
           onConfirm={() => {
             if (confirm.kind === 'approve') approveMutation.mutate(confirm.order.id);
             else if (confirm.kind === 'convert') convertMutation.mutate(confirm.order.id);
+            else if (confirm.kind === 'release') releaseMutation.mutate(confirm.order.id);
             else cancelMutation.mutate(confirm.order.id);
             setConfirm(null);
           }}

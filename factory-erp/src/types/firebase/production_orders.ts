@@ -67,6 +67,12 @@ export interface ProductionOrder extends Timestamps, BusinessDocumentAudit {
   /** True when closed with remaining quantity unproduced (short-close). */
   shortClosed?: boolean;
   shortCloseReason?: string;
+  /**
+   * Idempotency key of the last accepted completion submission. A retry that
+   * carries the same key is a no-op, so a network retry cannot post a second
+   * receipt or a second quality inspection.
+   */
+  lastCompletionKey?: string;
   status: ProductionOrderStatus;
   startedBy?: string;
   startedAt?: Timestamp;

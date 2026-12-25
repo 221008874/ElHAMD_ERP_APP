@@ -61,6 +61,8 @@ const DeliveryPickListPage = lazy(() => import('../../modules/sales/pages/Delive
 const PriceListsPage = lazy(() => import('../../modules/sales/pages/PriceListsPage'));
 const CrmLeadsPage = lazy(() => import('../../modules/sales/pages/CrmLeadsPage'));
 const ReportsPage = lazy(() => import('../../modules/reports/pages/ReportsPage'));
+const VerifyDocumentPage = lazy(() => import('../../modules/documents/pages/VerifyDocumentPage'));
+const DocumentScanPage = lazy(() => import('../../modules/documents/pages/DocumentScanPage'));
 const ProfilePage = lazy(() => import('../../modules/settings/pages/ProfilePage'));
 const GeneralSettingsPage = lazy(() => import('../../modules/settings/pages/GeneralSettingsPage'));
 const ChangePasswordPage = lazy(() => import('../../modules/settings/pages/ChangePasswordPage'));
@@ -154,6 +156,17 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to="/auth/login" replace /> },
       { path: 'login', element: <LoginPage /> },
+    ],
+  },
+  {
+    // PUBLIC on purpose: the QR printed on a document links here, and the
+    // person holding the paper (customer, auditor, driver) has no account.
+    // The scanner is its own route because the camera is a phone experience.
+    path: '/verify',
+    errorElement: <RouteError />,
+    children: [
+      { index: true, element: <LazyLoad><VerifyDocumentPage /></LazyLoad> },
+      { path: 'scan', element: <LazyLoad><DocumentScanPage /></LazyLoad> },
     ],
   },
   {

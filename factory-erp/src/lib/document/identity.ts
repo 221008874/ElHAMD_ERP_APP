@@ -24,6 +24,7 @@ import {
   type DocumentVerification,
 } from '../documentVerification';
 import { canonicalHashInput, type CanonicalDocumentModel } from './model';
+import { buildVerificationUrl } from './verificationLink';
 
 export type { DocumentCompany, DocumentUser, DocumentVerification };
 
@@ -113,14 +114,16 @@ export function verificationFields(identity: FactoryDocumentIdentity): Verificat
 export { VERIFICATION_NOTE };
 
 /**
- * QR payload for a produced document: enough for a scanner to identify the
- * export and cross-check its hash against the audit trail.
+ * QR payload for a produced document.
+ *
+ * It is the verification URL, not free text: a phone camera then opens
+ * `/verify` with the export id and hash already filled in. Anything that can
+ * only show text still displays both values, and the page accepts them pasted
+ * back (see `parseVerificationPayload`).
  */
-export function buildVerificationQrValue(identity: FactoryDocumentIdentity): string {
-  return [
-    'ELHAMD-DOC',
-    `export_id=${identity.exportId}`,
-    `sha256=${identity.sha256}`,
-    `generated_at=${identity.generatedAt}`,
-  ].join('&');
+export function buildVerificationQrValue(
+  identity: Pick<DocumentVerification, 'exportId' | 'sha256'>,
+  origin?: string,
+): string {
+  return buildVerificationUrl({ exportId: identity.exportId, sha256: identity.sha256 }, origin);
 }

@@ -98,31 +98,26 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
     // while the run kept the bogus period key.
     const { from, to } = payrollPeriodBounds(period);
 
-    const existingDrafts = await this.query({
-      constraints: [
-        where('period', '==', period),
-        where('status', '==', 'draft'),
-      ],
-      limitCount: 1,
+    // ONE equality plus a browser filter. `period == … AND status == …` needs
+    // a `payroll_runs(period, status)` composite that is neither declared in
+    // `firestore.indexes.json` nor deployed, and a missing index fails the whole
+    // read (FAILED_PRECONDITION) -- so creating a draft run would have failed in
+    // production. A period has only a handful of runs, so the scan is bounded
+    // by the domain (one run per period, plus at most a draft).
+    const runsForPeriod = await this.query({
+      constraints: [where('period', '==', period)],
     });
     assertNoExistingClaim(
-      existingDrafts,
-      (row) => row.deletedAt == null,
+      runsForPeriod,
+      (row) => row.deletedAt == null && row.status === 'draft',
       `A draft payroll run for period ${period} already exists`,
     );
     // A period with an approved run cannot produce another approved one, so a
     // second draft would only ever be a dead end. Refuse it here with a clear
     // message instead of at approval time.
-    const existingApproved = await this.query({
-      constraints: [
-        where('period', '==', period),
-        where('status', '==', 'approved'),
-      ],
-      limitCount: 1,
-    });
     assertNoExistingClaim(
-      existingApproved,
-      (row) => row.deletedAt == null,
+      runsForPeriod,
+      (row) => row.deletedAt == null && row.status === 'approved',
       `Payroll for period ${period} has already been approved`,
     );
     if (payDate.getFullYear() !== Number(period.slice(0, 4))) {
@@ -270,8 +265,12 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
     const payslips = run.payslips.map((slip) => {
       if (slip.id !== payslipId) return slip;
       const employeeInsurance = slip.employeeInsurance;
-      const otherDeduction = Math.max(0, adjustments.otherDeduction ?? slip.otherDeduction);
-      const otherAddition = Math.max(0, adjustments.otherAddition ?? slip.otherAddition);
+      // A legacy payslip may predate these fields; `Math.max(0, undefined)` is
+      // NaN, which would flow into netPay, the totals and then the journal.
+      const previousDeduction = Number.isFinite(slip.otherDeduction) ? slip.otherDeduction : 0;
+      const previousAddition = Number.isFinite(slip.otherAddition) ? slip.otherAddition : 0;
+      const otherDeduction = Math.max(0, adjustments.otherDeduction ?? previousDeduction);
+      const otherAddition = Math.max(0, adjustments.otherAddition ?? previousAddition);
       const netPay = round2(
         Math.max(0, slip.grossPay - employeeInsurance - otherDeduction + otherAddition),
       );
@@ -392,16 +391,15 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
     // cannot see them. This read is non-transactional (the client SDK cannot
     // query inside a transaction); the claim below closes the race between two
     // NEW approvals, and this catches the history that predates it.
-    const existingApproved = await this.query({
-      constraints: [
-        where('period', '==', run.period),
-        where('status', '==', 'approved'),
-      ],
-      limitCount: 100,
+    //
+    // ONE equality + browser filter, like `createDraft`: the `(period, status)`
+    // composite is not deployed.
+    const runsForPeriod = await this.query({
+      constraints: [where('period', '==', run.period)],
     });
     assertNoExistingClaim(
-      existingApproved,
-      (row) => row.id !== runId && row.deletedAt == null,
+      runsForPeriod,
+      (row) => row.id !== runId && row.deletedAt == null && row.status === 'approved',
       `A payroll run for period ${run.period} has already been approved`,
     );
 
@@ -844,6 +842,48 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
     }
 
     await this.updateWithAudit(runId, { payslips, totals }, userId, userEmail);
+  }
+
+  /**
+   * Delete a DRAFT payroll run.
+   *
+   * An approved run has no delete path at all: its journal entry is posted and
+   * its balances updated, so removing the document would orphan a ledger entry
+   * (and the period claim behind it). This is a hard delete of a draft, and the
+   * status is re-read INSIDE the transaction so a concurrent approval cannot
+   * slip between the check and the delete: the document and its audit entry are
+   * deleted atomically, or neither is.
+   */
+  async deleteDraftRun(runId: string, userId: string, userEmail: string): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.HR_WRITE);
+    const run = await this.getById(runId);
+    if (!run) throw new Error('كشف الرواتب غير موجود');
+    if (run.status !== 'draft') throw new Error('لا يمكن حذف كشف رواتب معتمد');
+
+    const ref = this.getDocRef(runId);
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const snapshot = await ctx.get(ref);
+        if (!snapshot.exists()) throw new Error('كشف الرواتب غير موجود');
+        const fresh = snapshot.data() as PayrollRun;
+        if (fresh.status !== 'draft') throw new Error('لا يمكن حذف كشف رواتب معتمد');
+        ctx.delete(ref);
+        return fresh.runNumber;
+      },
+      audit: {
+        action: 'PAYROLL_RUN_DELETED',
+        resource: COLLECTIONS.PAYROLL_RUNS,
+        resourceId: runId,
+        metadata: (runNumber) => ({
+          runNumber,
+          period: run.period,
+          netTotal: run.totals?.netTotal ?? 0,
+          currency: run.currency,
+        }),
+        userId,
+        userEmail,
+      },
+    });
   }
 
   /**

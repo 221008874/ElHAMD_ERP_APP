@@ -534,6 +534,22 @@ describe('A2-iii′ BOM unit guard', () => {
     expect(stockQty()).toBeCloseTo(499.98, 6);
   });
 
+  it('converts each mixed-unit BOM line separately before aggregating stock consumption', async () => {
+    stage('stage-1');
+    setStockMaster({ unit: 'g', baseUnit: 'kg' });
+    const bom = mockStore.data[COLLECTIONS.BOMS]!['bom-1'] as Record<string, any>;
+    const item = bom.items[0];
+    bom.items = [
+      { ...item, unit: 'kg', quantity: 1, unitCost: 5 },
+      { ...item, unit: 'g', quantity: 500, unitCost: 0.01 },
+    ];
+
+    await service.completeProduction('order-1', 10, 'wh-1');
+
+    expect(stockQty()).toBeCloseTo(485, 9);
+    expect(orderStatus()).toBe('completed');
+  });
+
   it('5b. an unknown unit with no conversion still refuses — no completion, no stock change', async () => {
     stage('stage-1');
     setStockMaster({ unit: 'pcs', baseUnit: 'pcs', uomConversions: [{ fromUnit: 'kg', factor: 0.001 }] });

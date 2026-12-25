@@ -1297,7 +1297,7 @@ export default function GoodsReceiptsPage() {
                 </tr>
               ))}
             </thead>
-            <tbody className="divide-y divide-light-outline-variant align-top dark:divide-dark-outline-variant">
+            <tbody className="divide-y divide-light-outline-variant align-middle dark:divide-dark-outline-variant">
               {table.getRowModel().rows.map((row) => (
                 <tr
                   key={row.id}

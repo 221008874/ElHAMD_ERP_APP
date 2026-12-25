@@ -45,6 +45,12 @@ vi.mock('../../../services/CategoriesService', () => ({
 }));
 
 vi.mock('../../../services/ProductsService', () => ({ productsService: products }));
+vi.mock('../../../services/AccountingService', () => ({
+  accountingSettingsService: { getSettings: vi.fn(async () => ({ currency: 'EGP' })) },
+}));
+vi.mock('../../../services/SuppliersService', () => ({
+  suppliersService: { getAllActive: vi.fn(async () => []) },
+}));
 
 vi.mock('../../../stores/authStore', () => ({
   useAuthStore: () => ({ user: { id: 'u1', email: 'u@test.com' }, hasPermission: () => true }),

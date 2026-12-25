@@ -31,6 +31,8 @@ let resolveEntryResult: unknown = { currency: 'SAR', lines: [] };
 const resolveEntryCalls: unknown[] = [];
 const upsertCalls: unknown[] = [];
 const committed: Record<string, unknown> = {};
+/** Refs passed to ctx.delete, so a delete can be asserted (and its absence). */
+const deletedRefs: string[] = [];
 /** Journal entry status by id, for the settlement reversal guard. */
 const journalEntryStatus: Record<string, string> = {};
 /** Journal documents written through the context (not merged into `committed`). */
@@ -192,6 +194,9 @@ vi.mock('../TransactionContext', () => ({
           return;
         }
         Object.assign(committed, data);
+      },
+      delete: (ref: string) => {
+        deletedRefs.push(ref);
       },
       addAuditEntry: () => undefined,
     };
@@ -700,6 +705,42 @@ describe('PayrollService.recomputeDraft', () => {
     eligibleEmployees = eligibleEmployees.filter((e) => e.id !== 'EMP-0002');
     await PayrollService.getInstance().recomputeDraft('run-1', 'u', 'u@e.com');
     expect((committed.payslips as Array<Record<string, unknown>>).map((s) => s.employeeId)).toEqual(['EMP-0001']);
+  });
+});
+
+describe('PayrollService.deleteDraftRun', () => {
+  beforeEach(() => {
+    txnRunOverride = null;
+    deletedRefs.length = 0;
+    for (const key of Object.keys(committed)) delete committed[key];
+    Object.assign(committed, {
+      status: 'draft',
+      runNumber: 'PR-000001',
+      period: '2026-01',
+      currency: 'SAR',
+      totals: { netTotal: 7000 },
+    });
+  });
+
+  it('deletes a draft run', async () => {
+    await PayrollService.getInstance().deleteDraftRun('run-1', 'u', 'u@e.com');
+    expect(deletedRefs).toHaveLength(1);
+    expect(deletedRefs[0]).toContain('payroll_runs/run-1');
+  });
+
+  it('refuses to delete an approved run', async () => {
+    committed.status = 'approved';
+    await expect(PayrollService.getInstance().deleteDraftRun('run-1', 'u', 'u@e.com'))
+      .rejects.toThrow('لا يمكن حذف كشف رواتب معتمد');
+    expect(deletedRefs).toEqual([]);
+  });
+
+  it('re-reads the status inside the transaction, so a concurrent approval wins', async () => {
+    // The outside read still says draft; the transaction sees the approval.
+    txnRunOverride = { ...committed, status: 'approved' };
+    await expect(PayrollService.getInstance().deleteDraftRun('run-1', 'u', 'u@e.com'))
+      .rejects.toThrow('لا يمكن حذف كشف رواتب معتمد');
+    expect(deletedRefs).toEqual([]);
   });
 });
 

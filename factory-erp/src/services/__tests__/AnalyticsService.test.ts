@@ -93,6 +93,10 @@ vi.mock('../MrpService', () => ({
   },
 }));
 
+vi.mock('../AccountingService', () => ({
+  accountingSettingsService: { getSettings: vi.fn(async () => ({ currency: 'EGP' })) },
+}));
+
 // AnalyticsService resolves domain permissions from the auth context.
 // Default: an owner-like account that can read every domain.
 const ALL_DOMAIN_PERMISSIONS = [

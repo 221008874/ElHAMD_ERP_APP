@@ -1226,6 +1226,23 @@ export class ProcurementService {
     for (const productId of new Set(gr.items.map((item) => item.productId))) {
       inspectionPlans.set(productId, await inspectionPlanService.getPlanForProduct(productId, 'incoming'));
     }
+    // t1: serials and lots are unit identities that must never reach a
+    // warehouse unclassified. A line carrying either, on a product with NO
+    // incoming inspection plan, would create qualityStatus 'pending' stock
+    // that no inspection can pass and delivery can never release.
+    // Refuse the post instead of stranding the units forever. Non-controlled
+    // lines are untouched: a product with no plan may still be received in
+    // bulk without a lot or a serial.
+    const uncontrolledWithoutPlan = gr.items.filter(
+      (item) => Boolean(item.lotNumber || item.serialNumber) && !inspectionPlans.get(item.productId),
+    );
+    if (uncontrolledWithoutPlan.length > 0) {
+      throw new Error(
+        'لا يمكن ترحيل الاستلام: لا توجد خطة فحص استلام للمنتجات التالية، ومع ذلك تحمل سطورها أرقاماً تسلسلية أو أرقام أطواف: ' +
+        uncontrolledWithoutPlan.map((item) => item.productName ?? item.productId).join('، ') +
+        '. أنشئ خطة فحص استلام لهذه الأصناف أو استلامها دون أرقام تسلسلية أو أطواف.',
+      );
+    }
     const qualityHoldByProduct = new Map<string, number>();
     for (const item of gr.items) {
       const controlled = Boolean(item.lotNumber || item.serialNumber);

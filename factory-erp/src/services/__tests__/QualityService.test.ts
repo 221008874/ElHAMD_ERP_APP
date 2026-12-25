@@ -123,6 +123,21 @@ vi.mock('firebase/firestore', () => {
     orderBy: vi.fn((_field: string, _dir?: string) => ({})),
     limit: vi.fn((_n: number) => ({})),
     startAfter: vi.fn((_cursor: unknown) => ({})),
+    getCountFromServer: vi.fn(async (q: unknown) => {
+      const qObj = q as Record<string, unknown>;
+      const colName = (qObj.col as string) || (qObj.collectionName as string);
+      activeConstraints = [];
+      if (qObj.constraints && Array.isArray(qObj.constraints)) {
+        activeConstraints = qObj.constraints as { field: string; op: string; value: unknown }[];
+      }
+      const colData = mockStore.data[colName];
+      if (!colData) return { data: () => ({ count: 0 }) };
+      let entries = Object.entries(colData);
+      if (activeConstraints.length > 0) {
+        entries = entries.filter(([, d]) => matchesConstraints(d as Record<string, unknown>));
+      }
+      return { data: () => ({ count: entries.length }) };
+    }),
     serverTimestamp: vi.fn(() => mockTimestamp),
     Timestamp: {
       now: vi.fn(() => mockTimestamp),

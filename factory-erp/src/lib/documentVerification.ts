@@ -260,6 +260,9 @@ async function postExportAudit(
         rowCount: input.rowCount,
         sha256: v.sha256,
         generatedAt: v.generatedAt,
+        // The printed QR carries this id; storing it is what lets a scanned
+        // document be found in the trail by the id on the paper.
+        exportId: v.exportId,
         companyName: v.company?.name ?? null,
         companyTaxId: v.company?.taxId ?? null,
       }),

@@ -27,9 +27,21 @@ describe('UomService', () => {
     expect(convertQuantity(widget, 7, 'pcs', 'pcs')).toBe(7);
   });
 
+  it('converts the display unit when it differs from the stock unit', () => {
+    expect(factorToBase({ unit: 'g', baseUnit: 'kg' }, 'g')).toBe(0.001);
+    expect(factorToBase({ unit: 'box', baseUnit: 'pcs', uomConversions: [{ fromUnit: 'box', factor: 12 }] }, 'box')).toBe(12);
+    expect(tryFactorToBase({ unit: 'box', baseUnit: 'pcs' }, 'box')).toBeNull();
+  });
+
   it('throws on unknown units', () => {
     expect(() => factorToBase(widget, 'crate')).toThrow(/No UOM conversion/);
     expect(() => convertQuantity(widget, 1, 'crate', 'pcs')).toThrow(/No UOM conversion/);
+  });
+
+  it('refuses non-finite declared factors', () => {
+    for (const factor of [Infinity, NaN]) {
+      expect(tryFactorToBase({ unit: 'kg', uomConversions: [{ fromUnit: 'g', factor }] }, 'g')).toBeNull();
+    }
   });
 
   it('throws on non-positive factors', () => {

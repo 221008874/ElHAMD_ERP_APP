@@ -7,6 +7,7 @@
  */
 
 import type { BusinessReportData } from '../../lib/document/model';
+import { formatCellValue } from '../../lib/document/model';
 import type { AttendanceStatus, EmployeeAttendance } from '../../types/firebase/attendance';
 import type { Employee } from '../../types/firebase/employees';
 import type { PayrollRun } from '../../types/firebase/payroll_runs';
@@ -120,9 +121,11 @@ export function buildPayrollRunReport(run: PayrollRun): BusinessReportData {
       'الحالة': run.status === 'approved' ? 'معتمد' : 'مسودة',
       'العملة': run.currency,
       'عدد الموظفين': run.totals?.employeeCount ?? rows.length,
-      'إجمالي المستحق': run.totals?.grossTotal ?? 0,
-      'إجمالي الخصومات': run.totals?.deductionTotal ?? 0,
-      'إجمالي الصافي': run.totals?.netTotal ?? 0,
+      // Same display format as the table's currency cells: a bare `13200`
+      // beside `13,200.00` reads as two different magnitudes on one page.
+      'إجمالي المستحق': formatCellValue(run.totals?.grossTotal ?? 0, 'currency'),
+      'إجمالي الخصومات': formatCellValue(run.totals?.deductionTotal ?? 0, 'currency'),
+      'إجمالي الصافي': formatCellValue(run.totals?.netTotal ?? 0, 'currency'),
     },
   };
 }

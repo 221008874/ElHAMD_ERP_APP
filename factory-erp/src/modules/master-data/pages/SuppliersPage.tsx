@@ -177,7 +177,7 @@ export default function SuppliersPage() {
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('suppliers:write');
 
-  const { data: listData, isLoading, error, refetch } = useSupplierList({
+  const { data: listData, isLoading, isFetching, error, refetch } = useSupplierList({
     search: search || undefined,
     cursor: page > 0 ? pageCursors[page - 1] : undefined,
     pageSize,
@@ -430,8 +430,8 @@ export default function SuppliersPage() {
     },
   ], [canWrite, openEdit]);
 
-  const pageCount = listData?.hasMore ? page + 2 : page + 1;
-  const displayPageCount = Math.max(pageCount, 1);
+  const displayPageCount = Math.max(page + 1, ...Object.keys(pageCursors).map((key) => Number(key) + 2));
+  const pageCount = Math.max(displayPageCount, listData?.hasMore ? page + 2 : page + 1);
 
   const table = useReactTable({
     data: listData?.data ?? [],
@@ -732,7 +732,7 @@ export default function SuppliersPage() {
             <div className="flex flex-wrap items-center justify-center gap-1">
               <span role="status" className="px-gutter-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 الصفحة <strong className="text-light-on-surface dark:text-dark-on-surface">{page + 1}</strong> من{' '}
-                <strong className="text-light-on-surface dark:text-dark-on-surface">{displayPageCount}</strong>
+                <strong className="text-light-on-surface dark:text-dark-on-surface">{displayPageCount}</strong> صفحات محملة
               </span>
               <button
                 type="button"
@@ -755,9 +755,9 @@ export default function SuppliersPage() {
               <button
                 type="button"
                 onClick={() => table.setPageIndex(page + 1)}
-                disabled={page >= displayPageCount - 1}
+                disabled={!listData?.hasMore || isFetching}
                 aria-label="الصفحة التالية"
-                className={warmPagerButton(page >= displayPageCount - 1)}
+                className={warmPagerButton(!listData?.hasMore || isFetching)}
               >
                 <ChevronIcon direction="end" />
               </button>
@@ -765,7 +765,7 @@ export default function SuppliersPage() {
                 type="button"
                 onClick={() => table.setPageIndex(displayPageCount - 1)}
                 disabled={page >= displayPageCount - 1}
-                aria-label="الصفحة الأخيرة"
+                aria-label="آخر صفحة محملة"
                 className={warmPagerButton(page >= displayPageCount - 1)}
               >
                 <svg {...iconProps} className="rtl:scale-x-[-1]"><polyline points="13 17 18 12 13 7" /><polyline points="6 17 11 12 6 7" /></svg>

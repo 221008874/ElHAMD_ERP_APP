@@ -184,6 +184,13 @@ describe('buildPayrollRunReport', () => {
 
   it('carries the run status and currency in the document metadata', () => {
     const report = buildPayrollRunReport(run);
-    expect(report.meta).toMatchObject({ 'الحالة': 'معتمد', 'العملة': 'EGP', 'إجمالي الصافي': 6650 });
+    // Money in the facts band uses the SAME display format as the table cells.
+    expect(report.meta).toMatchObject({
+      'الحالة': 'معتمد',
+      'العملة': 'EGP',
+      'إجمالي المستحق': '7,300.00',
+      'إجمالي الخصومات': '650.00',
+      'إجمالي الصافي': '6,650.00',
+    });
   });
 });

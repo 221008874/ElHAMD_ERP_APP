@@ -15,6 +15,10 @@ export function baseUnitOf(product: Pick<Product, 'unit' | 'baseUnit'>): string 
   return product.baseUnit?.trim() ? product.baseUnit : product.unit;
 }
 
+export function productUnitKey(productId: string, unit: string): string {
+  return JSON.stringify([productId, norm(unit)]);
+}
+
 /**
  * Units whose relationship to each other is a physical CONSTANT rather than a
  * per-product business fact, grouped by dimension. Each entry is expressed in
@@ -104,10 +108,8 @@ export function tryFactorToBase(
   if (!fromUnit?.trim()) return null;
   const base = baseUnitOf(product);
   if (norm(fromUnit) === norm(base)) return 1;
-  // Legacy `unit` is always the base unit even when baseUnit is set differently.
-  if (norm(fromUnit) === norm(product.unit)) return 1;
   const conv = (product.uomConversions ?? []).find((c) => norm(c.fromUnit) === norm(fromUnit));
-  if (conv && conv.factor > 0) return conv.factor;
+  if (conv && Number.isFinite(conv.factor) && conv.factor > 0) return conv.factor;
   // Declared-but-unusable (factor 0) must NOT silently fall through to a
   // canonical ratio: a master record that explicitly says "no conversion here"
   // is a statement, and overriding it with a built-in would hide a data problem.

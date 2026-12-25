@@ -570,4 +570,69 @@ describe('BOM and production-order creation guards', () => {
       expect(Object.keys(mockStore.data[COLLECTIONS.PRODUCTION_STAGES] ?? {})).toHaveLength(0);
     });
   });
+
+  // ── MRP release ──────────────────────────────────────────────────────────
+  describe('createProductionOrder from a planned order', () => {
+    function seedPlannedOrder(id: string, overrides: Record<string, unknown> = {}) {
+      const col = COLLECTIONS.MRP_PLANNED_ORDERS;
+      if (!mockStore.data[col]) mockStore.data[col] = {};
+      mockStore.data[col]![id] = {
+        id, orderNumber: 'MPO-0001', productId: 'prod-fg', productName: 'Finished Good',
+        productCode: 'FG-1', quantity: 5, unit: 'pcs', unitCost: 1, totalCost: 5,
+        leadTimeDays: 1, requiredByDate: mockTimestamp, suggestedOrderDate: mockTimestamp,
+        status: 'approved', orderType: 'manufacturing', sourceOrderIds: [],
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        ...overrides,
+      };
+    }
+    const plannedOrder = (id: string) =>
+      mockStore.data[COLLECTIONS.MRP_PLANNED_ORDERS]![id] as Record<string, unknown>;
+
+    it('flips the planned order to converted in the same transaction as the order', async () => {
+      seedBom('bom-1');
+      seedPlannedOrder('mpo-1');
+
+      const order = await service.createProductionOrder(
+        { productId: 'prod-fg', bomId: 'bom-1', quantity: 5 },
+        { plannedOrderId: 'mpo-1' },
+      );
+
+      expect(plannedOrder('mpo-1').status).toBe('converted_to_production');
+      expect(plannedOrder('mpo-1').productionOrderId).toBe(order.id);
+      expect(orders()).toHaveLength(1);
+    });
+
+    it('refuses an already released planned order and creates no second order', async () => {
+      seedBom('bom-1');
+      seedPlannedOrder('mpo-1', { status: 'converted_to_production', productionOrderId: 'old-order' });
+
+      await expect(service.createProductionOrder(
+        { productId: 'prod-fg', bomId: 'bom-1', quantity: 5 },
+        { plannedOrderId: 'mpo-1' },
+      )).rejects.toThrow(/already released|Only pending or approved/);
+      expect(orders()).toHaveLength(0);
+    });
+
+    it('refuses a quantity that differs from the planned quantity', async () => {
+      seedBom('bom-1');
+      seedPlannedOrder('mpo-1');
+
+      await expect(service.createProductionOrder(
+        { productId: 'prod-fg', bomId: 'bom-1', quantity: 4 },
+        { plannedOrderId: 'mpo-1' },
+      )).rejects.toThrow(/planned quantity/);
+      expect(orders()).toHaveLength(0);
+    });
+
+    it('refuses a purchase planned order', async () => {
+      seedBom('bom-1');
+      seedPlannedOrder('mpo-1', { orderType: 'purchase' });
+
+      await expect(service.createProductionOrder(
+        { productId: 'prod-fg', bomId: 'bom-1', quantity: 5 },
+        { plannedOrderId: 'mpo-1' },
+      )).rejects.toThrow(/manufacturing planned order/);
+      expect(orders()).toHaveLength(0);
+    });
+  });
 });

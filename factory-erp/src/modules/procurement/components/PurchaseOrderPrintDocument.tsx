@@ -23,6 +23,7 @@ import { toUserMessage } from '../../../lib/errorMessages';
 import { supplierPaymentTermsLabel } from '../../../types/firebase/suppliers';
 import type { PurchaseOrderStatus } from '../../../types/firebase/common';
 import type { OperationDocInput } from '../../operations/components/OperationDocuments';
+import { buildVerificationQrValue } from '../../../lib/document/identity';
 
 /**
  * Printable purchase order (A4).
@@ -92,17 +93,6 @@ function buildVerificationPayload(input: VerificationPayloadInput): string {
     lines: input.lines,
     totals: input.totals,
     notes: input.notes ?? null,
-  });
-}
-
-function buildVerificationQrValue(
-  verification: Pick<DocumentVerification, 'exportId' | 'sha256'>,
-): string {
-  return JSON.stringify({
-    type: 'factory-erp-document-verification',
-    version: 1,
-    exportId: verification.exportId,
-    sha256: verification.sha256,
   });
 }
 
@@ -220,7 +210,7 @@ function VerificationFooter({ documentData }: { documentData: VerificationPayloa
 }
 
 const thClass = 'border border-black px-gutter-sm py-gutter-sm text-start font-warm-label text-warm-label-sm';
-const tdClass = 'border border-neutral-400 px-gutter-sm py-gutter-sm align-top';
+const tdClass = 'border border-neutral-400 px-gutter-sm py-gutter-sm align-middle';
 
 export function PurchaseOrderPrintDocument({ open, onClose, doc }: PurchaseOrderPrintDocumentProps) {
   const onCloseRef = useRef(onClose);

@@ -1,7 +1,8 @@
-import { useMemo, useState, type ChangeEvent } from 'react';
+import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { FileUp, Download, CheckCircle2, AlertTriangle, XCircle, Loader2 } from 'lucide-react';
 import { useAuthStore } from '../../../stores/authStore';
+import { Permissions } from '../../../constants/permissions';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { SelectField } from '../../../components/forms/SelectField';
 import {
@@ -16,6 +17,13 @@ import {
 import { buildImportWorkbook, readImportWorkbook } from '../../../lib/importWorkbook';
 import { downloadBlob } from '../../../lib/document/exportDocument';
 import { toUserMessage } from '../../../lib/errorMessages';
+
+const IMPORT_PERMISSIONS = {
+  products: { read: Permissions.PRODUCTS_READ, write: Permissions.PRODUCTS_WRITE },
+  customers: { read: Permissions.CUSTOMERS_READ, write: Permissions.CUSTOMERS_WRITE },
+  suppliers: { read: Permissions.SUPPLIERS_READ, write: Permissions.SUPPLIERS_WRITE },
+  warehouses: { read: Permissions.WAREHOUSES_READ, write: Permissions.WAREHOUSES_WRITE },
+};
 
 const STATUS_STYLE: Record<string, { chip: string; label: string; Icon: typeof CheckCircle2 }> = {
   valid: { chip: 'bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container', label: 'جاهز', Icon: CheckCircle2 },
@@ -33,24 +41,29 @@ const STATUS_STYLE: Record<string, { chip: string; label: string; Icon: typeof C
  * existing ones.
  */
 export default function DataImportPage() {
-  const targets = useMemo(() => importTargets(), []);
+  const readableTargetIds = useAuthStore((s) => importTargets()
+    .filter((t) => s.hasPermission(IMPORT_PERMISSIONS[t.id].read))
+    .map((t) => t.id).join(','));
+  const targets = useMemo(() => importTargets().filter((t) => readableTargetIds.split(',').includes(t.id)), [readableTargetIds]);
   const [searchParams] = useSearchParams();
   const [targetId, setTargetId] = useState<ImportTargetId>(() => {
     // Deep-link from a master-data page ("استيراد جماعي"), e.g. ?target=products.
     const requested = searchParams.get('target');
-    return targets.some((t) => t.id === requested) ? (requested as ImportTargetId) : 'products';
+    return targets.some((t) => t.id === requested) ? (requested as ImportTargetId) : (targets[0]?.id ?? 'products');
   });
   const [csvText, setCsvText] = useState('');
   const [fileName, setFileName] = useState('');
   const [errorReason, setErrorReason] = useState<string | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
-  const [busy, setBusy] = useState<'preview' | 'import' | null>(null);
+  const [busy, setBusy] = useState<'read' | 'preview' | 'import' | null>(null);
+  const operationActive = useRef(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const { toast } = useToast();
   const user = useAuthStore((s) => s.user);
 
-  const target = targets.find((t) => t.id === targetId)!;
+  const target = targets.find((t) => t.id === targetId);
+  const canImport = useAuthStore((s) => !!s.user && s.hasPermission(IMPORT_PERMISSIONS[targetId].write));
 
   const reset = () => {
     setPreview(null);
@@ -64,11 +77,17 @@ export default function DataImportPage() {
    * CSV one (no second, looser path).
    */
   const onFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
+    const input = event.target;
+    const file = input.files?.[0];
+    if (!file || operationActive.current || !target) return;
+    operationActive.current = true;
+    setBusy('read');
+    reset();
+    setCsvText('');
     setFileName(file.name);
     setErrorReason(null);
     try {
+      if (file.size > 10 * 1024 * 1024) throw new Error('حجم الملف يتجاوز الحد المسموح (10 ميجابايت)');
       const isExcel = /\.(xlsx|xlsm)$/i.test(file.name);
       const isCsv = /\.csv$/i.test(file.name) || file.type.includes('csv') || file.type.startsWith('text/');
       if (!isExcel && !isCsv) {
@@ -85,10 +104,15 @@ export default function DataImportPage() {
         }),
       );
       toast({ title: 'تعذّرت قراءة الملف', description: toUserMessage(err), type: 'error' });
+    } finally {
+      input.value = '';
+      operationActive.current = false;
+      setBusy(null);
     }
   };
 
   const downloadExcelTemplate = async () => {
+    if (!target) return;
     try {
       const { filename, blob } = await buildImportWorkbook(target);
       downloadBlob(blob, filename);
@@ -103,6 +127,8 @@ export default function DataImportPage() {
   };
 
   const doPreview = async () => {
+    if (operationActive.current || !target || !csvText) return;
+    operationActive.current = true;
     setBusy('preview');
     setOutcome(null);
     setErrorReason(null);
@@ -122,12 +148,14 @@ export default function DataImportPage() {
         }),
       );
     } finally {
+      operationActive.current = false;
       setBusy(null);
     }
   };
 
   const doImport = async () => {
-    if (!user) return;
+    if (!user || !target || !canImport || !preview?.validCount || operationActive.current) return;
+    operationActive.current = true;
     setBusy('import');
     setErrorReason(null);
     setProgress({ done: 0, total: preview?.validCount ?? 0 });
@@ -156,6 +184,7 @@ export default function DataImportPage() {
         toUserMessage(err, { fallback: 'تعذّر تنفيذ الاستيراد. تحقق من الصلاحيات والاتصال ثم أعد المحاولة.' }),
       );
     } finally {
+      operationActive.current = false;
       setBusy(null);
     }
   };
@@ -176,6 +205,8 @@ export default function DataImportPage() {
     return [...counts.entries()].sort((a, b) => b[1] - a[1]);
   }, [preview]);
   const refusedCount = (preview?.errorCount ?? 0) + (preview?.duplicateCount ?? 0);
+
+  if (!target) return <p role="alert">لا تملك صلاحية قراءة أي نوع من بيانات الاستيراد</p>;
 
   return (
     <div className="stitch-warm flex flex-col gap-gutter-lg bg-light-surface font-warm-body text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
@@ -211,6 +242,7 @@ export default function DataImportPage() {
           value={targetId}
           onChange={(e) => { setTargetId(e.target.value as ImportTargetId); setCsvText(''); setFileName(''); setErrorReason(null); reset(); }}
           options={targets.map((t) => ({ value: t.id, label: t.label }))}
+          disabled={busy !== null}
         />
 
         <div className="flex flex-col gap-2">
@@ -220,6 +252,7 @@ export default function DataImportPage() {
             type="file"
             accept=".csv,.xlsx,.xlsm,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={(e) => void onFile(e)}
+            disabled={busy !== null}
             className="min-h-[44px] w-full rounded-warm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-warm-body text-warm-body-sm file:me-3 file:rounded-warm file:border-0 file:bg-light-surface-container file:px-3 file:py-1.5 file:font-warm-label file:text-warm-label-sm dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:file:bg-dark-surface-container-high"
           />
           <span className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
@@ -255,6 +288,7 @@ export default function DataImportPage() {
           <textarea
             id="import-paste"
             value={csvText}
+            disabled={busy !== null}
             onChange={(e) => { setCsvText(e.target.value); setErrorReason(null); reset(); }}
             rows={6}
             dir="ltr"
@@ -293,7 +327,7 @@ export default function DataImportPage() {
           <button
             type="button"
             onClick={() => void doImport()}
-            disabled={!preview || preview.validCount === 0 || busy !== null}
+            disabled={!canImport || !preview || preview.validCount === 0 || busy !== null}
             className="inline-flex min-h-[44px] items-center gap-gutter-xs rounded-warm border border-light-outline-variant px-gutter-lg font-warm-label text-warm-label-md transition-colors hover:bg-light-surface-container disabled:opacity-50 dark:border-dark-outline-variant dark:hover:bg-dark-surface-container-high"
           >
             {busy === 'import' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" aria-hidden="true" />}

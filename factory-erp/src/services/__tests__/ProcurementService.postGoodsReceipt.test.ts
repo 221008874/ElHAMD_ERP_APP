@@ -570,6 +570,13 @@ describe('ProcurementService.postGoodsReceipt', () => {
 
     it('persists per-line lot/serial/expiry from create through post', async () => {
       mockStore.data[COLLECTIONS.STOCK_LEVELS] = {};
+      mockStore.data[COLLECTIONS.INSPECTION_PLANS] = {
+        'plan-1': {
+          id: 'plan-1', planNumber: 'IP-000001', name: 'Incoming', productId: 'prod-1',
+          inspectionType: 'incoming', checks: [{ parameter: 'Visual', expectedValue: 'Good', required: true }],
+          samplingMethod: 'full', samplingValue: 100, isActive: true, createdBy: 'user-1',
+        },
+      };
       const po = await setupSentPo();
       const expiry = new Date('2027-01-15T00:00:00Z');
 
@@ -598,9 +605,9 @@ describe('ProcurementService.postGoodsReceipt', () => {
       expect(postedLine.expiryDate).toEqual(expiry);
       const lots = Object.values(mockStore.data[COLLECTIONS.STOCK_LOTS] ?? {});
       expect(lots).toHaveLength(1);
-      expect(lots[0]).toMatchObject({ lotNumber: 'LOT-2026-001', quantity: 10, availableQuantity: 10 });
+      expect(lots[0]).toMatchObject({ lotNumber: 'LOT-2026-001', quantity: 10, availableQuantity: 0, qualityStatus: 'pending' });
       expect(Object.values(mockStore.data[COLLECTIONS.SERIAL_NUMBERS] ?? {})).toHaveLength(1);
-      expect(Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] ?? {})[0]).toMatchObject({ quantity: 10, availableQuantity: 10 });
+      expect(Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] ?? {})[0]).toMatchObject({ quantity: 10, availableQuantity: 0, quarantinedQuantity: 10 });
     });
 
      it('holds controlled incoming stock until the linked inspection passes', async () => {

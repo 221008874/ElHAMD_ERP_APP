@@ -66,6 +66,7 @@ describe('recordExportAudit', () => {
       rowCount: 2,
       sha256: verification.sha256,
       generatedAt: verification.generatedAt,
+      exportId: verification.exportId,
       companyName: 'مصنع الاختبار',
       companyTaxId: '3001234567',
     });

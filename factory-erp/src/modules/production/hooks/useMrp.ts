@@ -118,3 +118,25 @@ export function useConvertToRequisition() {
     onError,
   });
 }
+
+/**
+ * Release a manufacturing planned order as a production order.
+ *
+ * The order and the planned-order status flip commit together (see
+ * `MrpService.releaseToProductionOrder`), and every affected list is
+ * invalidated: the plan loses a commitment, the orders list gains one.
+ */
+export function useReleaseToProduction() {
+  const queryClient = useQueryClient();
+  const onError = useMutationErrorToast();
+  return useMutation({
+    mutationFn: (plannedOrderId: string) =>
+      mrpService.releaseToProductionOrder(plannedOrderId, productionService),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['mrp'] });
+      queryClient.invalidateQueries({ queryKey: ['production'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory'] });
+    },
+    onError,
+  });
+}

@@ -43,6 +43,8 @@ export const ar = {
     locations: 'الأماكن',
     dataImport: 'استيراد البيانات',
     documents: 'المستندات',
+    verifyDocument: 'التحقق من مستند',
+    scanDocument: 'مسح مستند',
     inventory: 'المخزون',
     procurement: 'المشتريات',
     production: 'الإنتاج',

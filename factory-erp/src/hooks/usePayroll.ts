@@ -50,6 +50,21 @@ export function useRecomputePayrollDraft() {
   });
 }
 
+/**
+ * Delete a DRAFT run. The service refuses an approved one (its journal entry is
+ * already in the ledger), so this never needs a reversal.
+ */
+export function useDeletePayrollRun() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { runId: string; userId: string; userEmail: string }) =>
+      payrollService.deleteDraftRun(input.runId, input.userId, input.userEmail),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['payroll'] });
+    },
+  });
+}
+
 export function useApprovePayrollRun() {
   const qc = useQueryClient();
   return useMutation({

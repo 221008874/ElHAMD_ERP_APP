@@ -1020,7 +1020,7 @@ export default function SalesOrdersPage() {
                 {table.getRowModel().rows.map((row) => (
                   <tr
                     key={row.id}
-                    className="group bg-light-surface-container-lowest align-top transition-colors hover:bg-light-surface-container-low dark:bg-dark-surface-container-lowest dark:hover:bg-dark-surface-container"
+                    className="group bg-light-surface-container-lowest align-middle transition-colors hover:bg-light-surface-container-low dark:bg-dark-surface-container-lowest dark:hover:bg-dark-surface-container"
                   >
                     {row.getVisibleCells().map((cell) => {
                       const metaClass = (cell.column.columnDef.meta as Record<string, unknown> | undefined)?.className as string | undefined;
@@ -1029,7 +1029,7 @@ export default function SalesOrdersPage() {
                         <td
                           key={cell.id}
                           className={cn(
-                            'px-gutter-md py-gutter-md align-top',
+                            'px-gutter-md py-gutter-md align-middle',
                             metaClass,
                             sticky &&
                               'sticky end-0 z-10 border-s border-light-outline-variant bg-light-surface-container-lowest group-hover:bg-light-surface-container-low dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest dark:group-hover:bg-dark-surface-container',

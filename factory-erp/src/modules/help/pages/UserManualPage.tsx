@@ -516,7 +516,7 @@ export default function UserManualPage() {
                     </th>
                   ),
                   td: ({ children }) => (
-                    <td className="border-t border-light-outline-variant/50 px-4 py-3 text-start align-top leading-relaxed text-light-on-surface dark:border-dark-outline-variant/50 dark:text-dark-on-surface">{children}</td>
+                    <td className="border-t border-light-outline-variant/50 px-4 py-3 text-start align-middle leading-relaxed text-light-on-surface dark:border-dark-outline-variant/50 dark:text-dark-on-surface">{children}</td>
                   ),
                   tr: ({ children }) => (
                     <tr className="transition-colors odd:bg-light-surface-container-low/40 even:bg-light-surface-container-lowest hover:bg-light-surface-container/60 dark:odd:bg-dark-surface-container-low/40 dark:even:bg-dark-surface-container-lowest dark:hover:bg-dark-surface-container/60">

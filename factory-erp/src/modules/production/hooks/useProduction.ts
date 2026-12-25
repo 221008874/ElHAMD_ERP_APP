@@ -56,6 +56,8 @@ export interface LotListParams {
   pageSize?: number;
   status?: string;
   search?: string;
+  /** Field the search term matches; defaults to the lot number. */
+  searchField?: 'lotNumber' | 'name';
   enabled?: boolean;
 }
 
@@ -133,8 +135,20 @@ export function useStartLot() {
   });
 }
 
-export function useCompleteLot() {
+/** Correct a running lot's recorded machine-load weights (reason required). */
+export function useUpdateLotWeights() {
   const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      id: string;
+      issuedQuantities: Parameters<typeof productionLotService.updateIssuedQuantities>[1];
+      reason: string;
+    }) => productionLotService.updateIssuedQuantities(input.id, input.issuedQuantities, input.reason),
+    onSuccess: () => invalidateLotsAndOrders(queryClient),
+  });
+}
+
+export function useCompleteLot() {  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => productionLotService.completeLot(id),
     onSuccess: () => invalidateLotsAndOrders(queryClient),
@@ -251,6 +265,8 @@ export function useCompleteProduction() {
       reworkNotes?: string;
       /** Reason for exceeding the order quantity (requires production:approve). */
       overproductionReason?: string;
+      /** Per-submission idempotency key: a retry of the same submit is a no-op. */
+      completionKey?: string;
     }) => productionService.completeProduction(
       input.id,
       input.producedQuantity,
@@ -263,6 +279,7 @@ export function useCompleteProduction() {
         overproductionOverride: input.overproductionReason
           ? { reason: input.overproductionReason }
           : undefined,
+        completionKey: input.completionKey,
       },
     ),
     onSuccess: () => {
@@ -271,6 +288,9 @@ export function useCompleteProduction() {
       queryClient.invalidateQueries({ queryKey: ['stockLevels'] });
       queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
       queryClient.invalidateQueries({ queryKey: ['inventory'] });
+      // A gated completion creates an inspection and moves stock into
+      // quarantine, so the quality screens are stale too.
+      queryClient.invalidateQueries({ queryKey: ['quality'] });
     },
   });
 }

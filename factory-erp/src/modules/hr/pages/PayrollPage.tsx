@@ -12,6 +12,7 @@ import {
   useAccountingSettings,
   useApprovePayrollRun,
   useCreatePayrollDraft,
+  useDeletePayrollRun,
   usePayrollRuns,
   useRecomputePayrollDraft,
   useSettlePayrollRun,
@@ -145,6 +146,7 @@ export default function PayrollPage() {
   const [payDate, setPayDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmApprove, setConfirmApprove] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [editingSlip, setEditingSlip] = useState<string | null>(null);
   const [deduction, setDeduction] = useState('');
   const [addition, setAddition] = useState('');
@@ -183,6 +185,7 @@ export default function PayrollPage() {
   const createDraft = useCreatePayrollDraft();
   const recompute = useRecomputePayrollDraft();
   const approve = useApprovePayrollRun();
+  const removeRun = useDeletePayrollRun();
   const updateSlip = useUpdatePayslip();
   const settle = useSettlePayrollRun();
 
@@ -243,6 +246,18 @@ export default function PayrollPage() {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل اعتماد الكشف.' }) });
     }
   }, [confirmApprove, approve, user, toast]);
+
+  const handleDelete = useCallback(async () => {
+    if (!confirmDelete) return;
+    try {
+      await removeRun.mutateAsync({ runId: confirmDelete, userId: user?.id ?? '', userEmail: user?.email ?? '' });
+      if (selectedId === confirmDelete) setSelectedId(null);
+      setConfirmDelete(null);
+      toast({ type: 'success', title: 'تم الحذف', description: 'تم حذف كشف الرواتب المسودة.' });
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حذف الكشف.' }) });
+    }
+  }, [confirmDelete, removeRun, selectedId, user, toast]);
 
   const handleSettle = useCallback(async () => {
     if (!settleId) return;
@@ -474,6 +489,16 @@ export default function PayrollPage() {
                               className={`${rowActionBase} bg-light-primary text-light-on-primary hover:bg-light-primary-container dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container`}
                             >
                               اعتماد وترحيل
+                            </button>
+                          )}
+                          {canWrite && isDraft && (
+                            <button
+                              type="button"
+                              onClick={() => { setSelectedId(run.id); setConfirmDelete(run.id); }}
+                              disabled={removeRun.isPending}
+                              className={`${rowActionBase} border border-light-error/40 text-light-error hover:bg-light-error-container/40 dark:border-dark-error/40 dark:text-dark-error dark:hover:bg-dark-error-container/40`}
+                            >
+                              حذف
                             </button>
                           )}
                           {!isDraft && run.paymentEntryId && (
@@ -756,6 +781,18 @@ export default function PayrollPage() {
         confirmLabel="اعتماد وترحيل"
         onConfirm={handleApprove}
         isLoading={approve.isPending}
+      />
+
+      {/* Destructive on purpose: a draft is deleted outright, unlike approval. */}
+      <ConfirmDialog
+        open={confirmDelete !== null}
+        onOpenChange={(open) => { if (!open) setConfirmDelete(null); }}
+        title="حذف كشف الرواتب"
+        description="سيُحذف الكشف المسودة وكل مسيّرات الرواتب المحتسبة داخله نهائيًا. لا يمكن التراجع."
+        confirmLabel="حذف نهائي"
+        variant="destructive"
+        onConfirm={handleDelete}
+        isLoading={removeRun.isPending}
       />
 
       {/* Payroll disbursement: Dr payroll payable / Cr cash or bank. */}

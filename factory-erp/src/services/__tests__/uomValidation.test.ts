@@ -16,6 +16,12 @@ describe('assertUomCoherent', () => {
     })).not.toThrow();
   });
 
+  it('accepts a conversion from a display unit that differs from the stock unit', () => {
+    expect(() => assertUomCoherent({
+      unit: 'box', baseUnit: 'pcs', uomConversions: [{ fromUnit: 'box', factor: 12 }],
+    })).not.toThrow();
+  });
+
   it('accepts a product with no conversions', () => {
     expect(() => assertUomCoherent({ unit: 'قطعة' })).not.toThrow();
   });

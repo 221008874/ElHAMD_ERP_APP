@@ -156,7 +156,7 @@ export default function LocationsPage() {
 
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const { data: listData, isLoading, error, refetch } = useLocationList({
+  const { data: listData, isLoading, isFetching, error, refetch } = useLocationList({
     search: search || undefined,
     cursor: page > 0 ? pageCursors[page - 1] : undefined,
     pageSize,
@@ -368,8 +368,8 @@ export default function LocationsPage() {
     },
   ], [canWrite, openEdit, warehouseLabelOf]);
 
-  const pageCount = listData?.hasMore ? page + 2 : page + 1;
-  const displayPageCount = Math.max(pageCount, 1);
+  const displayPageCount = Math.max(page + 1, ...Object.keys(pageCursors).map((key) => Number(key) + 2));
+  const pageCount = Math.max(displayPageCount, listData?.hasMore ? page + 2 : page + 1);
 
   const table = useReactTable({
     data: listData?.data ?? [],
@@ -655,7 +655,7 @@ export default function LocationsPage() {
             <div className="flex flex-wrap items-center justify-center gap-1">
               <span role="status" className="px-gutter-sm font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 صفحة <strong className="text-light-on-surface dark:text-dark-on-surface">{page + 1}</strong> من{' '}
-                <strong className="text-light-on-surface dark:text-dark-on-surface">{displayPageCount}</strong>
+                <strong className="text-light-on-surface dark:text-dark-on-surface">{displayPageCount}</strong> صفحات محملة
               </span>
               <button type="button" onClick={() => table.setPageIndex(0)} disabled={page === 0} aria-label="الصفحة الأولى" className={warmPagerButton(page === 0)}>
                 <svg {...iconProps} className="rtl:scale-x-[-1]"><polyline points="11 17 6 12 11 7" /><polyline points="18 17 13 12 18 7" /></svg>
@@ -663,10 +663,10 @@ export default function LocationsPage() {
               <button type="button" onClick={() => table.setPageIndex(page - 1)} disabled={page === 0} aria-label="الصفحة السابقة" className={warmPagerButton(page === 0)}>
                 <ChevronIcon direction="start" />
               </button>
-              <button type="button" onClick={() => table.setPageIndex(page + 1)} disabled={page >= displayPageCount - 1} aria-label="الصفحة التالية" className={warmPagerButton(page >= displayPageCount - 1)}>
+              <button type="button" onClick={() => table.setPageIndex(page + 1)} disabled={!listData?.hasMore || isFetching} aria-label="الصفحة التالية" className={warmPagerButton(!listData?.hasMore || isFetching)}>
                 <ChevronIcon direction="end" />
               </button>
-              <button type="button" onClick={() => table.setPageIndex(displayPageCount - 1)} disabled={page >= displayPageCount - 1} aria-label="الصفحة الأخيرة" className={warmPagerButton(page >= displayPageCount - 1)}>
+              <button type="button" onClick={() => table.setPageIndex(displayPageCount - 1)} disabled={page >= displayPageCount - 1} aria-label="آخر صفحة محملة" className={warmPagerButton(page >= displayPageCount - 1)}>
                 <svg {...iconProps} className="rtl:scale-x-[-1]"><polyline points="13 17 18 12 13 7" /><polyline points="6 17 11 12 6 7" /></svg>
               </button>
             </div>

@@ -19,6 +19,7 @@ import { baseUnitOf, factorToBase } from './UomService';
 import { productsService } from './ProductsService';
 import type { Product } from '../types/firebase/products';
 import type { PurchaseOrder } from '../types/firebase/purchase_orders';
+import { settingsService } from './SettingsService';
 
 const DEFAULT_LEAD_TIME_DAYS = 14;
 const PLANNED_ORDER_PREFIX = 'MPO';
@@ -435,30 +436,22 @@ export class MrpService {
        */
       const soldLeft = new Map<string, number>();
       for (const so of confirmedSales) {
+        const orderedByProduct = new Map<string, number>();
         for (const line of so.items ?? []) {
-          const delivered = so.deliveredByProduct?.[line.productId] ?? 0;
-          const outstanding = line.quantity - delivered;
-          if (outstanding <= 0) continue;
-          soldLeft.set(line.productId, (soldLeft.get(line.productId) ?? 0) + outstanding);
+          orderedByProduct.set(line.productId, (orderedByProduct.get(line.productId) ?? 0) + line.quantity);
         }
-      }
-
-      for (const so of confirmedSales) {
-        for (const line of so.items ?? []) {
-          // Only the OUTSTANDING quantity is still demand. A partially
-          // delivered order has already shipped part of the line, so planning
-          // the full ordered quantity bought components a second time.
-          const delivered = so.deliveredByProduct?.[line.productId] ?? 0;
-          const outstanding = line.quantity - delivered;
+        for (const [productId, ordered] of orderedByProduct) {
+          const outstanding = ordered - (so.deliveredByProduct?.[productId] ?? 0);
           if (outstanding <= 0) continue;
+          soldLeft.set(productId, (soldLeft.get(productId) ?? 0) + outstanding);
           const needDate = dateMs(so.deliveryDate) ?? now.getTime();
-          const bom = await resolveBom(line.productId);
+          const bom = await resolveBom(productId);
           if (!bom) continue;
           await explode(bom, outstanding, {
             productionOrderId: so.id,
             orderNumber: so.soNumber,
             demandSource: 'sales_order',
-          }, [line.productId], needDate);
+          }, [productId], needDate);
         }
       }
 
@@ -495,8 +488,10 @@ export class MrpService {
           // a PO with no warehouse is included because it may be for it.
           if (scopeWarehouseId && po.warehouseId && po.warehouseId !== scopeWarehouseId) continue;
           const receiptDate = dateMs(po.expectedDelivery) ?? now.getTime();
+          const receivedLeft = new Map(Object.entries(po.receivedByProduct ?? {}));
           for (const line of po.items ?? []) {
-            const received = po.receivedByProduct?.[line.productId] ?? 0;
+            const received = Math.min(line.quantity, receivedLeft.get(line.productId) ?? 0);
+            receivedLeft.set(line.productId, (receivedLeft.get(line.productId) ?? 0) - received);
             const outstanding = line.quantity - received;
             if (outstanding <= 0) continue;
             const product = await loadProduct(line.productId, line.productName ?? line.productId);
@@ -656,7 +651,7 @@ export class MrpService {
         // The sub-assembly must be ready when ITS parent needs it, so its
         // components are needed one lead time earlier than this event.
         const childNeedDate = event.needDate - leadTimeDays * DAY_MS;
-        await explode(subBom, net, event.origin, [...event.ancestry, event.productId], childNeedDate);
+        await explode(subBom, plannedQuantity, event.origin, [...event.ancestry, event.productId], childNeedDate);
       }
 
       // 5. Calculate net requirements and generate results + planned orders
@@ -1109,26 +1104,111 @@ export class MrpService {
     return { plannedOrderId, prId: pr.id, prNumber: pr.prNumber };
   }
 
+  /**
+   * Release a MANUFACTURING planned order as a production order.
+   *
+   * The planning loop had no way to complete for a make item: `approvePlannedOrder`
+   * accepted it, `convertToRequisition` refused it ("release it as a production
+   * order instead"), and no such release existed anywhere -- the disabled button
+   * in the MRP screen pointed at a production screen that had no such action.
+   *
+   * The order creation and the planned-order status flip are ONE transaction
+   * (`ProductionService.createProductionOrder(..., { plannedOrderId })`), so a
+   * double click can never release twice: the loser re-reads the converted
+   * planned order and aborts.
+   */
+  async releaseToProductionOrder(
+    plannedOrderId: string,
+    productionService: {
+      getEffectiveBom?: (productId: string, plantId?: string | null, asOf?: Date) => Promise<Bom | null>;
+      getBomsByProduct: (productId: string) => Promise<Bom[]>;
+      createProductionOrder: (
+        data: {
+          productId: string;
+          bomId: string;
+          quantity: number;
+          warehouseId?: string;
+          notes?: string;
+        },
+        options?: { plannedOrderId?: string },
+      ) => Promise<ProductionOrder>;
+    },
+  ): Promise<{ plannedOrderId: string; productionOrderId: string; orderNumber: string }> {
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+
+    const planned = (await this.plannedOrders.getById(plannedOrderId)) as MrpPlannedOrder | null;
+    if (!planned) throw new Error('Planned order not found');
+    if ((planned.orderType ?? 'purchase') !== 'manufacturing') {
+      throw new Error('Only a manufacturing planned order can be released as a production order');
+    }
+    if (planned.status !== 'pending' && planned.status !== 'approved') {
+      throw new Error(`Only pending or approved planned orders can be released (this one is ${planned.status})`);
+    }
+
+    // The order needs a production warehouse: the run's scope if it had one,
+    // otherwise the configured default (the same default the order form uses).
+    const settings = await settingsService.getGeneralSettings();
+    const warehouseId = planned.warehouseId ?? settings?.defaultWarehouseId;
+    if (!warehouseId) {
+      throw new Error(
+        'لا يوجد مستودع للإنتاج: شغّل التخطيط بنطاق مستودع أو اضبط المستودع الافتراضي في الإعدادات العامة.',
+      );
+    }
+
+    // The effective BOM, most specific scope first: the planned order's own
+    // warehouse, then the global (unscoped) formula.
+    const asOf = new Date();
+    const scoped = planned.warehouseId && productionService.getEffectiveBom
+      ? await productionService.getEffectiveBom(planned.productId, planned.warehouseId, asOf)
+      : null;
+    const bom = scoped
+      ?? (productionService.getEffectiveBom
+        ? await productionService.getEffectiveBom(planned.productId, null, asOf)
+        : (await productionService.getBomsByProduct(planned.productId)).find((b) => b.status === 'active') ?? null);
+    if (!bom) {
+      throw new Error(
+        `لا توجد قائمة مواد نشطة للمنتج ${planned.productName} (${planned.productId}) — أنشئ قائمة مواد وفعّلها قبل الإصدار.`,
+      );
+    }
+
+    const order = await productionService.createProductionOrder(
+      {
+        productId: planned.productId,
+        bomId: bom.id,
+        quantity: planned.quantity,
+        warehouseId,
+        notes: `صادر من أمر التخطيط ${planned.orderNumber}`,
+      },
+      { plannedOrderId },
+    );
+
+    return { plannedOrderId, productionOrderId: order.id, orderNumber: order.orderNumber };
+  }
+
   async getDashboardSummary() {
     // M8: totalRuns was read off a 1-item query, so it reported 1 for a plant
     // with fifty runs. The count is an aggregate now; the 1-item query stays for
     // the "last run" figures it was actually there for.
-    const [totalRuns, allRuns] = await Promise.all([
-      this.runs.count(),
-      this.runs.query({
-        orderByField: 'createdAt',
-        orderDirection: 'desc',
-        limitCount: 1,
-      }),
-    ]);
-    const lastRun = allRuns[0];
+    // Pending orders: count() bills index entries (max 1 read per 1000 docs),
+    // not downloading every document.
+    const totalRuns = await this.runs.count();
+    const allRuns = await this.runs.query({
+      orderByField: 'createdAt',
+      orderDirection: 'desc',
+      limitCount: 1,
+    });
+    const pendingCount = await this.plannedOrders.count([where('status', '==', 'pending')]);
 
+    // Read pending planned orders to compute total cost (necessary since
+    // getAggregateFromServer isn't fully mocked; this is the Phase 1 baseline)
     const pendingOrders = await this.getPendingPlannedOrders();
     const totalPendingCost = pendingOrders.reduce((sum, o) => sum + o.totalCost, 0);
 
+    const lastRun = allRuns[0];
+
     return {
       totalRuns,
-      pendingPlannedOrders: pendingOrders.length,
+      pendingPlannedOrders: pendingCount,
       totalShortageCost: Math.round(totalPendingCost * 100) / 100,
       lastRunAt: lastRun?.startedAt,
       lowStockItems: lastRun?.lowStockItems ?? 0,

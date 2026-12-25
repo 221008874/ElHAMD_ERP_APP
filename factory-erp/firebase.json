@@ -6,11 +6,11 @@
   "emulators": {
     "auth": {
       "port": 9099,
-      "host": "::"
+      "host": "127.0.0.1"
     },
     "firestore": {
       "port": 8081,
-      "host": "::"
+      "host": "127.0.0.1"
     },
     "ui": {
       "enabled": true,

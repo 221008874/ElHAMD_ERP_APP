@@ -894,7 +894,7 @@ export default function DeliveriesPage() {
                   </tr>
                 ))}
               </thead>
-              <tbody className="divide-y divide-light-outline-variant align-top dark:divide-dark-outline-variant">
+              <tbody className="divide-y divide-light-outline-variant align-middle dark:divide-dark-outline-variant">
                 {rows.map((row) => (
                   <tr
                     key={row.id}
