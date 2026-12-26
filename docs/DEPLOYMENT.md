@@ -2,9 +2,39 @@
 
 ## Vercel
 
+### Canonical project (2026-12-26)
+
+**`factory-erp`** (`prj_VVXCWZ5ad8FBVOlOoJgjs1gK9PIR`) is the single authoritative
+Vercel project. It builds from the **repository root** using the root
+`vercel.json` (`buildCommand: cd factory-erp && npm run build`,
+`outputDirectory: factory-erp/dist`), runs **Node 24.x**, and deploys all
+**11** serverless functions under `api/` (including `api/users/reset-password`).
+
+- Canonical alias: `https://el-hamd-erp-app.vercel.app` (also
+  `https://factory-erp-iota.vercel.app`). Both currently point at the same
+  production deployment of `factory-erp`.
+- Node is pinned via `engines.node: "24.x"` in both `package.json` files and
+  the project setting — a wider range (`>=24.0.0`) makes Vercel auto-upgrade
+  to newer majors (26.x) and ignore the project setting on CLI deploys.
+- The older `el-hamd-erp-app` project (`prj_sL2aKeGde9lfqdDR3cao1QELHM1i`)
+  builds from root directory `factory-erp/` using the nested `vercel.json`
+  (10 functions — missing `api/users/reset-password`). Its Git auto-deploy is
+  disabled via `"git": { "deploymentEnabled": false }` in
+  `factory-erp/vercel.json` so it cannot reclaim the shared alias or drift
+  from the canonical build. Manual CLI deploys from `factory-erp/` still work.
+- `factory-erp-recovery-20261224` was a 12/24 recovery scratch project with
+  no Git connection; it is not part of the deployment path.
+- Local `.vercel/project.json` at the repo root is linked to `factory-erp`,
+  so `npx vercel deploy --prod` from `D:\factory-erp` targets the canonical
+  project.
+
+> Firestore rules and indexes are **not** deployed by Vercel — see "Firebase"
+> below. Always run `firebase deploy --only firestore` after changing
+> `firestore.rules` or `firestore.indexes.json`.
+
 ### Serverless functions
-Eight endpoints under `api/`. The Hobby plan allows 12, so there is headroom for
-four more. `api/_lib/` is underscore-prefixed and therefore not routed.
+Eleven endpoints under `api/`. The Hobby plan allows 12, so there is headroom for
+one more. `api/_lib/` is underscore-prefixed and therefore not routed.
 
 ### Security headers (`vercel.json`)
 
