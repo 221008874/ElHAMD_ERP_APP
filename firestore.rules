@@ -3160,8 +3160,11 @@ service cloud.firestore {
           && d.productionOrderIds is list
           && d.productionOrderIds.size() == 0
           && (!d.keys().hasAny(['issuedQuantities']) || validLotComponentList('issuedQuantities'))
-          && d.keys().hasOnly(['lotNumber', 'name', 'status', 'plannedQuantities', 'issuedQuantities', 'totalOrderQuantity', 'orderCount', 'productionOrderIds', 'notes', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt'])
-          && (!d.keys().hasAny(['notes']) || (d.notes is string && d.notes.size() <= 2000));
+          && d.keys().hasOnly(['lotNumber', 'name', 'status', 'plannedQuantities', 'issuedQuantities', 'totalOrderQuantity', 'orderCount', 'productionOrderIds', 'notes', 'weightKg', 'allocatedWeightKg', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt'])
+          && (!d.keys().hasAny(['notes']) || (d.notes is string && d.notes.size() <= 2000))
+          && (!d.keys().hasAny(['weightKg']) || (d.weightKg is number && d.weightKg >= 0))
+          && (!d.keys().hasAny(['allocatedWeightKg']) || (d.allocatedWeightKg is number && d.allocatedWeightKg >= 0))
+          && (!d.keys().hasAny(['weightKg', 'allocatedWeightKg']) || d.allocatedWeightKg <= d.weightKg);
       }
 
       // The doc number is service-minted (PLOT counter); the stored number must
@@ -3182,7 +3185,7 @@ service cloud.firestore {
         return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status', 'plannedQuantities', 'issuedQuantities',
           'totalOrderQuantity', 'orderCount', 'productionOrderIds',
-          'startedBy', 'startedAt', 'completedAt', 'cancelledAt', 'cancelReason',
+          'allocatedWeightKg', 'startedBy', 'startedAt', 'completedAt', 'cancelledAt', 'cancelReason',
           'notes', 'updatedAt', 'updatedBy'
         ])
           && (
