@@ -68,8 +68,7 @@ export function BatchOrderDialog({ open, onClose, products, boms, warehouseOptio
     setLines((current) => current.length === 1 ? current : current.filter((_, i) => i !== index));
   };
 
-  const onSubmit = async (event: FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
     setError('');
     if (!valid) {
       setError('اختر المنتج وقائمة المواد وأدخل كمية أكبر من صفر لكل بند.');
@@ -95,8 +94,18 @@ export function BatchOrderDialog({ open, onClose, products, boms, warehouseOptio
   if (!open) return null;
 
   return (
-    <FormDialog open={open} onOpenChange={(next) => { if (!next) onClose(); }} title="إنشاء أمر تشغيلة متعدد" isLoading={createBatch.isPending}>
-      <form onSubmit={onSubmit} className="flex max-h-[70vh] flex-col gap-gutter-lg overflow-y-auto">
+    <FormDialog
+      open={open}
+      onOpenChange={(next) => { if (!next) onClose(); }}
+      title="إنشاء أمر تشغيلة متعدد"
+      description="أدخل عدة بوم/منتجات في تشغيلة واحدة، واختر التشغيلة لفحص الوزن قبل الإنشاء."
+      isLoading={createBatch.isPending}
+      onSave={() => void submit()}
+      saveLabel="إنشاء الأوامر"
+      saveDisabled={!valid || blocked}
+      size="lg"
+    >
+      <form onSubmit={(event: FormEvent) => { event.preventDefault(); void submit(); }} className="flex flex-col gap-gutter-lg">
         <div className="grid grid-cols-1 gap-gutter-md md:grid-cols-3">
           <SelectField
             label="التشغيلة (اختياري)"
@@ -184,7 +193,8 @@ export function BatchOrderDialog({ open, onClose, products, boms, warehouseOptio
               </span>
             </div>
             {capacity.complete ? (
-              <table className="w-full text-sm">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[420px] text-sm">
                 <thead>
                   <tr className="border-b text-start text-muted-foreground">
                     <th className="py-1">المنتج</th>
@@ -204,27 +214,26 @@ export function BatchOrderDialog({ open, onClose, products, boms, warehouseOptio
                   ))}
                 </tbody>
               </table>
+              </div>
             ) : (
               <p role="alert" className="text-warning">
                 بعض مكونات البنود لا يمكن وزنها (وحدات غير كتلية/حجمية)، لذا لا يمكن التحقق الكامل من الوزن.
               </p>
             )}
-            {blocked && (
+            {!capacity.complete && (
+              <p role="alert" className="text-warning">
+                بعض مكونات البنود لا يمكن وزنها (وحدات غير كتلية/حجمية)، لذلك لا يمكن التحقق الكامل من الوزن. صحّح البنود أو استخدم تشغيلة بلا حد وزن.
+              </p>
+            )}
+            {blocked && capacity.complete && (
               <p role="alert" className="text-error">
-                لا تكفي التشغيلة: العجز {capacity.shortageKg.toFixed(2)} كغ. الكميات المقترحة في الجدل تناسب الوزن المتاح.
+                لا تكفي التشغيلة: العجز {capacity.shortageKg.toFixed(2)} كغ. الكميات المقترحة في الجدول تناسب الوزن المتاح.
               </p>
             )}
           </section>
         )}
 
         {error && <p role="alert" className="text-error">{error}</p>}
-
-        <div className="flex justify-end gap-gutter-sm">
-          <button type="button" onClick={onClose} className="rounded-warm border px-gutter-lg py-gutter-sm">إلغاء</button>
-          <button type="submit" disabled={!valid || blocked || createBatch.isPending} className="rounded-warm bg-primary px-gutter-lg py-gutter-sm text-primary-foreground disabled:opacity-50">
-            {createBatch.isPending ? 'جاري الإنشاء...' : 'إنشاء الأوامر'}
-          </button>
-        </div>
       </form>
     </FormDialog>
   );

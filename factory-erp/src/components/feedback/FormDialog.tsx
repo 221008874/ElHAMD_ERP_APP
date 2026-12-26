@@ -16,6 +16,8 @@ interface FormDialogProps {
   cancelLabel?: string;
   isLoading?: boolean;
   error?: string | null;
+  /** Disable the footer save action (e.g. invalid form or blocked by rules). */
+  saveDisabled?: boolean;
   size?: 'sm' | 'md' | 'lg';
 }
 
@@ -36,6 +38,7 @@ export function FormDialog({
   cancelLabel = 'إلغاء',
   isLoading,
   error,
+  saveDisabled = false,
   size = 'md',
 }: FormDialogProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -324,7 +327,7 @@ export function FormDialog({
             <button
               type="button"
               onClick={onSave}
-              disabled={isLoading}
+              disabled={isLoading || saveDisabled}
               className="inline-flex h-10 flex-1 items-center justify-center whitespace-nowrap rounded-warm bg-light-primary px-4 py-2 font-warm-label text-warm-label-lg font-semibold text-light-on-primary shadow-sm transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:pointer-events-none disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:focus-visible:ring-dark-primary sm:flex-none"
             >
               {isLoading ? (
