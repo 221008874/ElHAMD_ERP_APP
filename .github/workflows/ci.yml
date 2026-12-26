@@ -8,6 +8,11 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    # factory-erp/ is the single source tree; Vercel deploys it with
+    # rootDirectory=factory-erp. Run all checks from there.
+    defaults:
+      run:
+        working-directory: factory-erp
     env:
       # `tsc -b` (typecheck app) and `npm run build` (tsc -b + api + vite)
       # need more heap than Node's default for this project; without this the
@@ -19,6 +24,7 @@ jobs:
         with:
           node-version: 22.24.0
           cache: npm
+          cache-dependency-path: factory-erp/package-lock.json
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

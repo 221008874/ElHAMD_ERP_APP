@@ -28,4 +28,4 @@ jobs:
       - name: Deployed Firestore rules match the committed ruleset
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: node scripts/check-deployed-rules.mjs --check
+        run: node factory-erp/scripts/check-deployed-rules.mjs --check
