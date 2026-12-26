@@ -69,6 +69,14 @@ export interface ProductionLot extends Timestamps {
   /** Σ member order.quantity. Display/progress denominator. */
   totalOrderQuantity: number;
   orderCount: number;
+  /**
+   * Total machine-load weight in kilograms, entered when the lot is created
+   * (e.g. 300 kg of chocolate batter). When set, every member order's BOM
+   * requirement is checked against the remaining weight before it is attached.
+   */
+  weightKg?: number;
+  /** Weight already committed to attached member orders, in kilograms. */
+  allocatedWeightKg?: number;
   /** member order ids, maintained on create/cancel for cheap display. */
   productionOrderIds: string[];
   /** Free reference (e.g. machine no., shift, mix-sheet page). */
@@ -126,6 +134,8 @@ export function aggregateLotQuantities(
 export interface ProductionLotCreate {
   name: string;
   notes?: string;
+  /** Total machine-load weight in kilograms, when the lot is weighed. */
+  weightKg?: number;
   /** Optional operator-entered issued weights at creation time; more often set at start. */
   issuedQuantities?: ProductionLot['issuedQuantities'];
 }

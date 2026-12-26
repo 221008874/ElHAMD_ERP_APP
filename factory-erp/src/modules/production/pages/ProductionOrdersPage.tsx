@@ -20,6 +20,7 @@ import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { ProductionOrderForm } from '../components/ProductionOrderForm';
+import { BatchOrderDialog } from '../components/BatchOrderDialog';
 import { OverproductionOverride, exceedsPlannedQuantity } from '../components/OverproductionOverride';
 import { TextField } from '../../../components/forms';
 import { useReactTable, getCoreRowModel, getSortedRowModel, createColumnHelper, flexRender, type SortingState } from '@tanstack/react-table';
@@ -247,6 +248,7 @@ export default function ProductionOrdersPage() {
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
   const [sorting, setSorting] = useState<SortingState>([]);
   const [formOpen, setFormOpen] = useCreateQueryParam();
+  const [batchOpen, setBatchOpen] = useState(false);
   const [approveId, setApproveId] = useState<string | null>(null);
   const [startId, setStartId] = useState<string | null>(null);
   const [completeId, setCompleteId] = useState<string | null>(null);
@@ -899,10 +901,16 @@ export default function ProductionOrdersPage() {
             تحديث
           </button>
           {canWrite && (
-            <button type="button" onClick={() => setFormOpen(true)} className={headerPrimary}>
-              <PlusIcon className="h-5 w-5" />
-              أمر إنتاج جديد
-            </button>
+            <>
+              <button type="button" onClick={() => setFormOpen(true)} className={headerPrimary}>
+                <PlusIcon className="h-5 w-5" />
+                أمر إنتاج جديد
+              </button>
+              <button type="button" onClick={() => setBatchOpen(true)} className={headerButton}>
+                <PlusIcon className="h-5 w-5" />
+                أمر تشغيلة متعددة
+              </button>
+            </>
           )}
         </div>
       </header>
@@ -1117,6 +1125,14 @@ export default function ProductionOrdersPage() {
         pageSize={pageSize}
         onPageChange={setPage}
         onPageSizeChange={setPageSize}
+      />
+
+      <BatchOrderDialog
+        open={batchOpen}
+        onClose={() => setBatchOpen(false)}
+        products={productsData?.data ?? []}
+        boms={activeBoms ?? []}
+        warehouseOptions={warehouseOptions}
       />
 
       <FormDialog

@@ -91,6 +91,7 @@ interface CreateLotDialogProps {
 function CreateLotDialog({ open, onClose }: CreateLotDialogProps) {
   const [name, setName] = useState('');
   const [notes, setNotes] = useState('');
+  const [weightKg, setWeightKg] = useState('');
   const [error, setError] = useState('');
   const createLot = useCreateLot();
 
@@ -112,9 +113,14 @@ function CreateLotDialog({ open, onClose }: CreateLotDialogProps) {
             e.preventDefault();
             setError('');
             try {
-              await createLot.mutateAsync({ name, notes: notes || undefined });
+              await createLot.mutateAsync({
+                name,
+                notes: notes || undefined,
+                weightKg: weightKg.trim() ? Number(weightKg) : undefined,
+              });
               setName('');
               setNotes('');
+              setWeightKg('');
               onClose();
             } catch (err) {
               setError(toUserMessage(err, { fallback: 'تعذر إنشاء التشغيلة' }));
@@ -128,6 +134,16 @@ function CreateLotDialog({ open, onClose }: CreateLotDialogProps) {
               onChange={(e) => setName(e.target.value)}
               required
               className={warmField}
+            />
+            <TextField
+              label="وزن التشغيلة (كغ) — اختياري"
+              type="number"
+              min={0}
+              step="any"
+              value={weightKg}
+              onChange={(e) => setWeightKg(e.target.value)}
+              className={warmField}
+              hint="أداة الوزن للحمولة، مثل 300. تُستخدم للتحقق من أن الأوامر اللاحقة لا تتجاوز الوزن المتاح."
             />
             <TextAreaField
               label="ملاحظات (ماكينة، وردية، مرجع)"

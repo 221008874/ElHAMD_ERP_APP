@@ -130,6 +130,33 @@ export function factorToBase(
 }
 
 /** Convert quantity between any two units of the same product (via base). */
+/**
+ * Kilograms per unit for the canonical MASS family only.
+ *
+ * A lot load is weighed in kilograms, so a BOM component can only be checked
+ * against it when its unit is mass. Volume (liters) and counting (pieces/boxes)
+ * units are deliberately NOT weight: converting them would invent a density.
+ * Returns `null` for every non-mass unit so callers can exclude or refuse rather
+ * than silently guess.
+ */
+const MASS_UNITS_KG: Record<string, number> = {
+  'ملجم': 0.001, mg: 0.001,
+  'جم': 0.001, 'جرام': 0.001, 'غرام': 0.001, gram: 0.001, grams: 0.001, g: 0.001,
+  'كجم': 1, 'كيلوجرام': 1, kg: 1,
+  'طن': 1000, 'ton': 1000, 'tonne': 1000,
+};
+
+export function massUnitToKg(unit: string): number | null {
+  const factor = MASS_UNITS_KG[norm(unit)];
+  return factor === undefined ? null : factor;
+}
+
+/** Convert a quantity in `unit` to kilograms, or `null` when the unit is not mass. */
+export function quantityToKg(quantity: number, unit: string): number | null {
+  const factor = massUnitToKg(unit);
+  return factor === null ? null : quantity * factor;
+}
+
 export function convertQuantity(
   product: Pick<Product, 'unit' | 'baseUnit' | 'uomConversions'>,
   quantity: number,

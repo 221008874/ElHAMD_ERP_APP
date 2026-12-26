@@ -28,6 +28,7 @@ import type { ProductionLot } from '../types/firebase/production_lots';
 import { lotAllocatedQuantities } from '../types/firebase/production_lots';
 import type { LotComponentLine } from '../types/firebase/production_lots';
 import { productionLotService } from './ProductionLotService';
+import { checkLotCapacity } from './BatchLotCapacity';
 import type { ProductionRouting } from '../types/firebase/production_routings';
 import type { MrpPlannedOrder } from '../types/firebase/mrp';
 import { Permissions } from '../constants/permissions';
@@ -706,6 +707,100 @@ export class ProductionService {
         metadata: { data, routingId: routing?.id, stagesCreated: routing?.steps.length ?? 0, plannedOrderId: options.plannedOrderId ?? null },
       },
     });
+  }
+
+  /**
+   * Create a batch: several production orders (one per BOM line, possibly for
+   * different SKUs) that share one machine-load lot.
+   *
+   * The lot's weight cap is checked for the WHOLE batch before the first order
+   * is written, and every created order is attached to the lot with its weighed
+   * BOM allocation. If any order fails after earlier ones were created, the
+   * already-created pending orders are cancelled so the batch does not leave a
+   * partial load behind.
+   */
+  async createProductionBatch(input: {
+    lotId?: string;
+    lines: Array<{ productId: string; bomId: string; quantity: number }>;
+    startDate?: Date;
+    assignedTo?: string;
+    assignedToName?: string;
+    notes?: string;
+    costCenterId?: string;
+    warehouseId?: string;
+  }): Promise<ProductionOrder[]> {
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+    if (input.lines.length === 0) throw new Error('أدخل على الأقل بند واحدة');
+
+    const lot = input.lotId ? await productionLotService.getLotById(input.lotId) : null;
+    if (input.lotId && !lot) throw new Error('التشغيلة غير موجودة');
+    if (lot?.status === 'completed') throw new Error('لا يمكن إضافة أوامر إلى تشغيلة مكتملة');
+    if (lot?.status === 'cancelled') throw new Error('لا يمكن إضافة أوامر إلى تشغيلة ملغاة');
+
+    const prepared: Array<{ productId: string; bomId: string; quantity: number; bom: Bom }> = [];
+    for (const line of input.lines) {
+      if (!Number.isFinite(line.quantity) || line.quantity <= 0) {
+        throw new Error('كل بند يجب أن يكون عدده أكبر من صفر');
+      }
+      const bom = await this.boms.getById(line.bomId);
+      if (!bom) throw new Error(`قائمة المواد ${line.bomId} غير موجودة`);
+      if (bom.productId !== line.productId) {
+        throw new Error('قائمة المواد المختارة لا تخص المنتج المحدد في هذا البند');
+      }
+      if (bom.status !== 'active') throw new Error(`قائمة المواد "${bom.name}" غير نشطة`);
+      prepared.push({ ...line, bom });
+    }
+
+    if (lot?.weightKg && lot.weightKg > 0) {
+      const capacity = checkLotCapacity({
+        lines: prepared.map((line) => ({
+          productId: line.productId,
+          bomId: line.bomId,
+          quantity: line.quantity,
+          items: line.bom.items,
+        })),
+        lotWeightKg: lot.weightKg,
+        allocatedWeightKg: lot.allocatedWeightKg,
+      });
+      if (!capacity.feasible) {
+        const suggested = capacity.lines
+          .map((line, index) => `${line.productId}: ${capacity.suggestedQuantities[index]}`)
+          .join(' — ');
+        throw new Error(
+          `التشغيلة لا تكفي للكمية المطلوبة: المطلوب ${capacity.requiredKg.toFixed(2)} كغ والمتاح ${capacity.availableKg.toFixed(2)} كغ. ` +
+          `الكميات المقترحة — ${suggested}.`,
+        );
+      }
+    }
+
+    const created: ProductionOrder[] = [];
+    try {
+      for (const line of prepared) {
+        const orderInput: Parameters<ProductionService['createProductionOrder']>[0] = {
+          productId: line.productId,
+          bomId: line.bomId,
+          quantity: line.quantity,
+          startDate: input.startDate,
+          assignedTo: input.assignedTo,
+          assignedToName: input.assignedToName,
+          notes: input.notes,
+          costCenterId: input.costCenterId,
+          warehouseId: input.warehouseId,
+        };
+        if (lot) orderInput.lotId = lot.id;
+        created.push(await this.createProductionOrder(orderInput));
+      }
+    } catch (error) {
+      for (const order of created.reverse()) {
+        try {
+          await this.cancelProductionOrder(order.id, 'تراجع إنشاء أمر التشغيلة المتعددة');
+        } catch {
+          // Best effort: the original error is more useful than a rollback error.
+        }
+      }
+      throw error;
+    }
+    return created;
   }
 
   async approveProductionOrder(id: string): Promise<void> {

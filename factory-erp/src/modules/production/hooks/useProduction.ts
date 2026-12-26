@@ -202,6 +202,19 @@ export function useCreateProductionOrder() {
   });
 }
 
+export function useCreateProductionBatch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Parameters<typeof productionService.createProductionBatch>[0]) =>
+      productionService.createProductionBatch(input),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'orders'] });
+      queryClient.invalidateQueries({ queryKey: ['production', 'lots'] });
+      queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+    },
+  });
+}
+
 export function useActivateBom() {
   const queryClient = useQueryClient();
   return useMutation({

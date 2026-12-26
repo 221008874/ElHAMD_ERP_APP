@@ -7,6 +7,7 @@ import { documentNumberService } from './DocumentNumberService';
 import { runBusinessTransaction, type TransactionContext } from './TransactionContext';
 import { assertNotInFuture, assertOnOrAfter } from './dateCompatibility';
 import { productionService } from './ProductionService';
+import { quantityToKg } from './UomService';
 import { db } from '../lib/firebase';
 import {
   lotAllocatedQuantities,
@@ -182,6 +183,8 @@ export class ProductionLotService {
           name,
           status: 'planned' as ProductionLotStatus,
           plannedQuantities: [],
+          ...(Number.isFinite(data.weightKg) && (data.weightKg ?? 0) > 0 ? { weightKg: data.weightKg } : {}),
+          allocatedWeightKg: 0,
           ...(issued.length > 0 ? { issuedQuantities: issued } : {}),
           totalOrderQuantity: 0,
           orderCount: 0,
@@ -232,11 +235,33 @@ export class ProductionLotService {
     ]);
     const orderIds = [...new Set([...(lot.productionOrderIds ?? []), order.id])];
 
+    // Weigh the member's BOM requirement against the lot's load. Non-mass
+    // components (packaging, pieces) cannot be converted to kilograms without a
+    // density, so they contribute zero to the weigh-bridge; mass components do.
+    const newWeightKg = allocation.reduce(
+      (sum, line) => sum + (quantityToKg(line.quantity, line.unit) ?? 0),
+      0,
+    );
+    const weightKg = lot.weightKg;
+    if (weightKg && weightKg > 0) {
+      const allocated = lot.allocatedWeightKg ?? 0;
+      const availableKg = weightKg - allocated;
+      if (newWeightKg > availableKg + 1e-9) {
+        const maxQuantity = order.quantity > 0
+          ? Math.max(0, Math.floor((order.quantity * availableKg) / newWeightKg))
+          : 0;
+        throw new Error(
+          `التشغيلة لا تكفي لإنتاج الأمر ${order.orderNumber}: المطلوب ${newWeightKg.toFixed(2)} كغ والمتاح ${availableKg.toFixed(2)} كغ. الحد الأقصى التقريبي ${maxQuantity} من وحدات ${order.productId}.`,
+        );
+      }
+    }
+
     ctx.update(lotRef, {
       plannedQuantities: planned,
       productionOrderIds: orderIds,
       orderCount: orderIds.length,
       totalOrderQuantity: (lot.totalOrderQuantity ?? 0) + order.quantity,
+      allocatedWeightKg: (lot.allocatedWeightKg ?? 0) + newWeightKg,
       updatedAt: new Date(),
       updatedBy: ctx.userId,
     });

@@ -12,6 +12,7 @@ import { useSelectedReferences } from '../../../hooks/useReferenceOptions';
 import { costCenterService } from '../../../services/CostCenterService';
 import { productsService } from '../../../services/ProductsService';
 import { tryFactorToBase } from '../../../services/UomService';
+import { checkLotCapacity } from '../../../services/BatchLotCapacity';
 import { costCenterOption, ensureOption, productOption, type SelectOption } from '../../../lib/selectLabels';
 import { inventoryService } from '../../../services/InventoryService';
 import { useRoutingsByProduct, useOpenLots } from '../hooks/useProduction';
@@ -234,7 +235,7 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
   const lotOptions = useMemo<SelectOption[]>(
     () => (openLots ?? []).map((lot) => ({
       value: lot.id,
-      label: `${lot.lotNumber} — ${lot.name} (${lot.orderCount} أمر)`,
+      label: `${lot.lotNumber} — ${lot.name}${lot.weightKg ? ` — ${Math.round(lot.weightKg * 100) / 100} كغ` : ''} (${lot.orderCount} أمر)`,
     })),
     [openLots],
   );
@@ -254,6 +255,25 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
 
   const selectedBom = boms.find((b) => b.id === watchedBomId) ?? null;
   const previewQty = Number(watchedQuantity) > 0 ? Number(watchedQuantity) : 0;
+  const watchedLotId = useWatch({ control, name: 'lotId' });
+  const selectedLot = useMemo(
+    () => openLots?.find((lot) => lot.id === watchedLotId) ?? null,
+    [openLots, watchedLotId],
+  );
+  const lotCapacity = useMemo(() => {
+    if (!selectedLot?.weightKg || !selectedBom || previewQty <= 0) return null;
+    return checkLotCapacity({
+      lines: [{
+        productId: selectedBom.productId,
+        bomId: selectedBom.id,
+        quantity: previewQty,
+        items: selectedBom.items,
+      }],
+      lotWeightKg: selectedLot.weightKg,
+      allocatedWeightKg: selectedLot.allocatedWeightKg,
+    });
+  }, [selectedLot, selectedBom, previewQty]);
+  const lotBlocked = !!lotCapacity && !lotCapacity.feasible;
   /*
     Reconcile the two material-cost sources this order will carry: the routing
     standard (snapshotted as `expectedMaterialCost`) and the BOM theoretical
@@ -480,6 +500,16 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
           <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
             التشغيلة هي حِمل مواد واحد يُدخل في الماكينة دفعة واحدة (مثل 300 كجم خلطات الشوكولاتة)، ثم تُعبَّأ منه أحجام مختلفة (200 جم، 500 جم…). كل أمر تعبئة ينشأ من التشغيلة ويُخصم منها حسب كميته.
           </p>
+          {lotBlocked && lotCapacity && (
+            <div role="alert" className="mt-gutter-sm rounded-warm border border-light-error/40 bg-light-error-container px-gutter-md py-gutter-sm font-warm-body text-warm-body-sm text-light-on-error-container dark:border-dark-error/40 dark:bg-dark-error-container dark:text-dark-on-error-container">
+              لا تكفي هذه التشغيلة لإنتاج الكمية المطلوبة. المطلوب تقريباً{' '}
+              <bdi dir="ltr">{lotCapacity.requiredKg.toFixed(2)} كغ</bdi>، والمتاح بعد الأوامر السابقة{' '}
+              <bdi dir="ltr">{lotCapacity.availableKg.toFixed(2)} كغ</bdi> (عجز{' '}
+              <bdi dir="ltr">{lotCapacity.shortageKg.toFixed(2)} كغ</bdi>). الحد الأقصى المقترح:{' '}
+              <bdi dir="ltr">{lotCapacity.lines[0]?.maxQuantity ?? 0}</bdi> وحدة، أو البدء بتشغيلة أكبر.
+              {!lotCapacity.complete && ' بعض مكونات قائمة المواد لا تقاس بالوزن، لذلك لم يمكن التحقق الكامل.'}
+            </div>
+          )}
         </div>
 
         {/* شريط معاينة تكلفة المواد */}
@@ -727,7 +757,7 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
       <div className="flex flex-wrap items-center justify-end gap-gutter-md border-t border-light-outline-variant pt-gutter-md dark:border-dark-outline-variant">
         <button
           type="submit"
-          disabled={isLoading}
+          disabled={isLoading || lotBlocked}
           className="inline-flex min-h-[44px] items-center justify-center gap-gutter-xs rounded-warm bg-light-primary px-gutter-xl font-warm-label text-warm-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container hover:text-light-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40 disabled:pointer-events-none disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container dark:hover:text-dark-on-primary-container dark:focus-visible:ring-dark-primary/40"
         >
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
