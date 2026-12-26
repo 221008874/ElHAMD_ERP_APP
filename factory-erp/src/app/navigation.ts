@@ -87,6 +87,7 @@ export const NAV_ITEMS: NavItem[] = [
       { labelKey: 'sidebar.workCenters', to: '/production/work-centers' },
       { labelKey: 'sidebar.routings', to: '/production/routings' },
       { labelKey: 'sidebar.mrp', to: '/production/mrp' },
+      { labelKey: 'sidebar.capacity', to: '/production/capacity' },
     ],
   },
   {

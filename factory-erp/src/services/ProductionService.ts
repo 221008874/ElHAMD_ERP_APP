@@ -2905,6 +2905,22 @@ async completeProduction(
     });
   }
 
+  /**
+     * Read every production order a capacity plan may need, bounded by a hard
+     * cap. The planning screen is an administrative view over the order book;
+     * an unbounded scan would violate the read-budget rules and stall on a
+     * large history. `truncated` tells the caller the cap was hit so the UI can
+     * warn instead of silently under-reporting load.
+     */
+    async listProductionOrdersForPlanning(limit = 500): Promise<{ orders: ProductionOrder[]; truncated: boolean }> {
+      const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 500;
+      const orders = await this.productionOrders.query({
+        constraints: [where('status', 'in', ['draft', 'pending', 'approved', 'processing', 'partially_completed', 'completed'])],
+        limitCount: safeLimit,
+      });
+      return { orders, truncated: orders.length >= safeLimit };
+    }
+
   async getDashboardSummary(): Promise<ProductionDashboardSummary> {
     const today = new Date();
     today.setHours(0, 0, 0, 0);

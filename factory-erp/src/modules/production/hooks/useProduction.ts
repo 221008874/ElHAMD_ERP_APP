@@ -6,6 +6,8 @@ import { routingService } from '../../../services/RoutingService';
 import { bomRevisionService } from '../../../services/BomRevisionService';
 import { productionStageService } from '../../../services/ProductionStageService';
 import { productionCostSummaryService } from '../../../services/ProductionCostSummaryService';
+import { capacityPlanningService } from '../../../services/CapacityPlanningService';
+import type { CapacityPlanningSettings } from '../../../services/CapacityPlanning';
 import type { ListParams } from '../../../services/ProductionService';
 import type { WorkCenterListParams, ProductionRoutingListParams, BomRevisionListParams, ProductionStageListParams } from '../../../types/firebase';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
@@ -336,6 +338,15 @@ export function useWorkCenterList(params: WorkCenterListParams = {}) {
   return useQuery({
     queryKey: ['production', 'workCenters', 'list', queryParams],
     queryFn: () => workCenterService.listWorkCenters(queryParams),
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useCapacityPlan(settings: CapacityPlanningSettings | null) {
+  return useQuery({
+    queryKey: ['production', 'capacity', 'plan', settings],
+    queryFn: () => capacityPlanningService.getCapacityPlan(settings!),
+    enabled: !!settings?.startDate && !!settings?.endDate,
     placeholderData: (prev) => prev,
   });
 }

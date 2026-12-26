@@ -153,6 +153,7 @@ export default function ProductionDashboardPage() {
     { label: 'فحص الجودة', onClick: () => navigate('/quality/inspections') },
     { label: 'NCRs', onClick: () => navigate('/quality/ncrs') },
     { label: 'تخطيط المتطلبات MRP', onClick: () => navigate('/production/mrp') },
+    { label: 'تخطيط القدرة', onClick: () => navigate('/production/capacity') },
     { label: 'أوامر الصيانة', onClick: () => navigate('/assets/work-orders') },
     { label: 'مستويات المخزون', onClick: () => navigate('/inventory/stock-levels') },
   ];

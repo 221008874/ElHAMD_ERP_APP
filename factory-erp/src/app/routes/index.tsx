@@ -44,6 +44,7 @@ const RoutingsPage = lazy(() => import('../../modules/production/pages/RoutingsP
 const ProductionOrderDetailPage = lazy(() => import('../../modules/production/pages/ProductionOrderDetailPage'));
 const ProductionLotsPage = lazy(() => import('../../modules/production/pages/ProductionLotsPage'));
 const MrpDashboardPage = lazy(() => import('../../modules/production/pages/MrpDashboardPage'));
+const CapacityPlanningPage = lazy(() => import('../../modules/production/pages/CapacityPlanningPage'));
 const QualityDashboardPage = lazy(() => import('../../modules/quality/pages/QualityDashboardPage'));
 const InspectionsPage = lazy(() => import('../../modules/quality/pages/InspectionsPage'));
 const NcrsPage = lazy(() => import('../../modules/quality/pages/NcrsPage'));
@@ -262,6 +263,7 @@ export const router = createBrowserRouter([
           { path: 'work-centers', element: <WorkCentersPage /> },
           { path: 'routings', element: <RoutingsPage /> },
           { path: 'mrp', element: <MrpDashboardPage /> },
+          { path: 'capacity', element: <CapacityPlanningPage /> },
         ],
       },
       {

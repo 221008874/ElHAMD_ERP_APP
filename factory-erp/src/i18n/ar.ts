@@ -89,6 +89,7 @@ export const ar = {
     workCenters: 'مراكز العمل',
     routings: 'المسارات',
     mrp: 'تخطيط الاحتياجات',
+    capacity: 'تخطيط القدرة',
     salesDashboard: 'ملخص المبيعات',
     quotations: 'عروض الأسعار',
     salesOrders: 'أوامر البيع',
