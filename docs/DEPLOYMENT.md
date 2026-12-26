@@ -4,30 +4,28 @@
 
 ### Canonical project (2026-12-26)
 
-**`factory-erp`** (`prj_VVXCWZ5ad8FBVOlOoJgjs1gK9PIR`) is the single authoritative
-Vercel project. It builds from the **repository root** using the root
-`vercel.json` (`buildCommand: cd factory-erp && npm run build`,
-`outputDirectory: factory-erp/dist`), runs **Node 24.x**, and deploys all
-**11** serverless functions under `api/` (including `api/users/reset-password`).
+**`el-hamd-erp-app`** (`prj_sL2aKeGde9lfqdDR3cao1QELHM1i`) is the single
+authoritative Vercel project. It builds from root directory `factory-erp/`
+using the nested `vercel.json` (`buildCommand: npm run build`,
+`outputDirectory: dist`), runs **Node 24.x**, and deploys all **11** serverless
+functions under `api/` (including `api/users/reset-password`).
 
-- Canonical aliases (both registered as production domains of `factory-erp`):
-  `https://el-hamd-erp-app.vercel.app` and
-  `https://factory-erp-iota.vercel.app`. Git pushes to `main` auto-deploy
-  `factory-erp` and attach both aliases.
+- Production URL: `https://el-hamd-erp-app.vercel.app` (production domain of
+  this project). Git pushes to `main` auto-deploy and alias it.
 - Node is pinned via `engines.node: "24.x"` in both `package.json` files and
   the project setting — a wider range (`>=24.0.0`) makes Vercel auto-upgrade
   to newer majors (26.x) and ignore the project setting on CLI deploys.
-- The older `el-hamd-erp-app` project (`prj_sL2aKeGde9lfqdDR3cao1QELHM1i`)
-  builds from root directory `factory-erp/` using the nested `vercel.json`
-  (10 functions — missing `api/users/reset-password`). Its Git auto-deploy is
-  disabled via `"git": { "deploymentEnabled": false }` in
-  `factory-erp/vercel.json` so it cannot reclaim the shared alias or drift
-  from the canonical build. Manual CLI deploys from `factory-erp/` still work.
+- Both `api/` trees (repo root and `factory-erp/api/`) are kept in sync so
+  either build root produces the same 11 API routes.
+- The temporary `factory-erp` project was deleted; `factory-erp-iota.vercel.app`
+  and its `factory-*.vercel.app` deployment URLs no longer exist
+  (`404 DEPLOYMENT_NOT_FOUND`). Use `el-hamd-erp-app.vercel.app`.
 - `factory-erp-recovery-20261224` was a 12/24 recovery scratch project with
   no Git connection; it is not part of the deployment path.
-- Local `.vercel/project.json` at the repo root is linked to `factory-erp`,
-  so `npx vercel deploy --prod` from `D:\factory-erp` targets the canonical
-  project.
+- Local `.vercel/project.json` at the repo root is linked to
+  `el-hamd-erp-app`, so `npx vercel deploy --prod` from `D:\factory-erp`
+  targets the canonical project (Vercel uses the project's
+  `rootDirectory: factory-erp`).
 
 > Firestore rules and indexes are **not** deployed by Vercel — see "Firebase"
 > below. Always run `firebase deploy --only firestore` after changing
