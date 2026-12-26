@@ -10,9 +10,10 @@ Vercel project. It builds from the **repository root** using the root
 `outputDirectory: factory-erp/dist`), runs **Node 24.x**, and deploys all
 **11** serverless functions under `api/` (including `api/users/reset-password`).
 
-- Canonical alias: `https://el-hamd-erp-app.vercel.app` (also
-  `https://factory-erp-iota.vercel.app`). Both currently point at the same
-  production deployment of `factory-erp`.
+- Canonical aliases (both registered as production domains of `factory-erp`):
+  `https://el-hamd-erp-app.vercel.app` and
+  `https://factory-erp-iota.vercel.app`. Git pushes to `main` auto-deploy
+  `factory-erp` and attach both aliases.
 - Node is pinned via `engines.node: "24.x"` in both `package.json` files and
   the project setting — a wider range (`>=24.0.0`) makes Vercel auto-upgrade
   to newer majors (26.x) and ignore the project setting on CLI deploys.
