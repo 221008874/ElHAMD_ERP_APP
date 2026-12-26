@@ -14,29 +14,25 @@ import { fmtNum as arNum } from '../../../lib/arLocale';
  */
 const arMoney = (n: number) => arNum(n, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-vi.mock('../hooks/useProduction', async (importOriginal) => {
-  const mod = (await importOriginal()) as Record<string, unknown>;
-  return {
-    ...mod,
-    useRevisionsByBom: () => ({
-      data: [
-        {
-          id: 'rev-1',
-          bomId: 'bom-1',
-          version: '2',
-          revisionNumber: 1,
-          items: [
-            { productId: 'sugar', productCode: 'RM-SUG', productName: 'سكر', quantity: 200, unit: 'kg', unitCost: 25 },
-          ],
-          totalCost: 5000,
-          changeReason: 'تقليل السكر',
-          status: 'approved',
-        },
-      ],
-      isLoading: false,
-    }),
-  };
-});
+vi.mock('../hooks/useProduction', () => ({
+  useRevisionsByBom: () => ({
+    data: [
+      {
+        id: 'rev-1',
+        bomId: 'bom-1',
+        version: '2',
+        revisionNumber: 1,
+        items: [
+          { productId: 'sugar', productCode: 'RM-SUG', productName: 'سكر', quantity: 200, unit: 'kg', unitCost: 25 },
+        ],
+        totalCost: 5000,
+        changeReason: 'تقليل السكر',
+        status: 'approved',
+      },
+    ],
+    isLoading: false,
+  }),
+}));
 
 const bom = {
   id: 'bom-1',

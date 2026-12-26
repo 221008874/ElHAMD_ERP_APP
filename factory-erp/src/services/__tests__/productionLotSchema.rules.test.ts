@@ -189,6 +189,25 @@ describe('PRODUCTION LOT — member attach + lifecycle updates', () => {
     expect(stored.data()?.orderCount).toBe(1);
   });
 
+  it('accepts a weighed lot shell and a within-capacity member attach', async () => {
+    await seedLot({ weightKg: 1000, allocatedWeightKg: 0 });
+    await assertSucceeds(updateDoc(doc(db(), 'production_lots', LOT_ID), attachUpdate({ allocatedWeightKg: 620 })));
+    const stored = await getDoc(doc(db(), 'production_lots', LOT_ID));
+    expect(stored.data()?.allocatedWeightKg).toBe(620);
+  });
+
+  it('refuses a member attach whose allocated weight exceeds the lot weight', async () => {
+    await seedLot({ weightKg: 300, allocatedWeightKg: 0 });
+    await assertFails(updateDoc(doc(db(), 'production_lots', LOT_ID), attachUpdate({ allocatedWeightKg: 620 })));
+  });
+
+  it('refuses a create that allocates weight against a lot with no weight', async () => {
+    await assertFails(setDoc(doc(db(), 'production_lots', LOT_ID), createLotPayload({
+      weightKg: 300,
+      allocatedWeightKg: 620,
+    })));
+  });
+
   it('the attach update cannot smuggle a lotNumber rewrite', async () => {
     await seedLot();
     await assertFails(updateDoc(doc(db(), 'production_lots', LOT_ID), attachUpdate({

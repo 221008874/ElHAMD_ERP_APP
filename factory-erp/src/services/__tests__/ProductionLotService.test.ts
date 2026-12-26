@@ -497,8 +497,8 @@ describe('تشغيلة lifecycle (ProductionLotService)', () => {
   });
 
   describe('cancelProductionOrder detaches the member', () => {
-    it('removes the member share from the lot aggregates', async () => {
-      const lot = await productionLotService.createLot({ name: 'C1' });
+    it('removes the member share and its weight from the lot aggregates', async () => {
+      const lot = await productionLotService.createLot({ name: 'C1', weightKg: 1000 });
       seedBom('bom-1');
       const order = await production.createProductionOrder({ productId: 'prod-fg', bomId: 'bom-1', quantity: 200, lotId: lot.id });
       await production.cancelProductionOrder(order.id, 'تغيير خطة');
@@ -508,10 +508,11 @@ describe('تشغيلة lifecycle (ProductionLotService)', () => {
       expect(after.totalOrderQuantity).toBe(0);
       expect(after.plannedQuantities).toEqual([]);
       expect(after.productionOrderIds).toEqual([]);
+      expect(after.allocatedWeightKg).toBe(0);
     });
 
-    it('keeps the OTHER member totals intact when one of two cancels', async () => {
-      const lot = await productionLotService.createLot({ name: 'C2' });
+    it('releases only the cancelled member weight when one of two cancels', async () => {
+      const lot = await productionLotService.createLot({ name: 'C2', weightKg: 3000 });
       seedBom('bom-1');
       const o1 = await production.createProductionOrder({ productId: 'prod-fg', bomId: 'bom-1', quantity: 200, lotId: lot.id });
       const o2 = await production.createProductionOrder({ productId: 'prod-fg', bomId: 'bom-1', quantity: 500, lotId: lot.id });
@@ -521,6 +522,9 @@ describe('تشغيلة lifecycle (ProductionLotService)', () => {
       expect(after.orderCount).toBe(1);
       expect(after.productionOrderIds).toEqual([o2.id]);
       expect(after.totalOrderQuantity).toBe(500);
+      // 200 units × (2 kg cocoa + 1.1 kg hazelnut) = 620 kg released; the
+      // remaining 500-unit order still holds 1550 kg.
+      expect(after.allocatedWeightKg).toBeCloseTo(1550, 6);
       const planned = after.plannedQuantities as Array<{ productId: string; quantity: number }>;
       expect(planned.find((l) => l.productId === 'cocoa')!.quantity).toBe(1000);
     });

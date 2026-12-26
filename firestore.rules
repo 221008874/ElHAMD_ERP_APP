@@ -3164,7 +3164,11 @@ service cloud.firestore {
           && (!d.keys().hasAny(['notes']) || (d.notes is string && d.notes.size() <= 2000))
           && (!d.keys().hasAny(['weightKg']) || (d.weightKg is number && d.weightKg >= 0))
           && (!d.keys().hasAny(['allocatedWeightKg']) || (d.allocatedWeightKg is number && d.allocatedWeightKg >= 0))
-          && (!d.keys().hasAny(['weightKg', 'allocatedWeightKg']) || d.allocatedWeightKg <= d.weightKg);
+          && (
+            !d.keys().hasAny(['weightKg'])
+              ? (!d.keys().hasAny(['allocatedWeightKg']) || d.allocatedWeightKg === 0)
+              : (!d.keys().hasAny(['allocatedWeightKg']) || d.allocatedWeightKg <= d.weightKg)
+          );
       }
 
       // The doc number is service-minted (PLOT counter); the stored number must
@@ -3194,7 +3198,15 @@ service cloud.firestore {
             || after.get('status', before.status) == 'completed'
             || after.get('status', before.status) == 'cancelled'
           )
-          && validLotOrderIds();
+          && validLotOrderIds()
+          && (
+            !after.keys().hasAny(['allocatedWeightKg'])
+            || (
+              !before.keys().hasAny(['weightKg'])
+                ? after.allocatedWeightKg === 0
+                : after.allocatedWeightKg <= before.weightKg
+            )
+          );
       }
 
       allow create: if hasPerm('production:write') && validLotCreate();

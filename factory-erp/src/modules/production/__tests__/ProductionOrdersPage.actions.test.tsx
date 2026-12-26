@@ -62,6 +62,11 @@ vi.mock('../hooks/useProduction', () => {
     useCompleteProduction: () => mutation(completeMutate),
     useShortCloseProductionOrder: () => mutation(shortCloseMutate),
     useCancelProductionOrder: () => mutation(),
+    useOpenLots: () => ({ data: [] }),
+    useCreateProductionBatch: () => ({
+      mutateAsync: vi.fn(async () => ({})),
+      isPending: false,
+    }),
     useActiveBoms: () => ({ data: [{ id: 'bom-1', productId: 'p1', name: 'قائمة', version: '1.0', status: 'active' }] }),
     useRoutingList: () => ({ data: { data: [] } }),
   };

@@ -10,7 +10,7 @@ import { accountingService } from './AccountingService';
 import { fiscalPeriodService } from './FiscalPeriodService';
 import { accountBalanceService } from './AccountBalanceService';
 import { materialCostingService } from './MaterialCostingService';
-import { productUnitKey } from './UomService';
+import { productUnitKey, quantityToKg } from './UomService';
 import { resolveOrderCostBasis } from './productionCostBasis';
 import { laborCostingService } from './LaborCostingService';
 import { overheadAllocationService } from './OverheadAllocationService';
@@ -2903,23 +2903,28 @@ async completeProduction(
          }
 
          if (lotRef && lot) {
-             const withoutMember = (lot.productionOrderIds ?? []).filter((oid) => oid !== id);
-             const memberShare = (data.lotPlannedQuantities ?? []) as LotComponentLine[];
-             const remainingParts = (lot.plannedQuantities ?? []).map((line) => {
+              const withoutMember = (lot.productionOrderIds ?? []).filter((oid) => oid !== id);
+              const memberShare = (data.lotPlannedQuantities ?? []) as LotComponentLine[];
+              const memberWeightKg = memberShare.reduce(
+                (sum, line) => sum + (quantityToKg(line.quantity, line.unit) ?? 0),
+                0,
+              );
+              const remainingParts = (lot.plannedQuantities ?? []).map((line) => {
                const shares = memberShare.filter((m) => productUnitKey(m.productId, m.unit ?? '') === productUnitKey(line.productId, line.unit ?? ''));
                const share = shares.length ? shares.reduce((total, m) => total + m.quantity, 0) : undefined;
                return share !== undefined
                  ? { ...line, quantity: line.quantity - share }
                  : line;
              }).filter((line) => Math.abs(line.quantity) > 1e-9);
-             ctx.update(lotRef, {
-               plannedQuantities: remainingParts,
-               productionOrderIds: withoutMember,
-               orderCount: withoutMember.length,
-               totalOrderQuantity: Math.max(0, (lot.totalOrderQuantity ?? 0) - (data.quantity ?? 0)),
-               updatedAt: serverTimestamp(),
-               updatedBy: ctx.userId,
-             });
+              ctx.update(lotRef, {
+                plannedQuantities: remainingParts,
+                productionOrderIds: withoutMember,
+                orderCount: withoutMember.length,
+                totalOrderQuantity: Math.max(0, (lot.totalOrderQuantity ?? 0) - (data.quantity ?? 0)),
+                allocatedWeightKg: Math.max(0, (lot.allocatedWeightKg ?? 0) - memberWeightKg),
+                updatedAt: serverTimestamp(),
+                updatedBy: ctx.userId,
+              });
              ctx.addAuditEntry('PRODUCTION_LOT_ORDER_DETACHED', COLLECTIONS.PRODUCTION_LOTS, lot.id, {
                lotNumber: lot.lotNumber,
                orderNumber: data.orderNumber,
