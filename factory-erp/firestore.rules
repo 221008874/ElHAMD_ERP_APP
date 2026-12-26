@@ -3166,7 +3166,7 @@ service cloud.firestore {
           && (!d.keys().hasAny(['allocatedWeightKg']) || (d.allocatedWeightKg is number && d.allocatedWeightKg >= 0))
           && (
             !d.keys().hasAny(['weightKg'])
-              ? (!d.keys().hasAny(['allocatedWeightKg']) || d.allocatedWeightKg === 0)
+              ? (!d.keys().hasAny(['allocatedWeightKg']) || d.allocatedWeightKg == 0)
               : (!d.keys().hasAny(['allocatedWeightKg']) || d.allocatedWeightKg <= d.weightKg)
           );
       }
@@ -3203,7 +3203,7 @@ service cloud.firestore {
             !after.keys().hasAny(['allocatedWeightKg'])
             || (
               !before.keys().hasAny(['weightKg'])
-                ? after.allocatedWeightKg === 0
+                ? after.allocatedWeightKg == 0
                 : after.allocatedWeightKg <= before.weightKg
             )
           );
