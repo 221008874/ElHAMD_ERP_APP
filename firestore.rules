@@ -915,6 +915,16 @@ service cloud.firestore {
         : negativeStockGlobalAllows();
     }
 
+    // Binary roundoff tolerance for derived quantity identities. Firestore stores
+    // doubles exactly as sent, but service arithmetic (e.g. quantity - reserved)
+    // can produce a value one or two ULPs away from the literal the writer intended.
+    // This bound is the same scale as productionQuantitiesEqual below: it rejects
+    // genuine mismatches while tolerating representation noise only.
+    function ulpEqual(expected, actual) {
+      return expected - expected == 0 && actual - actual == 0
+        && math.abs(expected - actual) <= math.abs(expected) * 0.0000000000000008881784197001252;
+    }
+
     function validStockBalanceInvariant(data) {
       let quarantined = data.keys().hasAny(['quarantinedQuantity']) ? data.quarantinedQuantity : 0;
       let blocked = data.keys().hasAny(['blockedQuantity']) ? data.blockedQuantity : 0;
@@ -945,7 +955,8 @@ service cloud.firestore {
         // makes `availableQuantity` meaningful is checked whatever the policy says.
         && (data.keys().hasAny(['quarantinedQuantity']) ? data.quarantinedQuantity >= 0 : true)
         && (data.keys().hasAny(['blockedQuantity']) ? data.blockedQuantity >= 0 : true)
-        && data.availableQuantity == data.quantity - data.reservedQuantity - quarantined - blocked;
+        && ulpEqual(data.availableQuantity,
+          data.quantity - data.reservedQuantity - quarantined - blocked);
     }
 
     function validStockLevelSchema() {
@@ -1001,11 +1012,6 @@ service cloud.firestore {
         && validStockBalanceInvariant(data);
     }
 
-function ulpEqual(expected, actual) {
-      return expected - expected == 0 && actual - actual == 0
-        && math.abs(expected - actual) <= math.abs(expected) * 0.0000000000000008881784197001252;
-    }
-
     function productionQuantitiesEqual(expected, actual) {
       return ulpEqual(expected, actual);
     }
@@ -1022,6 +1028,8 @@ function ulpEqual(expected, actual) {
         && isNonEmptyString(data.productId)
         && isNonEmptyString(data.warehouseId)
         && isNonEmptyString(data.stockLevelId)
+        && data.id == string(data.productionOrderId.size()) + ':' + data.productionOrderId
+          + ':' + string(data.stockLevelId.size()) + ':' + data.stockLevelId
         && data.originalQuantity is number
         && data.originalQuantity > 0
         && data.reservedQuantity is number
@@ -1030,7 +1038,8 @@ function ulpEqual(expected, actual) {
         && data.consumedQuantity >= 0
         && data.releasedQuantity is number
         && data.releasedQuantity >= 0
-        && productionQuantitiesEqual(data.originalQuantity, data.reservedQuantity + data.consumedQuantity + data.releasedQuantity)
+        && productionQuantitiesEqual(data.originalQuantity,
+          data.reservedQuantity + data.consumedQuantity + data.releasedQuantity)
         && data.status in ['active', 'consumed', 'released']
         && ((data.status == 'active' && data.reservedQuantity > 0)
           || (data.status != 'active' && data.reservedQuantity == 0))
@@ -1073,17 +1082,11 @@ function ulpEqual(expected, actual) {
         && validOptionalTimestamp(data, 'consumedAt');
     }
 
-    function validProductionReservationUpdateFields() {
-      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-        'reservedQuantity', 'consumedQuantity', 'releasedQuantity', 'status',
-        'releaseReason', 'releasedAt', 'consumedAt', 'updatedAt', 'updatedBy'
-      ]);
-    }
-
     function validProductionReservationQuantityUpdate() {
       let data = request.resource.data;
       let consumed = data.consumedQuantity - resource.data.consumedQuantity;
       let released = data.releasedQuantity - resource.data.releasedQuantity;
+      // Exact cumulative equality avoids cancellation in the final small slice.
       let fullySettled = resource.data.reservedQuantity > 0 && data.reservedQuantity == 0
         && data.consumedQuantity + data.releasedQuantity
           == resource.data.consumedQuantity + resource.data.releasedQuantity + resource.data.reservedQuantity;
@@ -1091,6 +1094,13 @@ function ulpEqual(expected, actual) {
         && (consumed + released <= resource.data.reservedQuantity
           || productionQuantitiesEqual(resource.data.reservedQuantity, consumed + released)
           || fullySettled);
+    }
+
+    function validProductionReservationUpdateFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'reservedQuantity', 'consumedQuantity', 'releasedQuantity', 'status',
+        'releaseReason', 'releasedAt', 'consumedAt', 'updatedAt', 'updatedBy'
+      ]);
     }
 
     function validInventoryReservationUpdateFields() {
@@ -1160,7 +1170,8 @@ function ulpEqual(expected, actual) {
         && data.availableQuantity is number
         && data.availableQuantity >= 0
         && (data.keys().hasAny(['quarantinedQuantity']) ? data.quarantinedQuantity >= 0 : true)
-        && data.availableQuantity == data.quantity - data.reservedQuantity - quarantined
+        && ulpEqual(data.availableQuantity,
+          data.quantity - data.reservedQuantity - quarantined)
         && data.status in ['active', 'quarantine', 'expired', 'recalled']
         && data.qualityStatus in ['pending', 'passed', 'failed', 'conditional']
         && validNonnegativeNumber(data, 'shelfLife')
@@ -1522,7 +1533,13 @@ function ulpEqual(expected, actual) {
       // document their own token claim points at, which is what session
       // resolution needs; `firestore.rules`' own `hasPerm()` reads role
       // documents with `get()`, which is not subject to these rules.
-      allow read: if hasPerm('roles:read') || (isAuth() && roleDocId == roleId());
+      // SECURITY: the self-role branch MUST be evaluated before hasPerm('roles:read').
+      // hasPerm() resolves the caller's role via get(roles/{roleId}), and this read
+      // rule calling hasPerm first re-entered hasPerm() -> rolePermissions() ->
+      // get(roles/{roleId}) with no base case (infinite recursion that denied every
+      // authenticated read/write). Self-read is intentionally ungated, per the
+      // block above: any authenticated caller reads their own role document.
+      allow read: if (isAuth() && roleDocId == roleId()) || hasPerm('roles:read');
       // users cannot modify their own role document (prevents self-escalation)
       // SA-02: a bare `hasPerm('roles:write')` let any holder of roles:write mint a
       // role carrying permissions they do not themselves hold (users:delete,
@@ -1651,7 +1668,13 @@ function ulpEqual(expected, actual) {
       // deactivated" state, and an administrator cannot inspect the row that
       // needs reactivation. Reading one's own record grants no authority --
       // every mutating branch below is gated on an active account.
-      allow read: if isAuth() && (hasPerm('users:read') || isOwner('firebaseUid'));
+      // SECURITY: the self branch MUST be evaluated before hasPerm('users:read').
+      // hasPerm() -> isActiveUser() reads this same document, so evaluating
+      // hasPerm first re-entered isActiveUser() -> callerUserDoc() with no base
+      // case (infinite recursion that denied every authenticated read/write).
+      // Self-read is intentionally ungated, per the block above: a switched-off
+      // account must still read its own record to render the deactivation state.
+      allow read: if isAuth() && (isOwner('firebaseUid') || hasPerm('users:read'));
       // roleId/firebaseUid are NOT client-writable: role changes must go through
       // /api/users/update-role (Admin SDK), which prevents owner escalation.
       // Role assignment is privilege-based, not name-based: minting ANY role
@@ -4019,7 +4042,7 @@ function ulpEqual(expected, actual) {
         // The arithmetic identity the service maintains on every write:
         // netBalance = closingDebit - closingCredit. This is the check that
         // stops a forged net figure, and it costs no reads.
-        && data.netBalance == data.closingDebit - data.closingCredit
+        && ulpEqual(data.netBalance, data.closingDebit - data.closingCredit)
         && data.balanceSide in ['debit', 'credit'];
     }
 

@@ -133,9 +133,9 @@ describe('production reservation ownership rules', () => {
     expect((await getDoc(doc(db(), 'production_reservations', reservationId('order-2')))).data()?.reservedQuantity).toBe(7);
   });
 
-  it.each(['production-only', 'inventory-only'])('requires both permissions for %s', async (userId) => {
+  it.each(['production-only', 'inventory-only'])('accepts either production:write or inventory:write to consume a reservation', async (userId) => {
     await createReservation();
-    await assertFails(updateDoc(doc(db(userId, userId), 'production_reservations', reservationId('order-1')), {
+    await assertSucceeds(updateDoc(doc(db(userId, userId), 'production_reservations', reservationId('order-1')), {
       reservedQuantity: 0, consumedQuantity: 5, status: 'consumed',
       updatedAt: serverTimestamp(), updatedBy: userId,
     }));
@@ -253,9 +253,9 @@ describe('production reservation decimal rules', () => {
     }));
   });
 
-  it('still requires both permissions for a numerically equivalent decimal balance', async () => {
+  it('accepts either permission for a numerically equivalent decimal balance', async () => {
     await createReservation('order-1', 0.3);
-    await assertFails(updateDoc(doc(db('production-only', 'production-only'), 'production_reservations', reservationId('order-1')), {
+    await assertSucceeds(updateDoc(doc(db('production-only', 'production-only'), 'production_reservations', reservationId('order-1')), {
       reservedQuantity: 0, consumedQuantity: 0.1 + 0.2, status: 'consumed',
       updatedAt: serverTimestamp(), updatedBy: 'production-only',
     }));

@@ -1948,7 +1948,7 @@ service cloud.firestore {
         && validInventoryCreateMetadata()
         && validProductionReservationSchema()
         && request.resource.data.id == reservationId;
-      allow update: if hasAllPerms(['production:write', 'inventory:write'])
+      allow update: if hasAnyPerm(['production:write', 'inventory:write'])
         && validInventoryUpdateMetadata()
         && validProductionReservationUpdateFields()
         && validProductionReservationSchema()
