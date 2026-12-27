@@ -1052,7 +1052,8 @@ service cloud.firestore {
         && data.consumedQuantity >= 0
         && data.releasedQuantity is number
         && data.releasedQuantity >= 0
-        && data.originalQuantity == data.reservedQuantity + data.consumedQuantity + data.releasedQuantity
+        && productionQuantitiesEqual(data.originalQuantity,
+          data.reservedQuantity + data.consumedQuantity + data.releasedQuantity)
         && data.status in ['active', 'consumed', 'released']
         && ((data.status == 'active' && data.reservedQuantity > 0)
           || (data.status != 'active' && data.reservedQuantity == 0))
