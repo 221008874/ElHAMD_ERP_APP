@@ -82,7 +82,7 @@ export class AuthorizationService {
       throw new AuthorizationError('User is not authenticated', 'NOT_AUTHENTICATED');
     }
 
-    const tokenResult = await firebaseUser.getIdTokenResult();
+    const tokenResult = await firebaseUser.getIdTokenResult(true);
     const roleId = tokenResult.claims.roleId as string | undefined;
 
     if (!roleId) {

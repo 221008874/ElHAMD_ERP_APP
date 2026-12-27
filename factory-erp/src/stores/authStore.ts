@@ -186,6 +186,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const credential = await signInWithEmailAndPassword(auth, email, password);
+      // Force-refresh to pick up the latest custom claims immediately.
+      await credential.user.getIdToken(true);
       const { user, role, roleMissing } = await resolveUserFromFirebase(credential.user);
       set({ firebaseUser: credential.user, user, role, roleMissing });
     } catch (err) {
@@ -221,6 +223,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
      */
     const resolve = async (firebaseUser: FirebaseUser): Promise<void> => {
       try {
+        // Force-refresh the ID token so the latest custom claims (e.g. roleId)
+        // are present before any Firestore write is attempted. Without this the
+        // browser can serve a stale cached token that lacks the claims.
+        await firebaseUser.getIdToken(true);
         const { user, role, roleMissing } = await resolveUserFromFirebase(firebaseUser);
         set({ firebaseUser, user, role, roleMissing });
       } catch (err) {
