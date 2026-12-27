@@ -469,6 +469,21 @@ describe('P0-02 — firestore.rules admits a negative balance only when policy a
     expect((await readLevel())?.quantity).toBe(0);
   });
 
+  it('accepts an availability identity that differs only by binary roundoff', async () => {
+    // quantity - reserved = 1, but the writer stored 1.0000000000000004 (one
+    // representable double above 1). The ULP bound tolerates this representation
+    // noise while still rejecting a genuine mismatch (see next test).
+    await seedLevel();
+    await assertSucceeds(writeBalance({ quantity: 1, reservedQuantity: 0, availableQuantity: 1.0000000000000004 }));
+    expect((await readLevel())?.availableQuantity).toBe(1.0000000000000004);
+  });
+
+  it('still DENIES an availability identity that differs by more than binary roundoff', async () => {
+    await seedLevel();
+    await assertFails(writeBalance({ quantity: 1, reservedQuantity: 0, availableQuantity: 1.001 }));
+    expect((await readLevel())?.availableQuantity).toBe(0);
+  });
+
   it('still DENIES a negative reservation/quarantine hold under a PERMISSIVE policy', async () => {
     // The holds are not a way to manufacture a negative balance: relaxing the
     // on-hand sign must not drag `reservedQuantity` below zero with it.

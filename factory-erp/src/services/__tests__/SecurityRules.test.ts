@@ -1116,6 +1116,16 @@ maybeDescribe('Inventory collection rules', () => {
     }));
   });
 
+  it('accepts a stock lot whose availableQuantity differs from the quantity identity by binary roundoff', async () => {
+    // lot quantity 10, reserved 0 → identity expected 10; the writer stored
+    // 10.000000000000002 (a couple of ULPs above 10).
+    await assertSucceeds(setDoc(doc(adminDb(), 'stock_lots', 'lot-ulp'), inventoryCreateData(adminUser, { ...lotData(), availableQuantity: 10.000000000000002 })));
+  });
+
+  it('rejects a stock lot whose availableQuantity differs by more than binary roundoff', async () => {
+    await assertFails(setDoc(doc(adminDb(), 'stock_lots', 'lot-ulp2'), inventoryCreateData(adminUser, { ...lotData(), availableQuantity: 10.001 })));
+  });
+
   it('rejects identity changes and unrelated fields', async () => {
     await assertSucceeds(setDoc(doc(adminDb(), 'stock_levels', 'identity-stock'), inventoryCreateData(adminUser, stockData())));
     await assertSucceeds(setDoc(doc(adminDb(), 'stock_lots', 'identity-lot'), inventoryCreateData(adminUser, lotData())));
@@ -5604,6 +5614,28 @@ maybeDescribe('Phase 1 integrity — account_balances payload', () => {
       accountBalanceCreateData('p1-bal-admin', 'acc-3_fp-1', {
         accountId: 'acc-3', periodDebit: 100, closingDebit: 100,
         netBalance: 999999, // closingDebit - closingCredit == 100
+      }),
+    ));
+  });
+
+  it('accepts a netBalance that differs only by binary roundoff', async () => {
+    // closingDebit - closingCredit == 1, but the writer stored
+    // 1.0000000000000004 (one representable double above 1).
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'account_balances', 'acc-3b_fp-1'),
+      accountBalanceCreateData('p1-bal-admin', 'acc-3b_fp-1', {
+        accountId: 'acc-3b', periodDebit: 1, periodCredit: 0,
+        closingDebit: 1, closingCredit: 0, netBalance: 1.0000000000000004,
+      }),
+    ));
+  });
+
+  it('rejects a netBalance that differs by more than binary roundoff', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'account_balances', 'acc-3c_fp-1'),
+      accountBalanceCreateData('p1-bal-admin', 'acc-3c_fp-1', {
+        accountId: 'acc-3c', periodDebit: 1, periodCredit: 0,
+        closingDebit: 1, closingCredit: 0, netBalance: 1.001,
       }),
     ));
   });
