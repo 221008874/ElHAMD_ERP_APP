@@ -3,6 +3,7 @@ import { defineConfig } from 'vitest/config';
 const EMULATOR_TESTS = [
   'src/services/__tests__/SecurityRules.test.ts',
   'src/services/__tests__/SalesConfirm.rules.test.ts',
+  'src/services/__tests__/ProductionReservation.rules.test.ts',
   // PHASE 7: audit-log provenance is enforced by firestore.rules, so these
   // assertions need a real Firestore emulator, not a unit mock.
   'src/services/__tests__/auditLogProvenance.phase7.test.ts',

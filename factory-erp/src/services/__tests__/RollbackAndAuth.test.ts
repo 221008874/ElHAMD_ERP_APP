@@ -268,6 +268,7 @@ function seedStockLevel(productId: string, warehouseId: string, quantity: number
   // a level by that id first, and a synthetic id only worked via the query
   // fallback, which returns an arbitrary match once a product has two levels.
   const id = `${productId}_${warehouseId}`;
+  const reservedQuantity = opts?.reservedQuantity ?? Number(mockStore.data[col][id]?.reservedQuantity ?? 0);
   mockStore.data[col][id] = {
     id,
     productId,
@@ -275,8 +276,8 @@ function seedStockLevel(productId: string, warehouseId: string, quantity: number
     productName: opts?.productName ?? 'Test Product',
     productCode: opts?.productCode ?? 'TP-001',
     quantity,
-    reservedQuantity: opts?.reservedQuantity ?? 0,
-    availableQuantity: quantity - (opts?.reservedQuantity ?? 0),
+    reservedQuantity,
+    availableQuantity: quantity - reservedQuantity,
     quarantinedQuantity: 0,
     blockedQuantity: 0,
     minimumStockLevel: 5,
