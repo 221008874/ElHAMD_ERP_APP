@@ -131,8 +131,6 @@ function LotRow({ lot }: { lot: ProductionLot }) {
 }
 
 function ListSection({
-  title,
-  eyebrow,
   orders,
   isLoading,
   error,
@@ -141,8 +139,6 @@ function ListSection({
   actionLabel,
   actionTo,
 }: {
-  title: string;
-  eyebrow: string;
   orders: ProductionOrder[] | undefined;
   isLoading: boolean;
   error: unknown;
@@ -233,8 +229,6 @@ export default function ProductionOverviewPage() {
             <h2 className={sectionTitle}>بانتظار الموافقة</h2>
           </div>
           <ListSection
-            title="pending"
-            eyebrow=""
             orders={pending.data}
             isLoading={pending.isLoading}
             error={pending.error}
@@ -249,8 +243,6 @@ export default function ProductionOverviewPage() {
             <h2 className={sectionTitle}>موافق عليها — ابدأ التنفيذ</h2>
           </div>
           <ListSection
-            title="approved"
-            eyebrow=""
             orders={approved.data}
             isLoading={approved.isLoading}
             error={approved.error}
@@ -265,8 +257,6 @@ export default function ProductionOverviewPage() {
             <h2 className={sectionTitle}>قيد التنفيذ</h2>
           </div>
           <ListSection
-            title="processing"
-            eyebrow=""
             orders={processing.data}
             isLoading={processing.isLoading}
             error={processing.error}
@@ -281,8 +271,6 @@ export default function ProductionOverviewPage() {
             <h2 className={sectionTitle}>مكتملة جزئياً</h2>
           </div>
           <ListSection
-            title="partially_completed"
-            eyebrow=""
             orders={partial.data}
             isLoading={partial.isLoading}
             error={partial.error}
