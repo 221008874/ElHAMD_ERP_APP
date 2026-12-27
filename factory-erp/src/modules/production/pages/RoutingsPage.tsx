@@ -8,6 +8,7 @@ import { useReferenceData } from '../../../hooks/useReferenceData';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { FormDialog } from '../../../components/feedback/FormDialog';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -98,6 +99,7 @@ export default function RoutingsPage() {
   const [form, setForm] = useState(emptyForm);
   const [steps, setSteps] = useState<Array<{ name: string; workCenterId: string; setupTimeMinutes: string; runTimeMinutes: string }>>([]);
   const [formError, setFormError] = useState('');
+  const [confirmActivate, setConfirmActivate] = useState<ProductionRouting | null>(null);
 
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('production:write');
@@ -159,6 +161,7 @@ export default function RoutingsPage() {
   const handleActivate = useCallback(async (routing: ProductionRouting) => {
     try {
       await activateMutation.mutateAsync(routing.id);
+      setConfirmActivate(null);
       toast({ type: 'success', title: 'تم', description: `تم تفعيل المسار «${routing.name}».` });
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تفعيل المسار.' }) });
@@ -392,12 +395,18 @@ export default function RoutingsPage() {
           // (E11), and the bare text button becomes a 44px touch target
           // instead of ~14px of underlined text.
           <div className="flex flex-wrap items-center gap-2">
-            {r.status === 'draft' && canWrite && (
+            {r.status === 'draft' && (
               <button
                 type="button"
-                onClick={() => handleActivate(r)}
-                disabled={activateMutation.isPending}
-                className={cn(rowActionBase, rowActionSuccess, 'disabled:opacity-50')}
+                aria-label="تفعيل"
+                title={!canWrite
+                  ? 'تفعيل المسار يتطلب صلاحية «كتابة الإنتاج» (production:write)'
+                  : activateMutation.isPending
+                    ? 'جارٍ تفعيل المسار...'
+                    : 'تفعيل'}
+                onClick={() => { if (canWrite) setConfirmActivate(r); }}
+                disabled={!canWrite || activateMutation.isPending}
+                className={cn(rowActionBase, rowActionSuccess, 'disabled:cursor-not-allowed disabled:opacity-50')}
               >
                 تفعيل
               </button>
@@ -437,12 +446,16 @@ export default function RoutingsPage() {
             تحديد تسلسل العمليات التشغيلية ومراكز العمل والأزمنة والتكاليف القياسية لكل منتج
           </p>
         </div>
-        {canWrite && (
-          <button type="button" onClick={() => { resetForm(); setFormOpen(true); }} className={headerPrimary}>
-            <Plus className="h-5 w-5" aria-hidden="true" />
-            مسار جديد
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => { if (canWrite) { resetForm(); setFormOpen(true); } }}
+          disabled={!canWrite}
+          title={!canWrite ? 'إنشاء مسار يتطلب صلاحية «كتابة الإنتاج» (production:write)' : 'مسار جديد'}
+          className={cn(headerPrimary, 'disabled:cursor-not-allowed disabled:opacity-50')}
+        >
+          <Plus className="h-5 w-5" aria-hidden="true" />
+          مسار جديد
+        </button>
       </header>
 
       {/* Search & filter */}
@@ -546,12 +559,16 @@ export default function RoutingsPage() {
                 إعادة تعيين التصفية
               </button>
             )}
-            {canWrite && (
-              <button type="button" onClick={() => { resetForm(); setFormOpen(true); }} className={headerPrimary}>
-                <Plus className="h-5 w-5" aria-hidden="true" />
-                مسار جديد
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => { if (canWrite) { resetForm(); setFormOpen(true); } }}
+              disabled={!canWrite}
+              title={!canWrite ? 'إنشاء مسار يتطلب صلاحية «كتابة الإنتاج» (production:write)' : 'مسار جديد'}
+              className={cn(headerPrimary, 'disabled:cursor-not-allowed disabled:opacity-50')}
+            >
+              <Plus className="h-5 w-5" aria-hidden="true" />
+              مسار جديد
+            </button>
           </div>
         </section>
       ) : (
@@ -821,6 +838,20 @@ export default function RoutingsPage() {
           {formError && <p role="alert" className="font-warm-body text-warm-body-sm text-light-error dark:text-dark-error">{formError}</p>}
         </div>
       </FormDialog>
+
+      <ConfirmDialog
+        open={!!confirmActivate}
+        onOpenChange={(open) => { if (!open && !activateMutation.isPending) setConfirmActivate(null); }}
+        title="تفعيل مسار الإنتاج"
+        description={
+          confirmActivate
+            ? `تفعيل المسار «${confirmActivate.name}» (الإصدار ${confirmActivate.version}) للمنتج ${prodMap[confirmActivate.productId]?.name ?? confirmActivate.productId}؟ بعد التفعيل ستُستخدم خطواته وتكاليفه القياسية لأوامر الإنتاج الجديدة داخل نافذة سريانه، ويمكن أرشفته لاحقاً لعكس التفعيل. لا تتأثر أوامر الإنتاج القائمة.`
+            : ''
+        }
+        confirmLabel="تفعيل"
+        isLoading={activateMutation.isPending}
+        onConfirm={() => { if (confirmActivate) void handleActivate(confirmActivate); }}
+      />
     </div>
   );
 

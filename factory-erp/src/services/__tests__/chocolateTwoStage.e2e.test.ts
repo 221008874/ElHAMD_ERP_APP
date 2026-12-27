@@ -28,6 +28,7 @@ import {
 } from 'firebase/firestore';
 import type { ProductionService as ProductionServiceType } from '../ProductionService';
 import type { ProductionLotService as ProductionLotServiceType } from '../ProductionLotService';
+import { AuthorizationService } from '../AuthorizationService';
 
 const authMock = vi.hoisted(() => {
   const ACTOR = { uid: 'choc-operator', email: 'operator@elhamd.test', roleId: 'choc-role' };
@@ -36,10 +37,10 @@ const authMock = vi.hoisted(() => {
     'production:read', 'production:write', 'production:approve',
     'inventory:read', 'inventory:write',
     'accounting:read', 'accounting:write', 'accounting:post',
-    'quality:write', 'audit:write', 'documents:write',
+    'quality:write', 'quality:read', 'audit:write', 'documents:write',
     'users:read', 'products:read', 'warehouses:read',
   ] as const;
-  return { ACTOR, APPROVER, PERMISSIONS, db: undefined as unknown };
+  return { ACTOR, APPROVER, PERMISSIONS, db: undefined as unknown, approverDb: undefined as unknown };
 });
 
 const ACTOR = authMock.ACTOR;
@@ -48,6 +49,35 @@ const ROLE_PERMS = authMock.PERMISSIONS;
 
 let productionService: ProductionServiceType;
 let productionLotService: ProductionLotServiceType;
+
+// Approve as the APPROVER identity. The rules enforce non-self-approval on
+// production_orders (pending->approved requires the creator to differ from the
+// caller), so approving the ACTOR's own order on the ACTOR client is correctly
+// denied. This builds a throwaway service bound to the approver's authenticated
+// client so the real approveProductionOrder logic runs under APPROVER credentials.
+async function approveAsApprover(orderId: string): Promise<void> {
+  const prevDb = authMock.db;
+  const resolveSpy = vi.mocked(AuthorizationService.resolveAuthContext);
+  authMock.db = authMock.approverDb;
+  resolveSpy.mockResolvedValue({
+    userId: APPROVER.uid,
+    userEmail: APPROVER.email,
+    roleId: APPROVER.roleId,
+    permissions: authMock.PERMISSIONS,
+  });
+  try {
+    const { ProductionService } = await import('../ProductionService');
+    await new ProductionService().approveProductionOrder(orderId);
+  } finally {
+    authMock.db = prevDb;
+    resolveSpy.mockResolvedValue({
+      userId: ACTOR.uid,
+      userEmail: ACTOR.email,
+      roleId: ACTOR.roleId,
+      permissions: authMock.PERMISSIONS,
+    });
+  }
+}
 
 // The services build their Firestore client from ../lib/firebase at module load
 // and capture it in BaseService's constructor. Point that binding at the rules
@@ -181,12 +211,15 @@ beforeAll(async () => {
   });
 
   // Bind the services to this environment's authenticated client before their
-  // modules capture `db` in BaseService's constructor. `ignoreUndefinedProperties`
-  // mirrors the app client: the service legitimately writes optional fields
-  // (e.g. routingId when no routing is selected) that a strict client rejects.
+  // modules capture `db` in BaseService's constructor. NOTE: do NOT call
+  // `settings()` on this client here — it re-resolves the client and drops the
+  // emulator connection (observed as gRPC PERMISSION_DENIED on the Listen
+  // stream). The service writes optional fields (routingId/expected costs when
+  // no routing is selected); the seeded routings below make those defined so
+  // the test-env client (which rejects undefined) is not needed.
   const actorDb = testEnv.authenticatedContext(ACTOR.uid, { roleId: ACTOR.roleId }).firestore();
-  actorDb.settings({ ignoreUndefinedProperties: true });
   authMock.db = actorDb;
+  authMock.approverDb = testEnv.authenticatedContext(APPROVER.uid, { roleId: APPROVER.roleId }).firestore();
   ({ productionService } = await import('../ProductionService'));
   ({ productionLotService } = await import('../ProductionLotService'));
 
@@ -211,8 +244,8 @@ beforeAll(async () => {
   await seed('products', PRODUCT_MILK, product(PRODUCT_MILK, 'Milk Powder', 15));
   await seed('products', PRODUCT_JAR_200, product(PRODUCT_JAR_200, '200g Jar', 0));
   await seed('products', PRODUCT_JAR_300, product(PRODUCT_JAR_300, '300g Jar', 0));
-  await seed('products', PRODUCT_LID, product(PRODUCT_LID, 'Jar Lid', 0.5));
-  await seed('products', PRODUCT_LABEL, product(PRODUCT_LABEL, 'Jar Label', 0.1));
+  await seed('products', PRODUCT_LID, { ...product(PRODUCT_LID, 'Jar Lid', 0.5), uomConversions: [{ fromUnit: 'piece', factor: 1 }] });
+  await seed('products', PRODUCT_LABEL, { ...product(PRODUCT_LABEL, 'Jar Label', 0.1), uomConversions: [{ fromUnit: 'piece', factor: 1 }] });
 
   await seed('boms', BOM_BULK, bom(
     BOM_BULK, PRODUCT_BULK, 'Bulk Chocolate BOM',
@@ -239,6 +272,32 @@ beforeAll(async () => {
     ],
   ));
 
+  // Routings exist only to give createProductionOrder a defined routingId and
+  // full standard costs (the service writes these to the order; a strict
+  // Firestore client rejects undefined fields). Empty step lists keep the
+  // workflow on the BOM/stock path the test asserts.
+  await seed('production_routings', 'routing-bulk', {
+    productId: PRODUCT_BULK, name: 'Bulk Routing', version: '1.0',
+    status: 'active', effectiveFrom: new Date('2020-01-01'), effectiveTo: new Date('2030-12-31'),
+    standardMaterialCostPerUnit: 10, standardLaborCostPerUnit: 5, standardOverheadCostPerUnit: 2,
+    steps: [],
+    createdAt: Timestamp.now(), updatedAt: Timestamp.now(),
+  });
+  await seed('production_routings', 'routing-jar-200', {
+    productId: PRODUCT_JAR_200, name: '200g Jar Routing', version: '1.0',
+    status: 'active', effectiveFrom: new Date('2020-01-01'), effectiveTo: new Date('2030-12-31'),
+    standardMaterialCostPerUnit: 10, standardLaborCostPerUnit: 5, standardOverheadCostPerUnit: 2,
+    steps: [],
+    createdAt: Timestamp.now(), updatedAt: Timestamp.now(),
+  });
+  await seed('production_routings', 'routing-jar-300', {
+    productId: PRODUCT_JAR_300, name: '300g Jar Routing', version: '1.0',
+    status: 'active', effectiveFrom: new Date('2020-01-01'), effectiveTo: new Date('2030-12-31'),
+    standardMaterialCostPerUnit: 10, standardLaborCostPerUnit: 5, standardOverheadCostPerUnit: 2,
+    steps: [],
+    createdAt: Timestamp.now(), updatedAt: Timestamp.now(),
+  });
+
   await seed('warehouses', WAREHOUSE_ID, warehouse(WAREHOUSE_ID, 'Main Warehouse'));
 
   await seed('stock_levels', `${PRODUCT_COCOA}-${WAREHOUSE_ID}`, stockLevel(PRODUCT_COCOA, WAREHOUSE_ID, 200));
@@ -254,15 +313,48 @@ beforeAll(async () => {
   });
 
   await seed('fiscal_periods', 'fp-2026-12', {
-    id: 'fp-2026-12', name: 'December 2026', startDate: new Date('2026-12-01'),
+    id: 'fp-2026-12', name: 'December 2026', periodNumber: '2026-12', granularity: 'monthly',
+    startDate: new Date('2026-12-01'),
     endDate: new Date('2026-12-31'), status: 'open',
     createdAt: Timestamp.now(), updatedAt: Timestamp.now(),
   });
 
+  // Chart of Accounts: the accounting resolver resolves these by id when it
+  // posts the Material Issue (Dr WIP / Cr Inventory) and Finished Goods
+  // Receipt (Dr FG / Cr WIP) journal entries. Seeded with rules disabled, so
+  // only the fields the resolver reads (code/name) plus a valid Account shape
+  // are required.
+  await seed('accounts', 'acc-wip-inventory', {
+    id: 'acc-wip-inventory', code: '1150', name: 'Work in Progress',
+    accountType: 'asset', level: 2, isGroup: false, allowPosting: true, isActive: true,
+    category: 'current_asset', isInventory: true,
+    createdAt: Timestamp.now(), updatedAt: Timestamp.now(), createdBy: 'seed',
+  });
+  await seed('accounts', 'acc-inventory-raw', {
+    id: 'acc-inventory-raw', code: '1140', name: 'Raw Materials Inventory',
+    accountType: 'asset', level: 2, isGroup: false, allowPosting: true, isActive: true,
+    category: 'current_asset', isInventory: true,
+    createdAt: Timestamp.now(), updatedAt: Timestamp.now(), createdBy: 'seed',
+  });
+  await seed('accounts', 'acc-inventory-fg', {
+    id: 'acc-inventory-fg', code: '1145', name: 'Finished Goods Inventory',
+    accountType: 'asset', level: 2, isGroup: false, allowPosting: true, isActive: true,
+    category: 'current_asset', isInventory: true,
+    createdAt: Timestamp.now(), updatedAt: Timestamp.now(), createdBy: 'seed',
+  });
+  await seed('accounts', 'acc-production-variance', {
+    id: 'acc-production-variance', code: '5100', name: 'Production Variance Expense',
+    accountType: 'expense', level: 2, isGroup: false, allowPosting: true, isActive: true,
+    category: 'expense', isInventory: false,
+    createdAt: Timestamp.now(), updatedAt: Timestamp.now(), createdBy: 'seed',
+  });
+
   await seed('accounting_settings', 'default', {
-    id: 'default', autoPost: true,
-    materialIssueAccount: 'acc-wip-inventory',
-    materialReceiptAccount: 'acc-inventory-fg',
+    id: 'default', autoPostEnabled: true,
+    defaultWorkInProgressAccountId: 'acc-wip-inventory',
+    defaultInventoryAccountId: 'acc-inventory-raw',
+    defaultFinishedGoodsAccountId: 'acc-inventory-fg',
+    defaultProductionVarianceAccountId: 'acc-production-variance',
     createdAt: Timestamp.now(), updatedAt: Timestamp.now(),
   });
 });
@@ -294,6 +386,7 @@ describe('Stage 1: bulk chocolate production', () => {
       bomId: BOM_BULK,
       quantity: 300,
       warehouseId: WAREHOUSE_ID,
+      startDate: new Date(),
     });
     bulkOrderId = order.id;
     expect(order.id).toBeDefined();
@@ -307,7 +400,7 @@ describe('Stage 1: bulk chocolate production', () => {
   });
 
   it('approves the bulk order', async () => {
-    await productionService.approveProductionOrder(bulkOrderId);
+    await approveAsApprover(bulkOrderId);
 
     const order = await read('production_orders', bulkOrderId);
     expect(order?.status).toBe('approved');
@@ -368,6 +461,7 @@ describe('Stage 2: jar packaging from bulk lot', () => {
       quantity: 1000,
       lotId: overLotId,
       warehouseId: WAREHOUSE_ID,
+      startDate: new Date(),
     });
 
     // Second member (800 × 300 g ≈ 242 kg) exceeds the remaining ~98 kg.
@@ -378,6 +472,7 @@ describe('Stage 2: jar packaging from bulk lot', () => {
         quantity: 800,
         lotId: overLotId,
         warehouseId: WAREHOUSE_ID,
+      startDate: new Date(),
       }),
     ).rejects.toThrow();
 
@@ -392,6 +487,7 @@ describe('Stage 2: jar packaging from bulk lot', () => {
       quantity: 1000,
       lotId,
       warehouseId: WAREHOUSE_ID,
+      startDate: new Date(),
     });
     jar200OrderId = created.id;
 
@@ -401,6 +497,7 @@ describe('Stage 2: jar packaging from bulk lot', () => {
       quantity: 298,
       lotId,
       warehouseId: WAREHOUSE_ID,
+      startDate: new Date(),
     });
     jar300OrderId = added.id;
 
@@ -413,8 +510,8 @@ describe('Stage 2: jar packaging from bulk lot', () => {
   });
 
   it('approves and starts both jar orders', async () => {
-    await productionService.approveProductionOrder(jar200OrderId);
-    await productionService.approveProductionOrder(jar300OrderId);
+    await approveAsApprover(jar200OrderId);
+    await approveAsApprover(jar300OrderId);
 
     await productionService.startProduction(jar200OrderId);
     await productionService.startProduction(jar300OrderId);
@@ -471,6 +568,7 @@ describe('Lot-to-stock reconciliation', () => {
       quantity: 500,
       lotId,
       warehouseId: WAREHOUSE_ID,
+      startDate: new Date(),
     });
     const second = await productionService.createProductionOrder({
       productId: PRODUCT_JAR_300,
@@ -478,6 +576,7 @@ describe('Lot-to-stock reconciliation', () => {
       quantity: 200,
       lotId,
       warehouseId: WAREHOUSE_ID,
+      startDate: new Date(),
     });
 
     const stored = await read('production_lots', lotId);

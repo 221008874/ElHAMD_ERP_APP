@@ -102,6 +102,12 @@ const EMULATOR_TESTS = [
   // Asserts PERSISTED state (stock, lot allocation, capacity rejection) against
   // a real emulator; AuthorizationService is mocked.
   'src/services/__tests__/chocolateTwoStage.e2e.test.ts',
+  // Regression: the users/{uid} and roles/{roleId} read rules evaluated
+  // hasPerm before their self short-circuit, so hasPerm -> isActiveUser /
+  // rolePermissions -> get(users|roles/{self}) re-entered hasPerm with no base
+  // case, denying every authenticated read/write. Pins the self branch being
+  // short-circuited before hasPerm.
+  'src/services/__tests__/firestoreAuthRecursion.rules.test.ts',
 ];
 const shared = {
   environment: 'jsdom' as const,

@@ -137,6 +137,10 @@ const statusVariants: Record<string, string> = {
   partially_completed: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
   exhausted: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
   reconciled: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400',
+  // Production cost reconciliation statuses.
+  discrepant: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400',
+  no_expected_cost: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400',
+  live_bom_fallback: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400',
   // HR employment status. `active` / `inactive` are shared with master data;
   // these two are employment-specific.
   on_leave: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400',

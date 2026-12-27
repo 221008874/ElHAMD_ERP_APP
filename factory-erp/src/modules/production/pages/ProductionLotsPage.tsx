@@ -5,6 +5,7 @@ import { useLotList, useOrdersByLot, useCreateLot, useStartLot, useCompleteLot, 
 import { toUserMessage } from '../../../lib/errorMessages';
 import { TextField, TextAreaField } from '../../../components/forms';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { useAuthStore } from '../../../stores/authStore';
 import { cn } from '../../../lib/utils';
@@ -162,7 +163,12 @@ function CreateLotDialog({ open, onClose }: CreateLotDialogProps) {
           </div>
           <footer className={modalFooter}>
             <button type="button" onClick={onClose} className={headerButton}>إلغاء</button>
-            <button type="submit" disabled={createLot.isPending || !name.trim()} className={headerPrimary}>
+            <button
+              type="submit"
+              disabled={createLot.isPending || !name.trim()}
+              title={createLot.isPending ? 'جاري حفظ التشغيلة...' : !name.trim() ? 'اسم التشغيلة مطلوب' : 'حفظ'}
+              className={cn(headerPrimary, 'disabled:cursor-not-allowed disabled:opacity-50')}
+            >
               {createLot.isPending ? 'جاري الحفظ...' : 'حفظ'}
             </button>
           </footer>
@@ -191,6 +197,7 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [correcting, setCorrecting] = useState(false);
   const [correctReason, setCorrectReason] = useState('');
+  const [confirmAction, setConfirmAction] = useState<'start' | 'complete' | 'cancel' | null>(null);
   // A saved correction is shown immediately: `lot` is a snapshot held by the
   // parent list, so it would not reflect the write until the dialog reopened.
   const [savedIssued, setSavedIssued] = useState<LotComponentLine[] | null>(null);
@@ -231,12 +238,24 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
     return lines;
   };
 
+  const requestStart = () => {
+    setError('');
+    try {
+      draftLines();
+      setConfirmAction('start');
+    } catch (e) {
+      setError(toUserMessage(e, { fallback: 'تحقق من الأوزان المصروفة' }));
+    }
+  };
+
   const recordStart = async () => {
     setError('');
     try {
       await startLot.mutateAsync({ id: lot.id, issuedQuantities: draftLines() });
+      setConfirmAction(null);
       onClose();
     } catch (e) {
+      setConfirmAction(null);
       setError(toUserMessage(e, { fallback: 'تعذر بدء التشغيلة' }));
     }
   };
@@ -280,6 +299,46 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
 
   const shareOf = (quantity: number): number | null =>
     lot.totalOrderQuantity > 0 ? (quantity / lot.totalOrderQuantity) * 100 : null;
+
+  const runConfirmedAction = async () => {
+    setError('');
+    try {
+      if (confirmAction === 'start') {
+        await recordStart();
+      } else if (confirmAction === 'complete') {
+        await completeLot.mutateAsync(lot.id);
+        setConfirmAction(null);
+        onClose();
+      } else if (confirmAction === 'cancel') {
+        await cancelLot.mutateAsync({ id: lot.id, reason: cancelReason });
+        setConfirmAction(null);
+        onClose();
+      }
+    } catch (e) {
+      setConfirmAction(null);
+      setError(toUserMessage(e, {
+        fallback: confirmAction === 'start' ? 'تعذر بدء التشغيلة' : confirmAction === 'complete' ? 'تعذر إغلاق التشغيلة' : 'تعذر إلغاء التشغيلة',
+      }));
+    }
+  };
+
+  const confirmMeta = confirmAction === 'start'
+    ? {
+        title: 'بدء التشغيلة',
+        description: `بدء التشغيلة «${lot.name}» (${lot.lotNumber}) وتثبيت الأوزان المصروفة المُدخلة أعلاه؟ تُسجَّل الأوزان كسجل للماكينة ولا تحرّك المخزون؛ استهلاك المخزون يُرحَّل عند إتمام أوامر الإنتاج الأعضاء.`,
+        confirmLabel: 'بدء التشغيلة',
+      }
+    : confirmAction === 'complete'
+      ? {
+          title: 'إغلاق التشغيلة',
+          description: `إغلاق التشغيلة «${lot.name}» (${lot.lotNumber})؟ هذا يثبت انتهاء حمولة الماكينة بعد انتهاء جميع أوامر الإنتاج الأعضاء، ولا يمكن التراجع عنه.`,
+          confirmLabel: 'إغلاق التشغيلة',
+        }
+      : {
+          title: 'إلغاء التشغيلة',
+          description: `إلغاء التشغيلة «${lot.name}» (${lot.lotNumber})؟ يُسمح بالإلغاء عندما لا تحتوي على أوامر إنتاج نشطة فقط، ويُحفظ السبب في سجل التدقيق.`,
+          confirmLabel: 'إلغاء التشغيلة',
+        };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
@@ -452,7 +511,8 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
                         type="button"
                         onClick={saveCorrection}
                         disabled={updateWeights.isPending || !correctReason.trim()}
-                        className={cn(headerPrimary, 'min-h-[40px] px-gutter-md font-warm-label text-warm-label-sm')}
+                        title={updateWeights.isPending ? 'جاري حفظ التعديل...' : !correctReason.trim() ? 'سبب تعديل الأوزان مطلوب' : 'حفظ التعديل'}
+                        className={cn(headerPrimary, 'min-h-[40px] px-gutter-md font-warm-label text-warm-label-sm disabled:cursor-not-allowed disabled:opacity-50')}
                       >
                         {updateWeights.isPending ? 'جاري الحفظ...' : 'حفظ التعديل'}
                       </button>
@@ -468,9 +528,16 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
                     <>
                       <button
                         type="button"
-                        onClick={recordStart}
-                        disabled={startLot.isPending || weightRows.length === 0}
-                        className={cn(headerPrimary, 'min-h-[40px] px-gutter-md font-warm-label text-warm-label-sm')}
+                        onClick={requestStart}
+                        disabled={startLot.isPending || weightRows.length === 0 || !canWrite}
+                        title={startLot.isPending
+                          ? 'جاري بدء التشغيلة...'
+                          : !canWrite
+                            ? 'بدء التشغيلة يتطلب صلاحية «كتابة الإنتاج»'
+                            : weightRows.length === 0
+                              ? 'لا مكونات بعد — أضف أوامر إنتاج أولاً لتُحسب الأوزان المخططة'
+                              : 'بدء التشغيلة'}
+                        className={cn(headerPrimary, 'min-h-[40px] px-gutter-md font-warm-label text-warm-label-sm disabled:cursor-not-allowed disabled:opacity-50')}
                       >
                         {startLot.isPending ? 'جاري البدء...' : 'بدء التشغيلة'}
                       </button>
@@ -478,7 +545,8 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
                         type="button"
                         onClick={resetDraft}
                         disabled={Object.keys(draft).length === 0}
-                        className={headerButton}
+                        title={Object.keys(draft).length === 0 ? 'لا توجد تعديلات لإعادة تعيينها' : 'إعادة تعيين إلى المخطط'}
+                        className={cn(headerButton, 'disabled:cursor-not-allowed disabled:opacity-50')}
                       >
                         إعادة تعيين إلى المخطط
                       </button>
@@ -505,7 +573,7 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
             {consumption.ordersWithoutBasis > 0 && (
               <p role="note" className="mt-gutter-sm rounded-warm border border-light-warning/40 bg-light-warning-container px-gutter-md py-gutter-sm font-warm-body text-warm-body-sm text-light-on-warning-container dark:border-dark-warning/40 dark:bg-dark-warning-container dark:text-dark-on-warning-container">
                 استهلاك <bdi dir="ltr" className="font-warm-mono tabular-nums">{consumption.ordersWithoutBasis}</bdi> أوامر
-                غير محسوب: أوامر قديمة بلا لقطة قائمة مواد محفوظة، فلا يمكن اشتقاق ما استهلكته.
+                غير محسوب: أوامر قديمة بلا لقطة وصفة إنتاج محفوظة، فلا يمكن اشتقاق ما استهلكته.
               </p>
             )}
           </section>
@@ -531,7 +599,7 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
               <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">جاري التحميل...</p>
             ) : !orders || orders.length === 0 ? (
               <p className="font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                لا توجد أوامر بعد. أنشئ أوامر التعبئة من صفحة أوامر التشغيل واختر هذه التشغيلة في حقل «التشغيلة».
+                لا توجد أوامر بعد. أنشئ أوامر الإنتاج من صفحة أوامر الإنتاج واختر هذه التشغيلة في حقل «التشغيلة».
               </p>
             ) : (
               <div className={cn(sectionCard, 'overflow-hidden')}>
@@ -614,16 +682,9 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
                   </p>
                   <button
                     type="button"
-                    onClick={async () => {
-                      setError('');
-                      try {
-                        await completeLot.mutateAsync(lot.id);
-                        onClose();
-                      } catch (e) {
-                        setError(toUserMessage(e, { fallback: 'تعذر إغلاق التشغيلة' }));
-                      }
-                    }}
+                    onClick={() => setConfirmAction('complete')}
                     disabled={completeLot.isPending}
+                    title={completeLot.isPending ? 'جاري إغلاق التشغيلة...' : 'إغلاق التشغيلة'}
                     className={cn(
                       'mt-auto inline-flex min-h-[44px] items-center justify-center rounded-warm bg-light-secondary px-gutter-sm font-warm-label text-warm-label-sm text-light-on-secondary transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary disabled:pointer-events-none disabled:opacity-50 dark:bg-dark-secondary dark:text-dark-on-secondary dark:focus-visible:ring-dark-secondary',
                     )}
@@ -647,16 +708,9 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
                   />
                   <button
                     type="button"
-                    onClick={async () => {
-                      setError('');
-                      try {
-                        await cancelLot.mutateAsync({ id: lot.id, reason: cancelReason });
-                        onClose();
-                      } catch (e) {
-                        setError(toUserMessage(e, { fallback: 'تعذر إلغاء التشغيلة' }));
-                      }
-                    }}
+                    onClick={() => setConfirmAction('cancel')}
                     disabled={cancelLot.isPending || !cancelReason.trim()}
+                    title={cancelLot.isPending ? 'جاري إلغاء التشغيلة...' : !cancelReason.trim() ? 'سبب إلغاء التشغيلة مطلوب' : 'إلغاء التشغيلة'}
                     className="mt-auto inline-flex min-h-[44px] items-center justify-center rounded-warm bg-light-error px-gutter-sm font-warm-label text-warm-label-sm text-light-on-error transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error disabled:pointer-events-none disabled:opacity-50 dark:bg-dark-error dark:text-dark-on-error dark:focus-visible:ring-dark-error"
                   >
                     {cancelLot.isPending ? 'جاري الإلغاء...' : 'إلغاء التشغيلة'}
@@ -673,6 +727,19 @@ function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
           )}
         </div>
       </div>
+      <ConfirmDialog
+        open={!!confirmAction}
+        onOpenChange={(open) => {
+          if (!open && !startLot.isPending && !completeLot.isPending && !cancelLot.isPending) setConfirmAction(null);
+        }}
+        title={confirmMeta.title}
+        description={confirmMeta.description}
+        confirmLabel={confirmMeta.confirmLabel}
+        variant={confirmAction === 'cancel' ? 'destructive' : 'default'}
+        confirmDisabled={confirmAction === 'cancel' && !cancelReason.trim()}
+        isLoading={startLot.isPending || completeLot.isPending || cancelLot.isPending}
+        onConfirm={() => void runConfirmedAction()}
+      />
     </div>
   );
 }
@@ -755,12 +822,16 @@ export function ProductionLotsPage() {
             تجميع أوامر الإنتاج في تشغيلات موحدة ومقارنة الأوزان المخططة والفعلية للمكونات
           </p>
         </div>
-        {canWrite && (
-          <button type="button" onClick={() => setCreateOpen(true)} className={headerPrimary}>
-            <Plus className="h-5 w-5" aria-hidden="true" />
-            تشغيلة جديدة
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => { if (canWrite) setCreateOpen(true); }}
+          disabled={!canWrite}
+          title={!canWrite ? 'إنشاء تشغيلة يتطلب صلاحية «كتابة الإنتاج» (production:write)' : 'تشغيلة جديدة'}
+          className={cn(headerPrimary, 'disabled:cursor-not-allowed disabled:opacity-50')}
+        >
+          <Plus className="h-5 w-5" aria-hidden="true" />
+          تشغيلة جديدة
+        </button>
       </header>
 
       {/* Search & filter */}
@@ -824,6 +895,7 @@ export function ProductionLotsPage() {
             // control still read "قيد التنفيذ" — a silent change of data set
             // under an active filter.
             disabled={searchActive}
+            title={searchActive ? 'تصفية الحالة معطلة أثناء البحث — لا يمكن الجمع بين البحث ونافذة الحالة بدون فهرس مركّب' : undefined}
             aria-describedby={searchActive ? 'lot-status-filter-hint' : undefined}
             onChange={(e) => { setStatusFilter(e.target.value); resetPaging(); }}
           >

@@ -14,6 +14,9 @@ import '@testing-library/jest-dom';
 import ProductionLotsPage from '../pages/ProductionLotsPage';
 
 const hasPermission = vi.hoisted(() => vi.fn(() => true));
+const startMutate = vi.hoisted(() => vi.fn(async () => {}));
+const completeMutate = vi.hoisted(() => vi.fn(async () => {}));
+const cancelMutate = vi.hoisted(() => vi.fn(async () => {}));
 
 vi.mock('../../../stores/authStore', () => ({
   useAuthStore: () => ({ hasPermission }),
@@ -32,9 +35,9 @@ vi.mock('../hooks/useProduction', () => {
     },
     useOrdersByLot: () => ({ data: ordersByLot.rows, isLoading: false }),
     useCreateLot: mutation,
-    useStartLot: mutation,
-    useCompleteLot: mutation,
-    useCancelLot: mutation,
+    useStartLot: () => ({ mutateAsync: startMutate, isPending: false }),
+    useCompleteLot: () => ({ mutateAsync: completeMutate, isPending: false }),
+    useCancelLot: () => ({ mutateAsync: cancelMutate, isPending: false }),
     useUpdateLotWeights: mutation,
   };
 });
@@ -92,6 +95,9 @@ beforeEach(() => {
   lots.rows = [lot()];
   ordersByLot.rows = [member()];
   lotListCalls.length = 0;
+  startMutate.mockClear();
+  completeMutate.mockClear();
+  cancelMutate.mockClear();
 });
 
 afterEach(() => cleanup());
@@ -160,5 +166,50 @@ describe('ProductionLotsPage weight record', () => {
     renderPage();
 
     expect(screen.getByText('فرق 1')).toBeInTheDocument();
+  });
+});
+
+describe('ProductionLotsPage confirmation dialogs and disabled reasons', () => {
+  test('starting a lot requires confirmation before calling the service', () => {
+    renderPage();
+    openDetails();
+    fireEvent.click(screen.getByRole('button', { name: 'بدء التشغيلة' }));
+    expect(startMutate).not.toHaveBeenCalled();
+    const confirm = screen.getByRole('dialog', { name: 'بدء التشغيلة' });
+    expect(confirm).toHaveTextContent('تثبيت الأوزان المصروفة');
+    fireEvent.click(screen.getAllByRole('button', { name: 'بدء التشغيلة' }).at(-1)!);
+    expect(startMutate).toHaveBeenCalledWith({ id: 'lot-1', issuedQuantities: [{ productId: 'p1', productName: 'كاكاو', unit: 'kg', quantity: 10 }] });
+  });
+
+  test('closing a lot requires confirmation before calling the service', () => {
+    ordersByLot.rows = [member({ status: 'completed', producedQuantity: 5 })];
+    renderPage();
+    openDetails();
+    fireEvent.click(screen.getByRole('button', { name: 'إغلاق التشغيلة' }));
+    expect(completeMutate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole('button', { name: 'إغلاق التشغيلة' }).at(-1)!);
+    expect(completeMutate).toHaveBeenCalledWith('lot-1');
+  });
+
+  test('canceling a lot requires a reason and a confirmation', () => {
+    renderPage();
+    openDetails();
+    const cancelBtn = screen.getByRole('button', { name: 'إلغاء التشغيلة' });
+    expect(cancelBtn).toBeDisabled();
+    expect(cancelBtn).toHaveAttribute('title', expect.stringContaining('مطلوب'));
+    fireEvent.change(screen.getByLabelText('سبب الإلغاء'), { target: { value: 'توقف الخط' } });
+    expect(cancelBtn).toBeEnabled();
+    fireEvent.click(cancelBtn);
+    expect(cancelMutate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole('button', { name: 'إلغاء التشغيلة' }).at(-1)!);
+    expect(cancelMutate).toHaveBeenCalledWith({ id: 'lot-1', reason: 'توقف الخط' });
+  });
+
+  test('the create-lot button explains why it is disabled without production:write', () => {
+    hasPermission.mockImplementation((p: string) => p !== 'production:write');
+    renderPage();
+    const btn = screen.getByRole('button', { name: 'تشغيلة جديدة' });
+    expect(btn).toBeDisabled();
+    expect(btn).toHaveAttribute('title', expect.stringContaining('production:write'));
   });
 });

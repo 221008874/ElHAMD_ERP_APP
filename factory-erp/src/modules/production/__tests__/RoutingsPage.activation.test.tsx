@@ -140,16 +140,30 @@ describe('RoutingsPage activation reachability', () => {
     expect(within(rowFor('مسار نشط')).queryByRole('button', { name: 'تفعيل' })).toBeNull();
   });
 
-  test('activating calls the routing service through the hook', () => {
+  test('activating asks for confirmation before calling the routing service', () => {
     renderPage();
     fireEvent.click(within(rowFor('مسار مسودة')).getByRole('button', { name: 'تفعيل' }));
+    expect(activateMutate).not.toHaveBeenCalled();
+    const confirm = dialogTitled('تفعيل مسار الإنتاج');
+    expect(confirm).toHaveTextContent('مسار مسودة');
+    fireEvent.click(within(confirm).getByRole('button', { name: 'تفعيل' }));
     expect(activateMutate).toHaveBeenCalledWith('r-draft');
   });
 
-  test('hides the activate action without production:write', () => {
+  test('canceling the activation confirmation does not activate', () => {
+    renderPage();
+    fireEvent.click(within(rowFor('مسار مسودة')).getByRole('button', { name: 'تفعيل' }));
+    const confirm = dialogTitled('تفعيل مسار الإنتاج');
+    fireEvent.click(within(confirm).getByRole('button', { name: 'إلغاء' }));
+    expect(activateMutate).not.toHaveBeenCalled();
+  });
+
+  test('disables the activate action with an explicit reason without production:write', () => {
     hasPermission.mockImplementation((p: string) => p !== 'production:write');
     renderPage();
-    expect(within(rowFor('مسار مسودة')).queryByRole('button', { name: 'تفعيل' })).toBeNull();
+    const btn = within(rowFor('مسار مسودة')).getByRole('button', { name: 'تفعيل' });
+    expect(btn).toBeDisabled();
+    expect(btn).toHaveAttribute('title', expect.stringContaining('production:write'));
   });
 
   test('the status filter narrows the list to the selected status', () => {

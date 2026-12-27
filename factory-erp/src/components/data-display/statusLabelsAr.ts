@@ -157,6 +157,10 @@ export const statusLabelsAr: Readonly<Record<string, string>> = {
   leave: 'إجازة',
   holiday: 'عطلة',
   urgent: 'عاجل',
+  // ── Production cost reconciliation statuses (F1–F5) ─────────────────────
+  discrepant: 'غير مطابق',
+  no_expected_cost: 'لا تكلفة متوقعة',
+  live_bom_fallback: 'نسخة BOM مباشرة',
   // ── MRP (تخطيط المتطلبات) ────────────────────────────────────────────
   // These four were absent, so `StatusBadge` fell through to its raw-token
   // branch and rendered the English enum inside a ⚠ next to the page's OWN

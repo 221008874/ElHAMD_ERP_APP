@@ -927,7 +927,7 @@ export class ProductionService {
         metadata: {
           previousStatus: order.status,
           newStatus: 'processing',
-          currentStage: firstPending?.id,
+          ...(firstPending ? { currentStage: firstPending.id } : {}),
           materialHeldIn: reservation?.warehouseId ?? null,
           materialHoldLines: reservation?.prepared.length ?? 0,
         },
@@ -1877,7 +1877,6 @@ async completeProduction(
             postedAt,
             createdAt: postedAt,
             updatedAt: postedAt,
-            deletedAt: undefined,
           };
           ctx.set(jeRef, jeData);
           entryIds.push(jeRef.id);
@@ -1912,7 +1911,9 @@ async completeProduction(
           producedQuantity: newProducedTotal,
           scrappedQuantity: (orderData.scrappedQuantity ?? 0) + scrapQty,
           reworkQuantity: (orderData.reworkQuantity ?? 0) + reworkQty,
-          reworkNotes: opts.reworkNotes ?? orderData.reworkNotes,
+          ...(opts.reworkNotes !== undefined || orderData.reworkNotes !== undefined
+            ? { reworkNotes: opts.reworkNotes ?? orderData.reworkNotes }
+            : {}),
           totalMaterialCost: (orderData.totalMaterialCost ?? 0) + totalMaterialCost,
           totalLaborCost: (orderData.totalLaborCost ?? 0) + totalLaborCost,
           totalOverheadCost: (orderData.totalOverheadCost ?? 0) + totalOverheadCost,
@@ -1923,13 +1924,24 @@ async completeProduction(
           // expected cost), so adding the prior figure would double-count every
           // completion after the first.
           productionVariance: producedQuantity > 0 ? productionVariance : priorVariance,
-          materialIssueEntryId: entryIdMap.materialIssueEntryId ?? orderData.materialIssueEntryId,
-          laborEntryId: entryIdMap.laborEntryId ?? orderData.laborEntryId,
-          overheadEntryId: entryIdMap.overheadEntryId ?? orderData.overheadEntryId,
-          completionEntryId: entryIdMap.completionEntryId ?? orderData.completionEntryId,
-          varianceEntryId: entryIdMap.varianceEntryId ?? orderData.varianceEntryId,
-          scrapMaterialCost: (orderData.scrapMaterialCost ?? 0) + scrapMaterialCost,
-          scrapEntryId: entryIdMap.scrapEntryId ?? orderData.scrapEntryId,
+...(entryIdMap.materialIssueEntryId !== undefined || orderData.materialIssueEntryId !== undefined
+            ? { materialIssueEntryId: entryIdMap.materialIssueEntryId ?? orderData.materialIssueEntryId }
+            : {}),
+          ...(entryIdMap.laborEntryId !== undefined || orderData.laborEntryId !== undefined
+            ? { laborEntryId: entryIdMap.laborEntryId ?? orderData.laborEntryId }
+            : {}),
+          ...(entryIdMap.overheadEntryId !== undefined || orderData.overheadEntryId !== undefined
+            ? { overheadEntryId: entryIdMap.overheadEntryId ?? orderData.overheadEntryId }
+            : {}),
+          ...(entryIdMap.completionEntryId !== undefined || orderData.completionEntryId !== undefined
+            ? { completionEntryId: entryIdMap.completionEntryId ?? orderData.completionEntryId }
+            : {}),
+          ...(entryIdMap.varianceEntryId !== undefined || orderData.varianceEntryId !== undefined
+            ? { varianceEntryId: entryIdMap.varianceEntryId ?? orderData.varianceEntryId }
+            : {}),
+          ...(entryIdMap.scrapEntryId !== undefined || orderData.scrapEntryId !== undefined
+            ? { scrapEntryId: entryIdMap.scrapEntryId ?? orderData.scrapEntryId }
+            : {}),
           ...(materialize.has('Material Issue (F1)') || orderData.materialIssueEntryIds
             ? { materialIssueEntryIds: appendEntryIds(orderData.materialIssueEntryIds, orderData.materialIssueEntryId, entryIdMap.materialIssueEntryId) }
             : {}),
@@ -1964,7 +1976,7 @@ async completeProduction(
           orderNumber: orderData.orderNumber,
           producedQuantity,
           scrapQuantity: scrapQty,
-          scrapReason: opts.scrapReason,
+          ...(opts.scrapReason !== undefined ? { scrapReason: opts.scrapReason } : {}),
           reworkQuantity: reworkQty,
           cumulativeProduced: newProducedTotal,
         });
@@ -3015,7 +3027,7 @@ async completeProduction(
     async listProductionOrdersForPlanning(limit = 500): Promise<{ orders: ProductionOrder[]; truncated: boolean }> {
       const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 500;
       const orders = await this.productionOrders.query({
-        constraints: [where('status', 'in', ['draft', 'pending', 'approved', 'processing', 'partially_completed', 'completed'])],
+        constraints: [where('status', 'in', ['pending', 'approved', 'processing', 'partially_completed', 'completed'])],
         limitCount: safeLimit,
       });
       return { orders, truncated: orders.length >= safeLimit };

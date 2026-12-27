@@ -1499,7 +1499,13 @@ service cloud.firestore {
       // document their own token claim points at, which is what session
       // resolution needs; `firestore.rules`' own `hasPerm()` reads role
       // documents with `get()`, which is not subject to these rules.
-      allow read: if hasPerm('roles:read') || (isAuth() && roleDocId == roleId());
+      // SECURITY: the self-role branch MUST be evaluated before hasPerm('roles:read').
+      // hasPerm() resolves the caller's role via get(roles/{roleId}), and this read
+      // rule calling hasPerm first re-entered hasPerm() -> rolePermissions() ->
+      // get(roles/{roleId}) with no base case (infinite recursion that denied every
+      // authenticated read/write). Self-read is intentionally ungated, per the
+      // block above: any authenticated caller reads their own role document.
+      allow read: if (isAuth() && roleDocId == roleId()) || hasPerm('roles:read');
       // users cannot modify their own role document (prevents self-escalation)
       // SA-02: a bare `hasPerm('roles:write')` let any holder of roles:write mint a
       // role carrying permissions they do not themselves hold (users:delete,
@@ -1628,7 +1634,13 @@ service cloud.firestore {
       // deactivated" state, and an administrator cannot inspect the row that
       // needs reactivation. Reading one's own record grants no authority --
       // every mutating branch below is gated on an active account.
-      allow read: if isAuth() && (hasPerm('users:read') || isOwner('firebaseUid'));
+      // SECURITY: the self branch MUST be evaluated before hasPerm('users:read').
+      // hasPerm() -> isActiveUser() reads this same document, so evaluating
+      // hasPerm first re-entered isActiveUser() -> callerUserDoc() with no base
+      // case (infinite recursion that denied every authenticated read/write).
+      // Self-read is intentionally ungated, per the block above: a switched-off
+      // account must still read its own record to render the deactivation state.
+      allow read: if isAuth() && (isOwner('firebaseUid') || hasPerm('users:read'));
       // roleId/firebaseUid are NOT client-writable: role changes must go through
       // /api/users/update-role (Admin SDK), which prevents owner escalation.
       // Role assignment is privilege-based, not name-based: minting ANY role

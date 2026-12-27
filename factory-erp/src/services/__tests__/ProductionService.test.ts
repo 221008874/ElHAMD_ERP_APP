@@ -2071,4 +2071,47 @@ mockStore.data = {};
       varSpy.mockRestore();
     });
   });
+
+  describe('listProductionOrdersForPlanning', () => {
+    it('excludes invalid draft status from the planning query', async () => {
+      // Insert orders with valid and invalid statuses into the mock store.
+      mockStore.data[COLLECTIONS.PRODUCTION_ORDERS] = {
+        'order-draft': {
+          id: 'order-draft',
+          orderNumber: 'PO-DRAFT',
+          status: 'draft',
+          productId: 'prod-1',
+          bomId: 'bom-1',
+          quantity: 10,
+          producedQuantity: 0,
+        } as any,
+        'order-pending': {
+          id: 'order-pending',
+          orderNumber: 'PO-PENDING',
+          status: 'pending',
+          productId: 'prod-1',
+          bomId: 'bom-1',
+          quantity: 10,
+          producedQuantity: 0,
+        } as any,
+        'order-completed': {
+          id: 'order-completed',
+          orderNumber: 'PO-COMPLETED',
+          status: 'completed',
+          productId: 'prod-1',
+          bomId: 'bom-1',
+          quantity: 10,
+          producedQuantity: 10,
+        } as any,
+      };
+
+      const result = await service.listProductionOrdersForPlanning();
+
+      const statuses = result.orders.map((o) => o.status);
+      expect(statuses).not.toContain('draft');
+      expect(statuses).toContain('pending');
+      expect(statuses).toContain('completed');
+      expect(result.orders).toHaveLength(2);
+    });
+  });
 });

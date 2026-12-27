@@ -174,6 +174,7 @@ export function BatchOrderDialog({ open, onClose, products, boms, warehouseOptio
                   type="button"
                   onClick={() => removeLine(index)}
                   disabled={resolved.length === 1}
+                  title={resolved.length === 1 ? 'يجب أن يحتوي أمر التشغيلة المتعدد على بند واحد على الأقل' : undefined}
                   aria-label="حذف البند"
                   className="rounded-warm border px-gutter-sm py-gutter-xs text-light-error dark:text-dark-error"
                 >
