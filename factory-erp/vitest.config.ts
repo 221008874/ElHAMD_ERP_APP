@@ -98,6 +98,10 @@ const EMULATOR_TESTS = [
     // fix also has to be proved not to break the sanctioned flows that already hold
     // the permission (postInvoice/postPurchaseReturn/postPayment). Real emulator.
     'src/services/__tests__/accountingLedgerIntegrity.rules.test.ts',
+  // Two-stage chocolate manufacturing: bulk production -> lot -> jar packaging.
+  // Asserts PERSISTED state (stock, lot allocation, capacity rejection) against
+  // a real emulator; AuthorizationService is mocked.
+  'src/services/__tests__/chocolateTwoStage.e2e.test.ts',
 ];
 const shared = {
   environment: 'jsdom' as const,
