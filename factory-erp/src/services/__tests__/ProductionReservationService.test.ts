@@ -81,6 +81,19 @@ const line = (productId: string, quantity: number, productName?: string) =>
 const states = (entries: Array<[string, { reservation?: Reservation; stock?: Stock }]>) =>
   new Map(entries) as Map<string, ReturnType<typeof ProductionReservationService.reservationState>>;
 
+// Identity fields are enforced by `ownedReservedQuantity`, so write-phase
+// fixtures must describe the same (order, product, stock level) as `line('p1', ...)`.
+const withIdentity = (overrides: Record<string, unknown>) => {
+  const own = line('p1', 0);
+  return {
+    id: own.reservationId,
+    productionOrderId: own.productionOrderId,
+    productId: own.productId,
+    stockLevelId: own.stockLevelId,
+    ...overrides,
+  } as Reservation;
+};
+
 describe('reservationId', () => {
   it('is deterministic per (order, stock level)', () => {
     expect(ProductionReservationService.reservationId('po-1', 'sl-1'))
@@ -118,47 +131,80 @@ describe('assertPrepared', () => {
 });
 
 describe('ownedReservedQuantity', () => {
-  const active = { status: 'active', reservedQuantity: 3 } as Reservation;
+  const ownLine = line('p1', 0);
+  const reservationOf = (overrides: Record<string, unknown>) => ({
+    id: ownLine.reservationId,
+    productionOrderId: ownLine.productionOrderId,
+    productId: ownLine.productId,
+    stockLevelId: ownLine.stockLevelId,
+    ...overrides,
+  }) as Reservation;
+  const active = reservationOf({ status: 'active', reservedQuantity: 3 });
 
   it('returns the held quantity for an active reservation', () => {
-    expect(ProductionReservationService.ownedReservedQuantity({ reservation: active, stock: { reservedQuantity: 3 } })).toBe(3);
+    expect(ProductionReservationService.ownedReservedQuantity({ reservation: active, stock: { reservedQuantity: 3 } }, ownLine)).toBe(3);
   });
 
   it('returns 0 when nothing is held and there is no ledger entry', () => {
-    expect(ProductionReservationService.ownedReservedQuantity({ stock: { reservedQuantity: 0 } })).toBe(0);
+    expect(ProductionReservationService.ownedReservedQuantity({ stock: { reservedQuantity: 0 } }, ownLine)).toBe(0);
   });
 
   it('owns nothing when the order has no ledger entry, even if the shared counter is set', () => {
     // The stock counter is shared with sales reservations and other production
     // orders, so it is NOT evidence that THIS order holds anything.
-    expect(ProductionReservationService.ownedReservedQuantity({ stock: { reservedQuantity: 4 } })).toBe(0);
+    expect(ProductionReservationService.ownedReservedQuantity({ stock: { reservedQuantity: 4 } }, ownLine)).toBe(0);
   });
 
   it('returns 0 for a terminal reservation whose counter is clear', () => {
     expect(ProductionReservationService.ownedReservedQuantity({
-      reservation: { status: 'released' } as Reservation,
+      reservation: reservationOf({ status: 'released' }),
       stock: { reservedQuantity: 0 },
-    })).toBe(0);
+    }, ownLine)).toBe(0);
   });
 
   it('refuses a terminal reservation that still holds stock (corruption)', () => {
     expect(() => ProductionReservationService.ownedReservedQuantity({
-      reservation: { status: 'consumed', reservedQuantity: 2 } as Reservation,
+      reservation: reservationOf({ status: 'consumed', reservedQuantity: 2 }),
       stock: { reservedQuantity: 2 },
-    })).toThrow(/Material reservation is consumed but still holds 2 reserved/);
+    }, ownLine)).toThrow(/Material reservation is consumed but still holds 2 reserved/);
   });
 
   it('ignores another reservation\'s hold on the same stock level', () => {
     // 5 held by this order, 3 by another order on the same level.
     expect(ProductionReservationService.ownedReservedQuantity({
-      reservation: { status: 'active', reservedQuantity: 5 } as Reservation,
+      reservation: reservationOf({ status: 'active', reservedQuantity: 5 }),
       stock: { reservedQuantity: 8 },
-    })).toBe(5);
+    }, ownLine)).toBe(5);
   });
 
   it('refuses a negative counter', () => {
-    expect(() => ProductionReservationService.ownedReservedQuantity({ stock: { reservedQuantity: -1 } }))
+    expect(() => ProductionReservationService.ownedReservedQuantity({ stock: { reservedQuantity: -1 } }, ownLine))
       .toThrow(/Reserved quantity cannot be negative/);
+  });
+
+  it('refuses a reservation belonging to another order or stock level', () => {
+    expect(() => ProductionReservationService.ownedReservedQuantity({
+      reservation: reservationOf({ productionOrderId: 'po-2', status: 'active', reservedQuantity: 3 }),
+      stock: { reservedQuantity: 3 },
+    }, ownLine)).toThrow(/ownership mismatch/);
+  });
+
+  it('refuses an active hold larger than the backing shared counter', () => {
+    expect(() => ProductionReservationService.ownedReservedQuantity({
+      reservation: reservationOf({ status: 'active', reservedQuantity: 5 }),
+      stock: { reservedQuantity: 3 },
+    }, ownLine)).toThrow(/Reconcile reserved stock/);
+  });
+
+  it('tolerates a ULP-scale shared counter shortfall but not a real one', () => {
+    expect(ProductionReservationService.ownedReservedQuantity({
+      reservation: reservationOf({ status: 'active', reservedQuantity: 0.1 + 0.2 }),
+      stock: { reservedQuantity: 0.3 },
+    }, ownLine)).toBe(0.1 + 0.2);
+    expect(() => ProductionReservationService.ownedReservedQuantity({
+      reservation: reservationOf({ status: 'active', reservedQuantity: 0.300000000001 }),
+      stock: { reservedQuantity: 0.3 },
+    }, ownLine)).toThrow(/Reconcile reserved stock/);
   });
 });
 
@@ -188,7 +234,7 @@ describe('reserve (write phase)', () => {
   it('is idempotent on a retry: only the DELTA is held, the document is updated', () => {
     const { ctx, updates, sets } = fakeCtx();
     const prepared = [line('p1', 3)];
-    const existing = { status: 'active', reservedQuantity: 3 } as Reservation;
+    const existing = withIdentity({ status: 'active', reservedQuantity: 3 });
 
     ProductionReservationService.getInstance().reserve(
       ctx, ORDER, prepared, states([['p1', { reservation: existing, stock: { ...stock, reservedQuantity: 3 } }]]), 'wh-1',
@@ -215,7 +261,7 @@ describe('reserve (write phase)', () => {
 });
 
 describe('release (write phase)', () => {
-  const activeReservation = { status: 'active', reservedQuantity: 5, releasedQuantity: 0 } as Reservation;
+  const activeReservation = withIdentity({ status: 'active', originalQuantity: 5, reservedQuantity: 5, releasedQuantity: 0 });
 
   it('gives back the requested slice and keeps the rest held', () => {
     const { ctx, updates } = fakeCtx();
@@ -253,7 +299,7 @@ describe('release (write phase)', () => {
     const { ctx, updates } = fakeCtx();
     ProductionReservationService.getInstance().release(
       ctx, [line('p1', 5)],
-      states([['p1', { reservation: { status: 'released' } as Reservation, stock: { reservedQuantity: 0 } }]]),
+      states([['p1', { reservation: withIdentity({ status: 'released' }), stock: { reservedQuantity: 0 } }]]),
       () => 5, 'cancelled',
     );
     expect(updates).toEqual([]);
@@ -261,7 +307,7 @@ describe('release (write phase)', () => {
 });
 
 describe('consume (write phase)', () => {
-  const reservation = { status: 'active', reservedQuantity: 5, consumedQuantity: 0, productName: 'Bolt' } as Reservation;
+  const reservation = withIdentity({ status: 'active', originalQuantity: 5, reservedQuantity: 5, consumedQuantity: 0, productName: 'Bolt' });
 
   it('draws against the hold and reports what it covered', () => {
     const { ctx, updates } = fakeCtx();
@@ -312,7 +358,7 @@ describe('consume (write phase)', () => {
     const covered = ProductionReservationService.getInstance().consume(
       ctx,
       [line('p1', 5)],
-      states([['p1', { reservation: { status: 'consumed', reservedQuantity: 0 } as Reservation, stock: { reservedQuantity: 3 } }]]),
+      states([['p1', { reservation: withIdentity({ status: 'consumed', reservedQuantity: 0 }), stock: { reservedQuantity: 3 } }]]),
       () => 2,
     );
     expect(covered.get('p1')).toBe(0);

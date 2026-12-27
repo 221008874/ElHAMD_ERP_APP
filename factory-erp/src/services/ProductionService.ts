@@ -1697,12 +1697,21 @@ async completeProduction(
           // availability identity is built on: if it is stale or short, the
           // uncovered remainder must pass the availability check below rather
           // than be credited to this order and drive quantity negative.
-          const coveredByHold = Math.min(holdCovered.get(item.item.productId) ?? 0, item.requiredQty, Math.max(0, reservedNow));
+          // The settled hold quantity may differ from `requiredQty` by one ULP
+          // (e.g. 0.3 vs 0.1 * 3); draw exactly what was settled, capped by the
+          // on-hand and reserved counters so neither quantity nor available goes
+          // negative under exact Firestore rules.
+          const coveredByHold = Math.min(
+            holdCovered.get(item.item.productId) ?? 0,
+            Math.max(0, reservedNow),
+            Math.max(0, quantityNow),
+          );
+          const drawQuantity = coveredByHold > 0 ? coveredByHold : Math.min(item.requiredQty, Math.max(0, quantityNow));
           const heldNow = InventoryTransactionService.num(data.quarantinedQuantity) + InventoryTransactionService.num(data.blockedQuantity);
           const availableNow = typeof data.availableQuantity === 'number'
             ? data.availableQuantity
             : quantityNow - reservedNow - heldNow;
-          const needFromAvailable = item.requiredQty - coveredByHold;
+          const needFromAvailable = drawQuantity - coveredByHold;
           if (availableNow < needFromAvailable) {
             throw new Error(
               `Insufficient available stock for ${item.item.productName}: have ${availableNow} available, need ${needFromAvailable}`,
@@ -1719,10 +1728,10 @@ async completeProduction(
           const reservedAfter = Math.max(0, reservedNow - coveredByHold);
           const levelRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId);
           ctx.update(levelRef, {
-            quantity: quantityNow - item.requiredQty,
+            quantity: quantityNow - drawQuantity,
             reservedQuantity: reservedAfter,
             availableQuantity: InventoryTransactionService.availableOf({
-              quantity: quantityNow - item.requiredQty,
+              quantity: quantityNow - drawQuantity,
               reservedQuantity: reservedAfter,
               quarantinedQuantity: data.quarantinedQuantity,
               blockedQuantity: data.blockedQuantity,
@@ -1731,11 +1740,16 @@ async completeProduction(
         }
 
         for (const item of consumptionLines) {
+          const coveredByHold = holdCovered.get(item.item.productId) ?? 0;
+          const requestedDraw = drawQtyByProduct.get(item.item.productId) ?? item.requiredQty;
+          const quantity = coveredByHold > 0 && coveredByHold !== requestedDraw
+            ? (item.requiredQty / requestedDraw) * coveredByHold
+            : item.requiredQty;
           InventoryTransactionService.createMovement(ctx, {
             productId: item.item.productId,
             warehouseId,
             movementType: 'out',
-            quantity: item.requiredQty,
+            quantity,
             referenceType: 'production_order',
             referenceId: id,
             notes: `استهلاك لأمر الإنتاج ${order.orderNumber}`,

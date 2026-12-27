@@ -308,6 +308,7 @@ function seedStockLevel(productId: string, warehouseId: string, quantity: number
   // id means a second seed REPLACES the first instead of shadowing it, so a test
   // can lay down a default and then override it with the quantity it means.
   const id = `${productId}_${warehouseId}`;
+  const reservedQuantity = opts?.reservedQuantity ?? Number(mockStore.data[col][id]?.reservedQuantity ?? 0);
   mockStore.data[col][id] = {
     id,
     productId,
@@ -315,8 +316,8 @@ function seedStockLevel(productId: string, warehouseId: string, quantity: number
     productName: opts?.productName ?? 'Test Material',
     productCode: opts?.productCode ?? 'TM-001',
     quantity,
-    reservedQuantity: opts?.reservedQuantity ?? 0,
-    availableQuantity: quantity - (opts?.reservedQuantity ?? 0),
+    reservedQuantity,
+    availableQuantity: quantity - reservedQuantity,
     quarantinedQuantity: 0,
     blockedQuantity: 0,
     minimumStockLevel: 5,
