@@ -80,13 +80,17 @@ export const NAV_ITEMS: NavItem[] = [
     icon: 'factory',
     permission: 'production:read',
     children: [
-      { labelKey: 'sidebar.productionDashboard', to: '/production/dashboard' },
-      { labelKey: 'sidebar.boms', to: '/production/boms' },
+      // Overview leads as the "what needs attention today" hub; the four
+      // task entries follow, then the setup/reference pages. All pages stay
+      // reachable — this is ordering, not removal.
+      { labelKey: 'sidebar.productionOverview', to: '/production/overview' },
       { labelKey: 'sidebar.orders', to: '/production/orders' },
+      { labelKey: 'sidebar.productionDashboard', to: '/production/dashboard' },
       { labelKey: 'sidebar.productionLots', to: '/production/lots' },
-      { labelKey: 'sidebar.workCenters', to: '/production/work-centers' },
-      { labelKey: 'sidebar.routings', to: '/production/routings' },
       { labelKey: 'sidebar.mrp', to: '/production/mrp' },
+      { labelKey: 'sidebar.boms', to: '/production/boms' },
+      { labelKey: 'sidebar.routings', to: '/production/routings' },
+      { labelKey: 'sidebar.workCenters', to: '/production/work-centers' },
       { labelKey: 'sidebar.capacity', to: '/production/capacity' },
     ],
   },

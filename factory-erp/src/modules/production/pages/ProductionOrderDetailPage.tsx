@@ -17,6 +17,7 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { TextField } from '../../../components/forms';
 import { OverproductionOverride, exceedsPlannedQuantity } from '../components/OverproductionOverride';
+import { CreateFinishedProductsDialog } from '../components/CreateFinishedProductsDialog';
 import { toUserMessage } from '../../../lib/errorMessages';
 import { newIdempotencyKey } from '../../../lib/idempotencyKey';
 import { cn } from '../../../lib/utils';
@@ -280,6 +281,7 @@ export default function ProductionOrderDetailPage() {
   const [cancelReason, setCancelReason] = useState('');
   const [shortCloseOpen, setShortCloseOpen] = useState(false);
   const [shortCloseReason, setShortCloseReason] = useState('');
+  const [finishedOpen, setFinishedOpen] = useState(false);
 
   if (orderLoading || stagesLoading) {
     return (
@@ -582,15 +584,20 @@ export default function ProductionOrderDetailPage() {
               بدء
             </button>
           )}
-          {(order.status === 'processing' || order.status === 'partially_completed') && canCompleteOrder && (
-            <button
-              type="button"
-              onClick={() => { setCompleteOpen(true); setCompleteQty(remaining); setCompleteWarehouse(''); setCompleteScrap(''); setCompleteScrapReason(''); setCompleteRework(''); setCompleteReworkNotes(''); setCompleteOverride(false); setCompleteOverrideReason(''); setCompleteKey(newIdempotencyKey()); }}
-              className={actionSecondary}
-            >
-              إكمال
-            </button>
-          )}
+           {(order.status === 'processing' || order.status === 'partially_completed') && canCompleteOrder && (
+             <button
+               type="button"
+               onClick={() => { setCompleteOpen(true); setCompleteQty(remaining); setCompleteWarehouse(''); setCompleteScrap(''); setCompleteScrapReason(''); setCompleteRework(''); setCompleteReworkNotes(''); setCompleteOverride(false); setCompleteOverrideReason(''); setCompleteKey(newIdempotencyKey()); }}
+               className={actionSecondary}
+             >
+               إكمال
+             </button>
+           )}
+           {order.status === 'completed' && product?.itemType === 'semi_finished' && canWrite && (
+             <button type="button" onClick={() => setFinishedOpen(true)} className={actionPrimary}>
+               إنشاء منتجات نهائية
+             </button>
+           )}
           {(order.status === 'processing' || order.status === 'partially_completed') && canRunInventoryStep && (
             <button
               type="button"
@@ -1147,6 +1154,14 @@ export default function ProductionOrderDetailPage() {
             <dd className="min-w-0 break-words">{withUnit(remaining)}</dd>
             <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">قائمة المواد المستخدمة</dt>
             <dd className="min-w-0 break-words">{bomLabel}</dd>
+            <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">سيُستلم إلى المخزون (المادي)</dt>
+            <dd className="min-w-0 break-words">
+              <bdi dir="ltr" className="tabular-nums">{withUnit(completeQty)}</bdi> إلى المستودع المختار — مخزون منتجات نهائية فعلي، وليس سعة التشغيلة.
+            </dd>
+            <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">التشغيلية (سعة تخطيط)</dt>
+            <dd className="min-w-0 break-words">
+              {order.lotId ? (order.lotNumber ?? order.lotId) : 'بدون تشغيلة — صرف مستقل'} — سعة حمل ماكينة (حاوية تخطيط)، لا تُعدّ مخزوناً.
+            </dd>
             <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">النتيجة</dt>
             <dd className="min-w-0 break-words text-light-on-surface-variant dark:text-dark-on-surface-variant">
               عند الإكمال ستُحتسب التكاليف الفعلية وتُرحّل قيود المخزون والتكلفة.
@@ -1265,6 +1280,16 @@ export default function ProductionOrderDetailPage() {
           onChange={(e) => setCancelReason(e.target.value)}
         />
       </ConfirmDialog>
+
+      <CreateFinishedProductsDialog
+        open={finishedOpen}
+        onClose={() => setFinishedOpen(false)}
+        bulkOrder={order}
+        bulkProduct={product}
+        products={products}
+        boms={activeBoms ?? []}
+        warehouseOptions={warehouseOptions}
+      />
     </div>
   );
 }

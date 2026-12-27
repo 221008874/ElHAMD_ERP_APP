@@ -83,6 +83,7 @@ export const ar = {
     goodsReceipts: 'الاستلام',
     approvals: 'مركز الاعتمادات',
     productionDashboard: 'ملخص الإنتاج',
+    productionOverview: 'نظرة عامة',
     boms: 'وصفات الإنتاج',
     orders: 'أوامر الإنتاج',
     productionLots: 'التشغيلات',

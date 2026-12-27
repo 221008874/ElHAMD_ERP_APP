@@ -646,6 +646,27 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
             )}
           </header>
 
+          {!readinessLoading && shortCount > 0 && (
+            <div
+              role="alert"
+              className="mx-gutter-lg my-gutter-md flex items-start gap-gutter-sm rounded-warm border border-light-warning/40 bg-light-warning-container px-gutter-md py-gutter-sm font-warm-body text-warm-body-sm text-light-on-warning-container dark:border-dark-warning/40 dark:bg-dark-warning-container dark:text-dark-on-warning-container"
+            >
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 shrink-0">
+                <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+                <path d="M12 9v4" />
+                <path d="M12 17h.01" />
+              </svg>
+              <span>
+                عجز في {shortCount === 1 ? 'صنف واحد' : shortCount === 2 ? 'صنفين' : `${shortCount} أصناف`} من أصناف قائمة المواد: {' '}
+                <bdi dir="ltr" className="font-warm-mono tabular-nums">
+                  {materialRowList.filter((r) => r.short).map((r) => r.productName).join('، ')}
+                </bdi>
+                . لا تكفي الأرصدة الحالية (نطاق: {readinessScope}) لتغطية الكمية المخططة ({previewQty} وحدة). 
+                خيارات: خفض الكمية، نقل مخزون، أو انتظار التوريد. الحفظ غير ممنوع، لكن الأمر لن يتمكن من البدء حتى تُوفَّر المواد.
+              </span>
+            </div>
+          )}
+
           {readinessLoading ? (
             <p className="px-gutter-lg py-gutter-md font-warm-body text-warm-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
               جاري تحميل أرصدة المواد...

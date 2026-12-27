@@ -37,6 +37,7 @@ const PurchaseOrdersPage = lazy(() => import('../../modules/procurement/pages/Pu
 const PurchaseOrderDetailPage = lazy(() => import('../../modules/procurement/pages/PurchaseOrderDetailPage'));
 const GoodsReceiptsPage = lazy(() => import('../../modules/procurement/pages/GoodsReceiptsPage'));
 const ProductionDashboardPage = lazy(() => import('../../modules/production/pages/ProductionDashboardPage'));
+const ProductionOverviewPage = lazy(() => import('../../modules/production/pages/ProductionOverviewPage'));
 const BomsPage = lazy(() => import('../../modules/production/pages/BomsPage'));
 const ProductionOrdersPage = lazy(() => import('../../modules/production/pages/ProductionOrdersPage'));
 const WorkCentersPage = lazy(() => import('../../modules/production/pages/WorkCentersPage'));
@@ -254,7 +255,8 @@ export const router = createBrowserRouter([
           <LazyLoad><Outlet /></LazyLoad>
         </ProtectedRouteConfig>,
         children: [
-          { index: true, element: <Navigate to="/production/dashboard" replace /> },
+          { index: true, element: <Navigate to="/production/overview" replace /> },
+          { path: 'overview', element: <ProductionOverviewPage /> },
           { path: 'dashboard', element: <ProductionDashboardPage /> },
           { path: 'boms', element: <BomsPage /> },
           { path: 'orders', element: <ProductionOrdersPage /> },

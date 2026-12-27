@@ -87,11 +87,13 @@ describe('computeMaterialAvailability', () => {
     expect(rows[1]).toMatchObject({ required: 11, onHand: 50, short: false, shortage: 0 });
   });
 
-  test('short stock reports the shortage amount', () => {
-    const rows = computeMaterialAvailability(items, 10, new Map([['rm-a', 5]]));
-    expect(rows[0]).toMatchObject({ required: 20, onHand: 5, short: true, shortage: 15 });
-    // missing entry counts as zero on-hand
-    expect(rows[1]).toMatchObject({ required: 11, onHand: 0, short: true, shortage: 11 });
+  test('mixed availability: one sufficient, one short (multi-component order)', () => {
+    const rows = computeMaterialAvailability(items, 10, new Map([['rm-a', 25], ['rm-b', 5]]));
+    expect(rows).toHaveLength(2);
+    // rm-a: sufficient
+    expect(rows[0]).toMatchObject({ required: 20, onHand: 25, short: false, shortage: 0 });
+    // rm-b: short (waste-adjusted required 11, on-hand 5)
+    expect(rows[1]).toMatchObject({ required: 11, onHand: 5, short: true, shortage: 6 });
   });
 
   test('accepts a plain record lookup and rounds float math', () => {

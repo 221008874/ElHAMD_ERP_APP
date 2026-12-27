@@ -34,6 +34,7 @@ export const PATH_LABELS: Array<[string, string]> = [
   ['/approvals', 'sidebar.approvals'],
   ['/production', 'nav.production'],
   ['/production/dashboard', 'sidebar.productionDashboard'],
+  ['/production/overview', 'sidebar.productionOverview'],
   ['/production/boms', 'sidebar.boms'],
   ['/production/orders', 'sidebar.orders'],
   ['/production/lots', 'sidebar.productionLots'],
