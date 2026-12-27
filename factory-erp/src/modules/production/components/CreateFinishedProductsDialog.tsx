@@ -128,7 +128,7 @@ export function CreateFinishedProductsDialog({ open, onClose, bulkOrder, bulkPro
                 <TextField label="الكمية" type="number" min={0} step="any" value={line.quantity} onChange={(e) => updateLine(index, { quantity: e.target.value })} />
               </div>
               <div className="md:col-span-1 flex items-end pb-1">
-                <button type="button" onClick={() => { setLines((c) => (c.length === 1 ? c : c.filter((_, i) => i !== index)); }} disabled={resolved.length === 1} aria-label="حذف البند" className="rounded-warm border px-gutter-sm py-gutter-xs text-light-error dark:text-dark-error">حذف</button>
+                <button type="button" onClick={() => setLines((c) => (c.length === 1 ? c : c.filter((_, i) => i !== index)))} disabled={resolved.length === 1} aria-label="حذف البند" className="rounded-warm border px-gutter-sm py-gutter-xs text-light-error dark:text-dark-error">حذف</button>
               </div>
             </div>
           ))}
