@@ -33,6 +33,8 @@
  */
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { COLLECTIONS } from '../../constants/collections';
+import type { ProductionReservation } from '../../types/firebase/production_reservations';
+import type { TransactionContext } from '../TransactionContext';
 
 const mockStore = vi.hoisted(() => ({
   data: {} as Record<string, Record<string, Record<string, unknown>>>,
@@ -244,6 +246,7 @@ vi.mock('../AccountingEventHandler', () => ({
 }));
 
 const { ProductionService } = await import('../ProductionService');
+const { ProductionReservationService } = await import('../ProductionReservationService');
 
 /** Raw material: 2 per finished unit. One BOM line, so the arithmetic is legible. */
 const BOM_QTY_PER_UNIT = 2;
@@ -618,24 +621,15 @@ describe('production material reservation', () => {
     expectReservationInvariant();
   });
 
-  it('refuses to touch a hold whose ledger and counter disagree', async () => {
-    // Drift: the reservation is terminal, but the stock level still counts it as
-    // spoken for. Releasing on the strength of the counter alone would hand out
-    // stock that is, on paper, already freed — and the availability identity the
-    // rules assert is built on that counter.
-    //
-    // Note the distinction: a MISSING ledger entry is NOT drift. Another order
-    // legitimately holding the same component leaves its units in the shared
-    // counter, so an order with no entry of its own must simply hold nothing.
+  it('refuses a terminal reservation that still holds its own material', async () => {
     await service.startProduction('order-1');
     expect(level().reservedQuantity).toBe(20);
 
-    // Terminal ledger entry, counter not moved with it.
     mockStore.data[COLLECTIONS.PRODUCTION_RESERVATIONS]![Object.keys(mockStore.data[COLLECTIONS.PRODUCTION_RESERVATIONS]!)[0]!] = {
       ...mockStore.data[COLLECTIONS.PRODUCTION_RESERVATIONS]![Object.keys(mockStore.data[COLLECTIONS.PRODUCTION_RESERVATIONS]!)[0]!],
       status: 'released',
-      reservedQuantity: 0,
-      releasedQuantity: 20,
+      reservedQuantity: 20,
+      releasedQuantity: 0,
     };
 
     await expect(service.cancelProductionOrder('order-1')).rejects.toThrow(/Reconcile reserved stock/);
@@ -675,5 +669,121 @@ describe('production material reservation', () => {
     expect(level().reservedQuantity).toBe(0);
     expect(reservations()).toHaveLength(0);
     expectAvailabilityIdentity();
+  });
+
+  it('consumes only its own slice when multiple orders share one stock level', async () => {
+    seedOrder('order-2', { quantity: 5 });
+    await service.startProduction('order-1');
+    await service.startProduction('order-2');
+    const other = { ...reservations().find((r) => r.productionOrderId === 'order-2')! };
+
+    await service.completeProduction('order-1', 4, 'wh-1');
+    expect(level().reservedQuantity).toBe(22);
+    expect(reservations().find((r) => r.productionOrderId === 'order-1')).toMatchObject({
+      reservedQuantity: 12, consumedQuantity: 8, status: 'active',
+    });
+    expect(reservations().find((r) => r.productionOrderId === 'order-2')).toEqual(other);
+    expectReservationInvariant();
+
+    await service.completeProduction('order-1', 6, 'wh-1');
+    expect(level().reservedQuantity).toBe(10);
+    expect(reservations().find((r) => r.productionOrderId === 'order-1')).toMatchObject({
+      reservedQuantity: 0, consumedQuantity: 20, status: 'consumed',
+    });
+    expect(reservations().find((r) => r.productionOrderId === 'order-2')).toEqual(other);
+    expectAvailabilityIdentity();
+    expectReservationInvariant();
+  });
+
+  it('cancels only its own hold and marks it released while another hold remains', async () => {
+    seedOrder('order-2', { quantity: 5 });
+    await service.startProduction('order-1');
+    await service.startProduction('order-2');
+    const other = { ...reservations().find((r) => r.productionOrderId === 'order-2')! };
+
+    await service.cancelProductionOrder('order-1');
+    expect(level().reservedQuantity).toBe(10);
+    expect(reservations().find((r) => r.productionOrderId === 'order-1')).toMatchObject({
+      reservedQuantity: 0, releasedQuantity: 20, status: 'released',
+    });
+    expect(reservations().find((r) => r.productionOrderId === 'order-2')).toEqual(other);
+    expectAvailabilityIdentity();
+    expectReservationInvariant();
+  });
+
+  it('short-closes only its own remainder when another order holds the same material', async () => {
+    seedOrder('order-2', { quantity: 5 });
+    await service.startProduction('order-1');
+    await service.startProduction('order-2');
+    const other = { ...reservations().find((r) => r.productionOrderId === 'order-2')! };
+    await service.completeProduction('order-1', 4, 'wh-1');
+
+    await service.shortCloseProductionOrder('order-1', 'machine down');
+    expect(level().reservedQuantity).toBe(10);
+    expect(reservations().find((r) => r.productionOrderId === 'order-1')).toMatchObject({
+      reservedQuantity: 0, consumedQuantity: 8, releasedQuantity: 12, status: 'released',
+    });
+    expect(reservations().find((r) => r.productionOrderId === 'order-2')).toEqual(other);
+    expectReservationInvariant();
+  });
+
+  it('refuses a draw exceeding its own hold even when the shared counter covers it', async () => {
+    seedOrder('order-2', { quantity: 5 });
+    await service.startProduction('order-1');
+    await service.startProduction('order-2');
+    const own = reservations().find((r) => r.productionOrderId === 'order-1')!;
+    own.originalQuantity = 10;
+    own.reservedQuantity = 10;
+    level().reservedQuantity = 20;
+    level().availableQuantity = 980;
+    const before = JSON.stringify([level(), order(), reservations(), movements(), mockStore.data[COLLECTIONS.AUDIT_LOGS]]);
+
+    await expect(service.completeProduction('order-1', 6, 'wh-1')).rejects.toThrow(/only 10 is held/);
+    expect(JSON.stringify([level(), order(), reservations(), movements(), mockStore.data[COLLECTIONS.AUDIT_LOGS]])).toBe(before);
+  });
+
+  it('refuses a reservation belonging to another order before writing', async () => {
+    seedOrder('order-2');
+    await service.startProduction('order-2');
+    const line = ProductionReservationService.preparedLine('order-1', 'prod-rm_wh-1', 'prod-rm', 'Raw', 20);
+    const states = new Map([['prod-rm', {
+      reservation: reservations()[0] as unknown as ProductionReservation,
+      stock: level(),
+    }]]);
+    const update = vi.fn();
+    const ctx = { userId: 'user-1', update, docRef: vi.fn() } as unknown as TransactionContext;
+
+    expect(() => ProductionReservationService.getInstance().consume(ctx, [line], states, () => 2)).toThrow(/ownership mismatch/);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('treats a terminal reservation as empty even when another order still holds stock', async () => {
+    seedOrder('order-2', { quantity: 5 });
+    await service.startProduction('order-1');
+    await service.startProduction('order-2');
+    const own = reservations().find((r) => r.productionOrderId === 'order-1')!;
+    Object.assign(own, { status: 'released', reservedQuantity: 0, releasedQuantity: 20 });
+    level().reservedQuantity = 10;
+    level().availableQuantity = 990;
+    const line = ProductionReservationService.preparedLine('order-1', 'prod-rm_wh-1', 'prod-rm', 'Raw', 20);
+
+    expect(ProductionReservationService.ownedReservedQuantity({
+      reservation: own as unknown as ProductionReservation, stock: level(),
+    }, line)).toBe(0);
+  });
+
+  it('does not infer ownership from a shared counter when its reservation is missing', () => {
+    const line = ProductionReservationService.preparedLine('order-1', 'prod-rm_wh-1', 'prod-rm', 'Raw', 20);
+    expect(ProductionReservationService.ownedReservedQuantity({ stock: { reservedQuantity: 10 } }, line)).toBe(0);
+  });
+
+  it('rejects an active hold larger than the backing shared counter', async () => {
+    await service.startProduction('order-1');
+    level().reservedQuantity = 19;
+    level().availableQuantity = 981;
+    const before = JSON.stringify([level(), order(), reservations(), movements(), mockStore.data[COLLECTIONS.AUDIT_LOGS]]);
+
+    await expect(service.completeProduction('order-1', 4, 'wh-1')).rejects.toThrow(/Reconcile reserved stock/);
+    expect(JSON.stringify([level(), order(), reservations(), movements(), mockStore.data[COLLECTIONS.AUDIT_LOGS]])).toBe(before);
   });
 });

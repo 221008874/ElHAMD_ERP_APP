@@ -131,30 +131,35 @@ export class ProductionReservationService {
    * to paper over, because the availability identity on `stock_levels` is already
    * relying on that number.
    */
-  static ownedReservedQuantity(state: { reservation?: ProductionReservation; stock?: Record<string, unknown> }): number {
+  static ownedReservedQuantity(
+    state: { reservation?: ProductionReservation; stock?: Record<string, unknown> },
+    line: ReturnType<typeof ProductionReservationService.preparedLine>,
+  ): number {
     const { reservation, stock } = state;
-    const reservedQuantity = InventoryTransactionService.num(stock?.reservedQuantity);
-    if (reservedQuantity < 0) {
-      throw new Error(`Reserved quantity cannot be negative (resolved ${reservedQuantity}) — reconcile the stock level before continuing.`);
+    if (!reservation) return 0;
+    if (
+      reservation.id !== line.reservationId
+      || reservation.productionOrderId !== line.productionOrderId
+      || reservation.productId !== line.productId
+      || reservation.stockLevelId !== line.stockLevelId
+    ) {
+      throw new Error(`Reservation ownership mismatch for production order ${line.productionOrderId}, product ${line.productId}`);
     }
-    if (!reservation) {
-      // No ledger entry. If the shared counter says something is held, we cannot
-      // prove it is ours, so we refuse rather than release stock another order
-      // may be relying on.
-      if (reservedQuantity > 0) {
-        throw new Error(
-          `This order has no material reservation but its stock level reports ${reservedQuantity} reserved. Reconcile reserved stock before releasing it.`,
-        );
+    const reservedQuantity = InventoryTransactionService.num(reservation.reservedQuantity);
+    if (reservedQuantity < 0) {
+      throw new Error(`Reserved quantity cannot be negative (resolved ${reservedQuantity}) — reconcile the reservation before continuing.`);
+    }
+    if (reservation.status !== 'active') {
+      if (reservedQuantity !== 0) {
+        throw new Error(`Material reservation is ${reservation.status} but still holds ${reservedQuantity}. Reconcile reserved stock before continuing.`);
       }
       return 0;
     }
-    if (reservation.status === 'active') return reservedQuantity;
-    if (reservedQuantity !== 0) {
-      throw new Error(
-        `Material reservation is ${reservation.status} but its stock level still shows ${reservedQuantity} reserved. Reconcile reserved stock before continuing.`,
-      );
+    const sharedReservedQuantity = InventoryTransactionService.num(stock?.reservedQuantity);
+    if (reservedQuantity > sharedReservedQuantity) {
+      throw new Error(`This order holds ${reservedQuantity} but its stock level only reports ${sharedReservedQuantity} reserved. Reconcile reserved stock before continuing.`);
     }
-    return 0;
+    return reservedQuantity;
   }
 
   /**
@@ -210,7 +215,7 @@ export class ProductionReservationService {
 
       // Already held by this order (a retried start, or a second call): release
       // the difference rather than stacking a second hold on top.
-      const heldNow = existing ? InventoryTransactionService.num(existing.reservedQuantity) : 0;
+      const heldNow = ProductionReservationService.ownedReservedQuantity({ reservation: existing, stock }, line);
       const targetQuantity = line.quantity;
       const delta = targetQuantity - heldNow;
 
@@ -281,7 +286,7 @@ export class ProductionReservationService {
       const stock = state?.stock;
       if (!stock) continue;
 
-      const owned = ProductionReservationService.ownedReservedQuantity({ reservation, stock });
+      const owned = ProductionReservationService.ownedReservedQuantity({ reservation, stock }, line);
       if (owned <= 0) continue;
 
       const releaseQuantity = Math.max(0, Math.min(owned, quantityFor(line)));
@@ -299,7 +304,7 @@ export class ProductionReservationService {
       ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_RESERVATIONS, line.reservationId), {
         reservedQuantity: Math.max(0, owned - releaseQuantity),
         releasedQuantity: InventoryTransactionService.num(reservation.releasedQuantity) + releaseQuantity,
-        status: reservedQuantity === 0 && owned - releaseQuantity === 0 ? 'released' : reservation.status,
+        status: owned - releaseQuantity === 0 ? 'released' : reservation.status,
         releaseReason: reason,
         releasedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -337,10 +342,10 @@ export class ProductionReservationService {
       const stock = state?.stock;
       if (!stock) continue;
 
-      const owned = ProductionReservationService.ownedReservedQuantity({ reservation, stock });
+      const owned = ProductionReservationService.ownedReservedQuantity({ reservation, stock }, line);
       const draw = Math.max(0, quantityFor(line));
       if (draw <= 0) continue;
-      if (owned > 0 && draw > owned + 1e-9) {
+      if (draw > owned + 1e-9) {
         throw new Error(
           `Completion would draw ${draw} of ${reservation.productName ?? line.productId}, but only ${owned} is held for this order in this warehouse. Complete against the warehouse the order was started in, or raise the order's material hold.`,
         );

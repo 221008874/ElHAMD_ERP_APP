@@ -971,6 +971,8 @@ service cloud.firestore {
         && isNonEmptyString(data.productId)
         && isNonEmptyString(data.warehouseId)
         && isNonEmptyString(data.stockLevelId)
+        && data.id == string(data.productionOrderId.size()) + ':' + data.productionOrderId
+          + ':' + string(data.stockLevelId.size()) + ':' + data.stockLevelId
         && data.originalQuantity is number
         && data.originalQuantity > 0
         && data.reservedQuantity is number
