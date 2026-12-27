@@ -122,6 +122,11 @@ export class ProductionReservationService {
     return { reservation, stock };
   }
 
+  private static quantitiesEqual(expected: number, actual: number): boolean {
+    // UoM defines no fixed quantity precision; tolerate only binary arithmetic roundoff.
+    return Math.abs(expected - actual) <= Math.abs(expected) * Number.EPSILON * 4;
+  }
+
   /**
    * How much of a reservation THIS order may still draw.
    *
@@ -156,7 +161,8 @@ export class ProductionReservationService {
       return 0;
     }
     const sharedReservedQuantity = InventoryTransactionService.num(stock?.reservedQuantity);
-    if (reservedQuantity > sharedReservedQuantity) {
+    if (reservedQuantity > sharedReservedQuantity
+      && !ProductionReservationService.quantitiesEqual(sharedReservedQuantity, reservedQuantity)) {
       throw new Error(`This order holds ${reservedQuantity} but its stock level only reports ${sharedReservedQuantity} reserved. Reconcile reserved stock before continuing.`);
     }
     return reservedQuantity;
@@ -289,8 +295,13 @@ export class ProductionReservationService {
       const owned = ProductionReservationService.ownedReservedQuantity({ reservation, stock }, line);
       if (owned <= 0) continue;
 
-      const releaseQuantity = Math.max(0, Math.min(owned, quantityFor(line)));
-      if (releaseQuantity <= 0) continue;
+      const requestedRelease = Math.max(0, Math.min(owned, quantityFor(line)));
+      if (requestedRelease <= 0) continue;
+      const fullyReleased = ProductionReservationService.quantitiesEqual(owned, requestedRelease);
+      const releaseQuantity = fullyReleased ? owned : requestedRelease;
+      const releasedQuantity = fullyReleased
+        ? reservation.originalQuantity - InventoryTransactionService.num(reservation.consumedQuantity)
+        : InventoryTransactionService.num(reservation.releasedQuantity) + releaseQuantity;
 
       const quantityNow = InventoryTransactionService.num(stock.quantity);
       const reservedNow = InventoryTransactionService.num(stock.reservedQuantity);
@@ -302,9 +313,9 @@ export class ProductionReservationService {
         availableQuantity: quantityNow - reservedQuantity - heldNowQty,
       });
       ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_RESERVATIONS, line.reservationId), {
-        reservedQuantity: Math.max(0, owned - releaseQuantity),
-        releasedQuantity: InventoryTransactionService.num(reservation.releasedQuantity) + releaseQuantity,
-        status: owned - releaseQuantity === 0 ? 'released' : reservation.status,
+        reservedQuantity: fullyReleased ? 0 : owned - releaseQuantity,
+        releasedQuantity,
+        status: fullyReleased ? 'released' : reservation.status,
         releaseReason: reason,
         releasedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -343,21 +354,24 @@ export class ProductionReservationService {
       if (!stock) continue;
 
       const owned = ProductionReservationService.ownedReservedQuantity({ reservation, stock }, line);
-      const draw = Math.max(0, quantityFor(line));
-      if (draw <= 0) continue;
-      if (draw > owned + 1e-9) {
+      const requestedDraw = Math.max(0, quantityFor(line));
+      if (requestedDraw <= 0) continue;
+      const fullyConsumed = ProductionReservationService.quantitiesEqual(owned, requestedDraw);
+      if (requestedDraw > owned && !fullyConsumed) {
         throw new Error(
-          `Completion would draw ${draw} of ${reservation.productName ?? line.productId}, but only ${owned} is held for this order in this warehouse. Complete against the warehouse the order was started in, or raise the order's material hold.`,
+          `Completion would draw ${requestedDraw} of ${reservation.productName ?? line.productId}, but only ${owned} is held for this order in this warehouse. Complete against the warehouse the order was started in, or raise the order's material hold.`,
         );
       }
 
-      const consumedNow = InventoryTransactionService.num(reservation.consumedQuantity);
-      const reservedQuantity = Math.max(0, owned - draw);
-      const fullyConsumed = reservedQuantity === 0;
+      const draw = fullyConsumed ? owned : requestedDraw;
+      const consumedQuantity = fullyConsumed
+        ? reservation.originalQuantity - InventoryTransactionService.num(reservation.releasedQuantity)
+        : InventoryTransactionService.num(reservation.consumedQuantity) + draw;
+      const reservedQuantity = fullyConsumed ? 0 : owned - draw;
 
       ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_RESERVATIONS, line.reservationId), {
         reservedQuantity,
-        consumedQuantity: consumedNow + draw,
+        consumedQuantity,
         status: fullyConsumed ? 'consumed' : reservation.status,
         ...(fullyConsumed ? { consumedAt: serverTimestamp(), releaseReason: 'consumed' as const } : {}),
         updatedAt: serverTimestamp(),

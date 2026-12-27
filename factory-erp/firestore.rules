@@ -959,6 +959,12 @@ service cloud.firestore {
         && validStockBalanceInvariant(data);
     }
 
+    function productionQuantitiesEqual(expected, actual) {
+      // Self-subtraction rejects non-finite values; the bound covers binary roundoff only.
+      return expected - expected == 0 && actual - actual == 0
+        && math.abs(expected - actual) <= math.abs(expected) * 0.0000000000000008881784197001252;
+    }
+
     function validProductionReservationSchema() {
       let data = request.resource.data;
       return data.keys().hasAll([
@@ -981,7 +987,8 @@ service cloud.firestore {
         && data.consumedQuantity >= 0
         && data.releasedQuantity is number
         && data.releasedQuantity >= 0
-        && data.originalQuantity == data.reservedQuantity + data.consumedQuantity + data.releasedQuantity
+        && productionQuantitiesEqual(data.originalQuantity,
+          data.reservedQuantity + data.consumedQuantity + data.releasedQuantity)
         && data.status in ['active', 'consumed', 'released']
         && ((data.status == 'active' && data.reservedQuantity > 0)
           || (data.status != 'active' && data.reservedQuantity == 0))
@@ -1021,6 +1028,20 @@ service cloud.firestore {
           || data.releaseReason in ['cancelled', 'short_closed', 'delivered'])
         && validOptionalTimestamp(data, 'releasedAt')
         && validOptionalTimestamp(data, 'consumedAt');
+    }
+
+    function validProductionReservationQuantityUpdate() {
+      let data = request.resource.data;
+      let consumed = data.consumedQuantity - resource.data.consumedQuantity;
+      let released = data.releasedQuantity - resource.data.releasedQuantity;
+      // Exact cumulative equality avoids cancellation in the final small slice.
+      let fullySettled = resource.data.reservedQuantity > 0 && data.reservedQuantity == 0
+        && data.consumedQuantity + data.releasedQuantity
+          == resource.data.consumedQuantity + resource.data.releasedQuantity + resource.data.reservedQuantity;
+      return consumed >= 0 && released >= 0
+        && (consumed + released <= resource.data.reservedQuantity
+          || productionQuantitiesEqual(resource.data.reservedQuantity, consumed + released)
+          || fullySettled);
     }
 
     function validProductionReservationUpdateFields() {
@@ -1839,6 +1860,7 @@ service cloud.firestore {
         && validInventoryUpdateMetadata()
         && validProductionReservationUpdateFields()
         && validProductionReservationSchema()
+        && validProductionReservationQuantityUpdate()
         && immutableFields([
           'id', 'productionOrderId', 'productionOrderNumber', 'productId',
           'warehouseId', 'stockLevelId', 'originalQuantity', 'createdAt',

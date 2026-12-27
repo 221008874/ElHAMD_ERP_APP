@@ -1358,12 +1358,14 @@ async completeProduction(
           // "available" stock it already holds. Everything it draws beyond its
           // own hold is still measured against genuinely unreserved stock.
           const reservedNow = InventoryTransactionService.num(data.reservedQuantity);
-          const coveredByHold = Math.min(holdCovered.get(item.item.productId) ?? 0, item.requiredQty);
+          const coveredByHold = holdCovered.get(item.item.productId) ?? 0;
+          // Use the settled hold quantity so binary roundoff cannot leave phantom stock.
+          const drawQuantity = coveredByHold > 0 ? coveredByHold : item.requiredQty;
           const heldNow = InventoryTransactionService.num(data.quarantinedQuantity) + InventoryTransactionService.num(data.blockedQuantity);
           const availableNow = typeof data.availableQuantity === 'number'
             ? data.availableQuantity
             : quantityNow - reservedNow - heldNow;
-          const needFromAvailable = item.requiredQty - coveredByHold;
+          const needFromAvailable = drawQuantity - coveredByHold;
           if (availableNow < needFromAvailable) {
             throw new Error(
               `Insufficient available stock for ${item.item.productName}: have ${availableNow} available, need ${needFromAvailable}`,
@@ -1380,18 +1382,23 @@ async completeProduction(
           const reservedAfter = Math.max(0, reservedNow - coveredByHold);
           const levelRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId);
           ctx.update(levelRef, {
-            quantity: quantityNow - item.requiredQty,
+            quantity: quantityNow - drawQuantity,
             reservedQuantity: reservedAfter,
-            availableQuantity: (quantityNow - item.requiredQty) - reservedAfter - heldNow,
+            availableQuantity: (quantityNow - drawQuantity) - reservedAfter - heldNow,
           });
         }
 
         for (const item of consumptionLines) {
+          const coveredByHold = holdCovered.get(item.item.productId) ?? 0;
+          const requestedDraw = drawQtyByProduct.get(item.item.productId)!;
+          const quantity = coveredByHold > 0 && coveredByHold !== requestedDraw
+            ? (item.requiredQty / requestedDraw) * coveredByHold
+            : item.requiredQty;
           InventoryTransactionService.createMovement(ctx, {
             productId: item.item.productId,
             warehouseId,
             movementType: 'out',
-            quantity: item.requiredQty,
+            quantity,
             referenceType: 'production_order',
             referenceId: id,
             notes: `استهلاك لأمر الإنتاج ${order.orderNumber}`,

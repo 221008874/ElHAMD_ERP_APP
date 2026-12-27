@@ -480,6 +480,27 @@ describe('production material reservation', () => {
     expectReservationInvariant();
   });
 
+  it.each([
+    [0.1, 3, 0.3],
+    [0.3, 1, 0.1 + 0.2],
+  ])('settles equivalent decimal stock and movement balances for %s per unit', async (perUnit, quantity, held) => {
+    mockStore.data[COLLECTIONS.BOMS]!['bom-1']!.items = [
+      { productId: 'prod-rm', productCode: 'RM', productName: 'Raw', quantity: perUnit, unit: 'pcs', unitCost: 5 },
+    ];
+    seedOrder('order-1', { quantity });
+    await service.startProduction('order-1');
+    Object.assign(reservations()[0]!, { originalQuantity: held, reservedQuantity: held });
+    Object.assign(level(), { quantity: held, reservedQuantity: held, availableQuantity: 0 });
+
+    await service.completeProduction('order-1', quantity, 'wh-1');
+
+    expect(level()).toMatchObject({ quantity: 0, reservedQuantity: 0, availableQuantity: 0 });
+    expect(reservations()[0]).toMatchObject({ reservedQuantity: 0, consumedQuantity: held, status: 'consumed' });
+    expect(movements().find((movement) => movement.productId === 'prod-rm')?.quantity).toBe(-held);
+    expectAvailabilityIdentity();
+    expectReservationInvariant();
+  });
+
   it('a partial completion leaves the REMAINDER held — no leak, no over-release', async () => {
     await service.startProduction('order-1');
 
@@ -785,5 +806,85 @@ describe('production material reservation', () => {
 
     await expect(service.completeProduction('order-1', 4, 'wh-1')).rejects.toThrow(/Reconcile reserved stock/);
     expect(JSON.stringify([level(), order(), reservations(), movements(), mockStore.data[COLLECTIONS.AUDIT_LOGS]])).toBe(before);
+  });
+});
+
+function decimalHold(original = 0.3, reserved = original, consumed = 0, released = 0) {
+  const line = ProductionReservationService.preparedLine('decimal-order', 'raw_wh-1', 'raw', 'Raw', original);
+  const reservation = {
+    id: line.reservationId, productionOrderId: line.productionOrderId, productionOrderNumber: 'DECIMAL',
+    productId: line.productId, warehouseId: 'wh-1', stockLevelId: line.stockLevelId,
+    originalQuantity: original, reservedQuantity: reserved, consumedQuantity: consumed,
+    releasedQuantity: released, status: reserved > 0 ? 'active' : 'consumed',
+  } as ProductionReservation;
+  const stock = { reservedQuantity: reserved, quantity: 10, availableQuantity: 10 - reserved };
+  const states = new Map([[line.productId, { reservation, stock }]]);
+  const update = vi.fn();
+  const ctx = { userId: 'user-1', update, docRef: vi.fn() } as unknown as TransactionContext;
+  return { line, reservation, stock, states, update, ctx };
+}
+
+describe('production reservation decimal precision', () => {
+  it('clamps 0.1 + 0.2 to the actual 0.3 hold without over-consuming it', () => {
+    const { line, states, ctx, update } = decimalHold();
+    const covered = ProductionReservationService.getInstance().consume(ctx, [line], states, () => 0.1 + 0.2);
+    expect(covered.get('raw')).toBe(0.3);
+    expect(update.mock.lastCall?.[1]).toMatchObject({ reservedQuantity: 0, consumedQuantity: 0.3, status: 'consumed' });
+  });
+
+  it('does not leave a floating-point-only remainder active', () => {
+    const { line, states, ctx, update } = decimalHold(0.1 + 0.2);
+    ProductionReservationService.getInstance().consume(ctx, [line], states, () => 0.3);
+    expect(update.mock.lastCall?.[1]).toMatchObject({ reservedQuantity: 0, consumedQuantity: 0.1 + 0.2, status: 'consumed' });
+  });
+
+  it('settles the final decimal slice to the original balance after partial consumption', () => {
+    const { line, states, ctx, update } = decimalHold(0.3, 0.3 - 0.2, 0.2);
+    ProductionReservationService.getInstance().consume(ctx, [line], states, () => 0.1);
+    expect(update.mock.lastCall?.[1]).toMatchObject({ reservedQuantity: 0, consumedQuantity: 0.3, status: 'consumed' });
+  });
+
+  it.each([0.300000000001, 0.300000000000001, 0.3000000005])('rejects the real overdraw %s instead of using a fixed epsilon', (draw) => {
+    const { line, states, ctx, update } = decimalHold();
+    expect(() => ProductionReservationService.getInstance().consume(ctx, [line], states, () => draw)).toThrow(/only 0.3 is held/);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('does not turn a genuine small remainder into a final consumption', () => {
+    const { line, states, ctx, update } = decimalHold();
+    ProductionReservationService.getInstance().consume(ctx, [line], states, () => 0.299999999999);
+    expect(update.mock.lastCall?.[1]?.status).toBe('active');
+    expect(update.mock.lastCall?.[1]?.reservedQuantity).toBeGreaterThan(0);
+  });
+
+  it('refuses any positive draw from an exhausted hold, even if other orders hold stock', () => {
+    const { line, states, ctx, update, stock } = decimalHold(0.3, 0, 0.3);
+    stock.reservedQuantity = 7;
+    expect(() => ProductionReservationService.getInstance().consume(ctx, [line], states, () => 1e-18)).toThrow(/only 0 is held/);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('preserves sub-unit precision while rejecting a real 1e-18 overdraw', () => {
+    const { line, states, ctx, update } = decimalHold(1e-12);
+    expect(() => ProductionReservationService.getInstance().consume(ctx, [line], states, () => 1.000001e-12)).toThrow();
+    expect(update).not.toHaveBeenCalled();
+    ProductionReservationService.getInstance().consume(ctx, [line], states, () => 1e-12);
+    expect(update.mock.lastCall?.[1]?.consumedQuantity).toBe(1e-12);
+  });
+
+  it('settles a final decimal release without crediting more than the original balance', () => {
+    const { line, states, ctx, update } = decimalHold(0.3, 0.1, 0, 0.2);
+    ProductionReservationService.getInstance().release(ctx, [line], states, () => Number.POSITIVE_INFINITY, 'cancelled');
+    expect(update.mock.lastCall?.[1]).toMatchObject({ reservedQuantity: 0, releasedQuantity: 0.3, status: 'released' });
+  });
+
+  it('settles repeated decimal slices without leaving a phantom hold', () => {
+    const { line, states, ctx, update, reservation, stock } = decimalHold(0.7);
+    for (let i = 0; i < 7; i++) {
+      const covered = ProductionReservationService.getInstance().consume(ctx, [line], states, () => 0.1);
+      Object.assign(reservation, update.mock.lastCall?.[1]);
+      stock.reservedQuantity = Math.max(0, stock.reservedQuantity - covered.get('raw')!);
+    }
+    expect(reservation).toMatchObject({ reservedQuantity: 0, consumedQuantity: 0.7, status: 'consumed' });
   });
 });

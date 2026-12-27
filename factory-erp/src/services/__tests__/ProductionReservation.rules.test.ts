@@ -156,3 +156,121 @@ describe('production reservation ownership rules', () => {
     }));
   });
 });
+
+describe('production reservation decimal rules', () => {
+  it('accepts the balanced 0.1 + 0.2 representation against an original 0.3', async () => {
+    const body = { ...reservation('order-1', 0.3), reservedQuantity: 0.1, consumedQuantity: 0.2 };
+    await assertSucceeds(setDoc(doc(db(), 'production_reservations', body.id), body));
+  });
+
+  it('accepts a final 0.30000000000000004 consumption against the equivalent 0.3 hold', async () => {
+    await createReservation('order-1', 0.3);
+    await assertSucceeds(updateDoc(doc(db(), 'production_reservations', reservationId('order-1')), {
+      reservedQuantity: 0, consumedQuantity: 0.1 + 0.2, status: 'consumed',
+      consumedAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: OPERATOR,
+    }));
+  });
+
+  it('accepts a final decimal balance split between consumption and release', async () => {
+    await createReservation('order-1', 0.3);
+    await assertSucceeds(updateDoc(doc(db(), 'production_reservations', reservationId('order-1')), {
+      reservedQuantity: 0, consumedQuantity: 0.1, releasedQuantity: 0.2, status: 'released',
+      releasedAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: OPERATOR,
+    }));
+  });
+
+  it('settles a final slice without subtractive cancellation manufacturing an overdraw', async () => {
+    const body = { ...reservation('order-1', 10), reservedQuantity: 0.3, consumedQuantity: 9.7 };
+    const ref = doc(db(), 'production_reservations', body.id);
+    await assertSucceeds(setDoc(ref, body));
+    await assertSucceeds(updateDoc(ref, {
+      reservedQuantity: 0, consumedQuantity: 10, status: 'consumed',
+      updatedAt: serverTimestamp(), updatedBy: OPERATOR,
+    }));
+  });
+
+  it('rejects a real overdraw after partial consumption even within the original balance tolerance', async () => {
+    const body = { ...reservation('order-1', 10), reservedQuantity: 0.3, consumedQuantity: 9.7 };
+    const ref = doc(db(), 'production_reservations', body.id);
+    await assertSucceeds(setDoc(ref, body));
+    await assertFails(updateDoc(ref, {
+      reservedQuantity: 0, consumedQuantity: 10.000000000000002, status: 'consumed',
+      updatedAt: serverTimestamp(), updatedBy: OPERATOR,
+    }));
+  });
+
+  it.each([0.300000000001, 0.300000000000001, 0.3000000005, 0.299999999999])('rejects the genuine balance difference %s', async (consumedQuantity) => {
+    await createReservation('order-1', 0.3);
+    await assertFails(updateDoc(doc(db(), 'production_reservations', reservationId('order-1')), {
+      reservedQuantity: 0, consumedQuantity, status: 'consumed',
+      updatedAt: serverTimestamp(), updatedBy: OPERATOR,
+    }));
+  });
+
+  it('rejects a real 1e-18 difference on a 1e-12 quantity without rounding stock units', async () => {
+    await createReservation('order-1', 1e-12);
+    await assertFails(updateDoc(doc(db(), 'production_reservations', reservationId('order-1')), {
+      reservedQuantity: 0, consumedQuantity: 1.000001e-12, status: 'consumed',
+      updatedAt: serverTimestamp(), updatedBy: OPERATOR,
+    }));
+  });
+
+  it('rejects reducing consumed quantity to manufacture a new hold', async () => {
+    await createReservation();
+    const ref = doc(db(), 'production_reservations', reservationId('order-1'));
+    await assertSucceeds(updateDoc(ref, {
+      reservedQuantity: 3, consumedQuantity: 2, updatedAt: serverTimestamp(), updatedBy: OPERATOR,
+    }));
+    await assertFails(updateDoc(ref, {
+      reservedQuantity: 4, consumedQuantity: 1, updatedAt: serverTimestamp(), updatedBy: OPERATOR,
+    }));
+  });
+
+  it('rejects consuming a released hold even when another order has reserved material', async () => {
+    await createReservation('order-1', 5);
+    await createReservation('order-2', 7);
+    const ref = doc(db(), 'production_reservations', reservationId('order-1'));
+    await assertSucceeds(updateDoc(ref, {
+      reservedQuantity: 0, releasedQuantity: 5, status: 'released',
+      updatedAt: serverTimestamp(), updatedBy: OPERATOR,
+    }));
+    await assertFails(updateDoc(ref, {
+      consumedQuantity: 5, releasedQuantity: 0, status: 'consumed',
+      updatedAt: serverTimestamp(), updatedBy: OPERATOR,
+    }));
+    expect((await getDoc(doc(db(), 'production_reservations', reservationId('order-2')))).data()?.reservedQuantity).toBe(7);
+  });
+
+  it('rejects a positive decimal increment on an exhausted hold', async () => {
+    await createReservation('order-1', 0.3);
+    const ref = doc(db(), 'production_reservations', reservationId('order-1'));
+    await assertSucceeds(updateDoc(ref, {
+      reservedQuantity: 0, consumedQuantity: 0.3, status: 'consumed',
+      updatedAt: serverTimestamp(), updatedBy: OPERATOR,
+    }));
+    await assertFails(updateDoc(ref, {
+      consumedQuantity: 0.3000000000000001, updatedAt: serverTimestamp(), updatedBy: OPERATOR,
+    }));
+  });
+
+  it('still requires both permissions for a numerically equivalent decimal balance', async () => {
+    await createReservation('order-1', 0.3);
+    await assertFails(updateDoc(doc(db('production-only', 'production-only'), 'production_reservations', reservationId('order-1')), {
+      reservedQuantity: 0, consumedQuantity: 0.1 + 0.2, status: 'consumed',
+      updatedAt: serverTimestamp(), updatedBy: 'production-only',
+    }));
+  });
+
+  it('cannot increase the immutable original quantity to cover an overdraw', async () => {
+    await createReservation('order-1', 0.3);
+    await assertFails(updateDoc(doc(db(), 'production_reservations', reservationId('order-1')), {
+      originalQuantity: 0.300000000001, reservedQuantity: 0, consumedQuantity: 0.300000000001, status: 'consumed',
+      updatedAt: serverTimestamp(), updatedBy: OPERATOR,
+    }));
+  });
+
+  it.each([Infinity, NaN])('rejects non-finite quantity %s', async (quantity) => {
+    const body = reservation('order-1', quantity);
+    await assertFails(setDoc(doc(db(), 'production_reservations', body.id), body));
+  });
+});
